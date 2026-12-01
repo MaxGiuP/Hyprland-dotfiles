@@ -39,6 +39,8 @@ Scope {
             let group = [i];
 
             for (let j = i + 1; j < players.length; ++j) {
+                if (used.has(j))
+                    continue;
                 const p2 = players[j];
                 if (!p2)
                     continue;
