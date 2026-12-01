@@ -43,7 +43,6 @@ Scope {
                 exclusiveZone: 0
                 exclusionMode: ExclusionMode.Normal
                 implicitWidth: root.sidebarWidth
-                implicitHeight: screen?.height ?? 2160
                 WlrLayershell.namespace: "quickshell:sidebarRight"
                 WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
                 color: "transparent"
@@ -51,6 +50,7 @@ Scope {
 
                 anchors {
                     top: true
+                    bottom: true
                     right: true
                 }
 
@@ -92,7 +92,7 @@ Scope {
                     x: root.sidebarWidth
                     y: Appearance.sizes.hyprlandGapsOut
                     width: root.sidebarWidth - Appearance.sizes.hyprlandGapsOut - Appearance.sizes.elevationMargin
-                    height: parent.height - Appearance.sizes.barHeight - Appearance.sizes.hyprlandGapsOut
+                    height: Math.max(0, parent.height - 2 * Appearance.sizes.hyprlandGapsOut)
 
                     states: State {
                         name: "open"

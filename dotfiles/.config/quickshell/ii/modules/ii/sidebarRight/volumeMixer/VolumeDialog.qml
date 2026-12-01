@@ -2,13 +2,14 @@ pragma ComponentBehavior: Bound
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.ii.sidebarRight
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Services.Pipewire
 
-WindowDialog {
+SidebarDialog {
     id: root
     property bool isSink: true
     backgroundHeight: 600
@@ -24,10 +25,13 @@ WindowDialog {
     }
 
     VolumeDialogContent {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         isSink: root.isSink
     }
 
     WindowDialogButtonRow {
+        Layout.margins: 0
         DialogButton {
             buttonText: Translation.tr("Details")
             onClicked: {
