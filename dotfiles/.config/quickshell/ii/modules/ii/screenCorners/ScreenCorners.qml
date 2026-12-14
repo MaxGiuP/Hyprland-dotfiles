@@ -21,7 +21,6 @@ Scope {
 
     component CornerPanelWindow: PanelWindow {
         id: cornerPanelWindow
-        property var screen: QsWindow.window?.screen
         property var brightnessMonitor: Brightness.getMonitorForScreen(screen)
         property bool fullscreen
         visible: (Config.options.appearance.fakeScreenRounding === 1 || (Config.options.appearance.fakeScreenRounding === 2 && !fullscreen))
@@ -149,22 +148,22 @@ Scope {
             property bool fullscreen: HyprlandData.activeWorkspaceHasFullscreenForMonitor(monitor?.name)
 
             CornerPanelWindow {
-                screen: modelData
+                screen: monitorScope.modelData
                 corner: RoundCorner.CornerEnum.TopLeft
                 fullscreen: monitorScope.fullscreen
             }
             CornerPanelWindow {
-                screen: modelData
+                screen: monitorScope.modelData
                 corner: RoundCorner.CornerEnum.TopRight
                 fullscreen: monitorScope.fullscreen
             }
             CornerPanelWindow {
-                screen: modelData
+                screen: monitorScope.modelData
                 corner: RoundCorner.CornerEnum.BottomLeft
                 fullscreen: monitorScope.fullscreen
             }
             CornerPanelWindow {
-                screen: modelData
+                screen: monitorScope.modelData
                 corner: RoundCorner.CornerEnum.BottomRight
                 fullscreen: monitorScope.fullscreen
             }

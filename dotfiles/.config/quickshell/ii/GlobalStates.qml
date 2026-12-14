@@ -25,6 +25,7 @@ Singleton {
     property string overlayScreen: ""
     property string sidebarRightScreen: ""
     property string sidebarLeftScreen: ""
+    property string pinnedSidebarLeftScreen: ""
     property string liveCaptionsScreen: ""
     property bool overviewDrawerMode: false
     property bool overviewOpen: false
@@ -355,38 +356,55 @@ Singleton {
         root.liveCaptionsOpen = true
     }
 
-    function resolvedSidebarLeftScreen(preferredScreen = "") {
-        const screens = Quickshell.screens
-        const candidates = [
-            preferredScreen,
-            root.sidebarLeftScreen,
-            HyprlandData.monitors.find(m => m.focused)?.name,
-            Hyprland.focusedMonitor?.name,
-        ]
-        return candidates.find(name => screens.some(screen => screen.name === name))
-            ?? screens[0]?.name
-            ?? ""
+    SidebarTarget {
+        id: leftTarget
+        screens: Quickshell.screens
+        fallbackScreen: root.sidebarScreen()
+    }
+    SidebarTarget {
+        id: rightTarget
+        screens: Quickshell.screens
+        fallbackScreen: root.sidebarScreen()
     }
 
-    function openSidebarLeft(preferredScreen = "") {
-        root.sidebarLeftScreen = root.resolvedSidebarLeftScreen(preferredScreen)
-        root.sidebarLeftOpen = true
+    function sidebarScreen(preferredScreen = "", currentScreen = "") {
+        const screens = Quickshell.screens
+        const candidates = [preferredScreen, currentScreen, Hyprland.focusedMonitor?.name,
+            HyprlandData.monitors.find(m => m.focused)?.name]
+        return candidates.find(name => screens.some(screen => screen.name === name))
+            ?? screens[0]?.name ?? ""
+    }
+
+    function resolvedSidebarLeftScreen(preferredScreen = "") {
+        return root.sidebarScreen(preferredScreen, root.sidebarLeftScreen)
+    }
+
+    function resolveSidebarLeftTarget(preferredScreen, apply) {
+        leftTarget.resolve(preferredScreen || root.pinnedSidebarLeftScreen, apply)
+    }
+
+    function openSidebarLeft(preferredScreen = "", toggle = false) {
+        root.resolveSidebarLeftTarget(preferredScreen, screen => {
+            if (toggle && root.sidebarLeftOpen && root.sidebarLeftScreen === screen) {
+                root.closeSidebarLeft()
+                return
+            }
+            root.sidebarLeftScreen = screen
+            root.sidebarLeftOpen = true
+        })
     }
 
     function closeSidebarLeft() {
+        leftTarget.cancel()
         root.sidebarLeftOpen = false
         root.sidebarLeftScreen = ""
     }
 
     function toggleSidebarLeft(preferredScreen = "") {
-        const targetScreen = root.resolvedSidebarLeftScreen(preferredScreen)
-        if (root.sidebarLeftOpen && root.sidebarLeftScreen === targetScreen) {
+        if (leftTarget.pending && !preferredScreen)
             root.closeSidebarLeft()
-            return
-        }
-
-        root.sidebarLeftScreen = targetScreen
-        root.sidebarLeftOpen = true
+        else
+            root.openSidebarLeft(preferredScreen, true)
     }
 
     function openCalculator(preferredScreen = "") {
@@ -396,33 +414,31 @@ Singleton {
     }
 
     function resolvedSidebarRightScreen(preferredScreen = "") {
-        return preferredScreen
-            || (root.sidebarRightOpen ? root.sidebarRightScreen : "")
-            || Hyprland.focusedMonitor?.name
-            || HyprlandData.monitors.find(m => m.focused)?.name
-            || Quickshell.screens[0]?.name
-            || ""
+        return root.sidebarScreen(preferredScreen, root.sidebarRightScreen)
     }
 
-    function openSidebarRight(preferredScreen = "") {
-        root.sidebarRightScreen = root.resolvedSidebarRightScreen(preferredScreen)
-        root.sidebarRightOpen = true
+    function openSidebarRight(preferredScreen = "", toggle = false) {
+        rightTarget.resolve(preferredScreen, screen => {
+            if (toggle && root.sidebarRightOpen && root.sidebarRightScreen === screen) {
+                root.closeSidebarRight()
+                return
+            }
+            root.sidebarRightScreen = screen
+            root.sidebarRightOpen = true
+        })
     }
 
     function closeSidebarRight() {
+        rightTarget.cancel()
         root.sidebarRightOpen = false
         root.sidebarRightScreen = ""
     }
 
     function toggleSidebarRight(preferredScreen = "") {
-        const targetScreen = root.resolvedSidebarRightScreen(preferredScreen)
-        if (root.sidebarRightOpen && root.sidebarRightScreen === targetScreen) {
+        if (rightTarget.pending && !preferredScreen)
             root.closeSidebarRight()
-            return
-        }
-
-        root.sidebarRightScreen = targetScreen
-        root.sidebarRightOpen = true
+        else
+            root.openSidebarRight(preferredScreen, true)
     }
 
     function openTimer(preferredScreen = "") {

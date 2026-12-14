@@ -39,8 +39,7 @@ Scope {
         Scope {
             id: screenScope
             required property ShellScreen modelData
-            property HyprlandMonitor monitor: Hyprland.monitorFor(modelData)
-            property bool sidebarOpen: GlobalStates.sidebarRightOpen && monitor?.name === GlobalStates.sidebarRightScreen
+            readonly property bool sidebarOpen: GlobalStates.sidebarRightOpen && modelData.name === GlobalStates.sidebarRightScreen
             property bool panelVisible: sidebarOpen
 
             Timer {

@@ -25,6 +25,11 @@ Scope {
     property var panelWindowsByScreen: ({})
     property var pinnedWindowsByScreen: ({})
     property string pinnedScreenName: ""
+    Binding {
+        target: GlobalStates
+        property: "pinnedSidebarLeftScreen"
+        value: root.pin ? root.pinnedScreenName : ""
+    }
     property string delayedReservationClearScreenName: ""
     readonly property string targetScreenName: GlobalStates.resolvedSidebarLeftScreen()
     readonly property string attachedScreenName: root.pin
@@ -145,6 +150,10 @@ Scope {
     }
 
     function togglePin() {
+        if (!root.pin && !root.detach && !GlobalStates.sidebarLeftOpen) {
+            GlobalStates.resolveSidebarLeftTarget("", screen => root.pinToScreen(screen));
+            return;
+        }
         const screenName = root.pin
             ? (root.pinnedScreenName || root.targetScreenName)
             : (root.targetScreenName || GlobalStates.resolvedSidebarLeftScreen());
@@ -313,6 +322,11 @@ Scope {
 
     Connections {
         target: GlobalStates
+        function onSidebarLeftScreenChanged() {
+            // An explicit click on another bar also moves the pinned reservation.
+            if (root.pin && GlobalStates.sidebarLeftScreen)
+                root.pinnedScreenName = GlobalStates.sidebarLeftScreen;
+        }
         function onSidebarLeftOpenChanged() {
             // Keep the current scroll position and focused editor when pinning.
             if (GlobalStates.sidebarLeftOpen)
@@ -339,8 +353,7 @@ Scope {
         Scope {
             id: screenScope
             required property ShellScreen modelData
-            property HyprlandMonitor monitor: Hyprland.monitorFor(modelData)
-            property string screenName: monitor?.name ?? modelData?.name ?? ""
+            readonly property string screenName: modelData.name
             readonly property real outerGap: Appearance.sizes.hyprlandGapsOut
             property bool pinnedOnThisScreen: !root.detach
                 && root.pin
