@@ -242,3 +242,85 @@ ShellRoot {
             self.assertIn('Fixture passed', output, output)
             for error in ('TypeError', 'ReferenceError', 'Binding loop'):
                 self.assertNotIn(error, output, output)
+
+
+class DefaultAudioEvents(TestCase):
+    def test_unplug_switch_and_release(self):
+        """Run production signal handlers with mock sinks, never the host mixer."""
+        import os
+        import subprocess
+        source = (Path(__file__).parents[2] / 'services/Audio.qml').read_text()
+        handlers = source[source.index('    Connections {\n        id: sinkEvents'):
+                          source.index('    function playSystemSound')]
+        # Unqualified references failed during live default-node teardown.
+        self.assertNotRegex(handlers, r'(?<![.\w])(sink|source)\??\.')
+        fixture = '''pragma ComponentBehavior: Bound
+import QtQuick
+import QtTest
+import "."
+Item {
+    id: root
+    component Node: QtObject {
+        property QtObject audio: QtObject {
+            property real volume: 0
+            property bool muted: false
+        }
+    }
+    Node { id: speakers }
+    Node { id: headphones }
+    Node { id: microphone }
+    property var sink: speakers
+    property var source: microphone
+    property real value: 0
+    property real micValue: 0
+    property real hardMaxValue: 4
+    property bool muted: false
+    property bool micMuted: false
+    signal sinkProtectionTriggered(string reason)
+''' + handlers + '''
+    TestCase {
+        name: "AudioDefaults"
+        when: windowShown
+        function test_releaseAndReconnect() {
+            speakers.audio.volume = 0.25
+            speakers.audio.muted = true
+            microphone.audio.volume = 0.45
+            microphone.audio.muted = true
+            compare(root.value, 0.25)
+            compare(root.micValue, 0.45)
+            verify(root.muted && root.micMuted)
+            root.sink = null
+            root.source = null
+            speakers.audio.volume = 0.8
+            microphone.audio.volume = 0.6
+            compare(root.value, 0.25)
+            compare(root.micValue, 0.45)
+            root.sink = headphones
+            root.source = microphone
+            headphones.audio.volume = 0.3
+            microphone.audio.muted = false
+            compare(root.value, 0.3)
+            verify(!root.micMuted)
+            headphones.audio.volume = 0.9
+            compare(headphones.audio.volume, 0.3)
+            compare(speakers.audio.volume, 0.8)
+            speakers.audio.volume = 0.7
+            compare(root.value, 0.3)
+            headphones.audio = null
+            microphone.audio = null
+        }
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'tst_audio.qml').write_text(fixture)
+            (root/'qmldir').write_text('singleton Config 1.0 Config.qml\nsingleton Translation 1.0 Translation.qml\n')
+            (root/'Config.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject { property var options: ({audio:{protection:{enable:true,maxAllowed:80,maxAllowedIncrease:20}}}) }')
+            (root/'Translation.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject { function tr(text) { return text } }')
+            result = subprocess.run(
+                ['/usr/lib/qt6/bin/qmltestrunner', '-input', directory],
+                env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software'),
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=12)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertNotIn('QWARN', result.stdout, result.stdout)

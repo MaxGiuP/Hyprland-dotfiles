@@ -678,41 +678,48 @@ Singleton {
         }
     }
 
+    // Read the audio object that emitted the signal. The default node can
+    // change or disappear while the shell is releasing its previous view.
     Connections {
-        target: sink?.audio ?? null
+        id: sinkEvents
+        target: root.sink?.audio ?? null
 
         function onVolumeChanged() {
-            const newVolume = Number(sink?.audio?.volume);
+            const newVolume = Number(sinkEvents.target?.volume);
             if (!Number.isNaN(newVolume))
                 root.value = newVolume;
         }
 
         function onMutedChanged() {
-            root.muted = sink?.audio?.muted ?? false;
+            root.muted = sinkEvents.target?.muted ?? false;
         }
     }
 
     Connections {
-        target: source?.audio ?? null
+        id: sourceEvents
+        target: root.source?.audio ?? null
 
         function onVolumeChanged() {
-            const newVolume = Number(source?.audio?.volume);
+            const newVolume = Number(sourceEvents.target?.volume);
             if (!Number.isNaN(newVolume))
                 root.micValue = newVolume;
         }
 
         function onMutedChanged() {
-            root.micMuted = source?.audio?.muted ?? false;
+            root.micMuted = sourceEvents.target?.muted ?? false;
         }
     }
 
     Connections { // Protection against sudden volume changes
-        target: sink?.audio ?? null
+        id: limitEvents
+        target: root.sink?.audio ?? null
         property bool lastReady: false
         property real lastVolume: 0
         function onVolumeChanged() {
             if (!Config.options.audio.protection.enable) return;
-            const newVolume = sink.audio.volume;
+            const device = limitEvents.target;
+            if (!device) return;
+            const newVolume = device.volume;
             // when resuming from suspend, we should not write volume to avoid pipewire volume reset issues
             if (isNaN(newVolume) || newVolume === undefined || newVolume === null) {
                 lastReady = false;
@@ -728,13 +735,13 @@ Singleton {
             const maxAllowed = Config.options.audio.protection.maxAllowed / 100;
 
             if (newVolume - lastVolume > maxAllowedIncrease) {
-                sink.audio.volume = lastVolume;
+                device.volume = lastVolume;
                 root.sinkProtectionTriggered(Translation.tr("Illegal increment"));
             } else if (newVolume > maxAllowed || newVolume > root.hardMaxValue) {
                 root.sinkProtectionTriggered(Translation.tr("Exceeded max allowed"));
-                sink.audio.volume = Math.min(lastVolume, maxAllowed);
+                device.volume = Math.min(lastVolume, maxAllowed);
             }
-            lastVolume = sink.audio.volume;
+            lastVolume = device.volume;
         }
     }
 
