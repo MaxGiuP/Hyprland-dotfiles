@@ -65,9 +65,7 @@ Scope {
         minimumWidth: 440
         minimumHeight: 620
         property bool contentReady: false
-        property string savedExpression: ""
-        property string savedResult: "0"
-        property var savedHistory: []
+        property var calculatorState: null
 
         function prepareContent() {
             calculatorReleaseTimer.stop();
@@ -78,9 +76,7 @@ Scope {
             const content = calculatorLoader.item;
             if (!content)
                 return;
-            calculatorWindow.savedExpression = content.expression;
-            calculatorWindow.savedResult = content.result;
-            calculatorWindow.savedHistory = [...content.history];
+            calculatorWindow.calculatorState = content.calculatorItem.snapshot();
         }
 
         onVisibleChanged: {
@@ -107,9 +103,7 @@ Scope {
             anchors.fill: parent
             active: calculatorWindow.contentReady
             onLoaded: {
-                item.expression = calculatorWindow.savedExpression;
-                item.result = calculatorWindow.savedResult;
-                item.history = [...calculatorWindow.savedHistory];
+                item.calculatorItem.restore(calculatorWindow.calculatorState);
                 if (calculatorWindow.visible)
                     item.focusContent();
             }
@@ -117,9 +111,7 @@ Scope {
             sourceComponent: Rectangle {
                 anchors.fill: parent
                 color: Appearance.colors.colLayer0
-                property alias expression: calculator.expression
-                property alias result: calculator.result
-                property alias history: calculator.history
+                property alias calculatorItem: calculator
 
                 function focusContent() {
                     calculator.forceActiveFocus();

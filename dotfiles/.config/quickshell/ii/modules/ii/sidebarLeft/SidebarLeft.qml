@@ -17,6 +17,7 @@ Scope {
     property bool extend: false
     property real sidebarWidth: root.extend ? Appearance.sizes.sidebarWidthExtended : Appearance.sizes.sidebarWidth
     property Item sidebarContent: null
+    property var calculatorState: null
     // Read the window/screen scope of the reparented content, not the global
     // flyout flag or the delayed unmap/animation lifetime.
     readonly property bool panelActive: sidebarContent?.parent?.panelActive ?? false

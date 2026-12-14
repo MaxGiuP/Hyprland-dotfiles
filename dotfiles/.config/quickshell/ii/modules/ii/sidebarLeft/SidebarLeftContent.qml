@@ -253,7 +253,21 @@ Item {
 
     Component { id: todayPage; TodayPage { panelActive: root.panelActive; onOpenTool: id => root.openTool(id) } }
     Component { id: tasksPage; TaskBoardPage {} }
-    Component { id: calculatorPage; Calculator {} }
+    Component {
+        id: calculatorPage
+        Calculator {
+            id: sidebarCalculator
+            Component.onCompleted: {
+                if (root.scopeRoot?.calculatorState)
+                    sidebarCalculator.restore(root.scopeRoot.calculatorState);
+            }
+            Component.onDestruction: {
+                const owner = root?.scopeRoot;
+                if (owner && owner.calculatorState !== undefined)
+                    owner.calculatorState = sidebarCalculator.snapshot();
+            }
+        }
+    }
     Component { id: translatorPage; Translator {} }
     Component { id: kdePage; KdeConnect {} }
     Component { id: agentsPage; AgentDesk { scopeRoot: root.scopeRoot } }

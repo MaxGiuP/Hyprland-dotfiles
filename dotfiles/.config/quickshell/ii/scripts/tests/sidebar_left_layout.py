@@ -30,7 +30,14 @@ def exercise(root):
         put(path, (ROOT / path).read_text())
     dates = Path('modules/ii/sidebarRight/calendar/agenda_dates.js')
     put(dates, (ROOT / dates).read_text())
-    for name in ['Calculator', 'Translator', 'KdeConnect', 'AiHarness', 'AgentDesk']:
+    put(LEFT / 'Calculator.qml', '''import QtQuick
+Item {
+    objectName: "testCalculator"
+    property string result: "0"
+    function snapshot() { return {result} }
+    function restore(saved) { result = saved.result }
+}''')
+    for name in ['Translator', 'KdeConnect', 'AiHarness', 'AgentDesk']:
         put(LEFT / (name + '.qml'), 'import QtQuick\nItem { property var scopeRoot }')
     put(LEFT / 'DashboardWidgets.qml', 'import QtQuick\nItem { property bool panelActive; property var cardIds: [] }')
     put(LEFT / 'JevTaskCheck.qml', 'import QtQuick\nItem { property string draftText; visible: false }')
@@ -102,6 +109,7 @@ Item {
     QtObject {
         id: scope
         property bool panelActive:true
+        property var calculatorState: null
         property bool pin
         property bool detach
         property bool extend
@@ -130,6 +138,19 @@ Item {
             sidebar.selectSurface(name)
             tryCompare(get("sidebarPageLoader"),"status",Loader.Ready)
             wait(55)
+        }
+        function test_calculator_restore() {
+            page("tools")
+            get("tool_calculator").clicked()
+            tryCompare(sidebar, "currentSubpage", "calculator")
+            wait(60)
+            get("testCalculator").result = "23"
+            page("today")
+            page("tools")
+            get("tool_calculator").clicked()
+            wait(60)
+            compare(get("testCalculator").result, "23")
+            page("today")
         }
         function test_keyboard() {
             page("today")
