@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up restore points to the encrypted Volume repository
+After=ii-recovery.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ii-volume-backup scheduled
+ExecStopPost=/usr/bin/bash -c 'if [[ "$SERVICE_RESULT" != success ]]; then /usr/bin/notify-send -u critical "Desktop backup missed" "Check that Volume is mounted and writable."; fi'
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=40min

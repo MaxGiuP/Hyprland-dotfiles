@@ -1,7 +1,7 @@
 local h = require("hyprland.lib")
 
 -- Bar, wallpaper
-h.exec_on_start("~/.config/hypr/hyprland/scripts/__restore_video_wallpaper.sh")
+h.exec_on_start("bash ~/.config/hypr/hyprland/scripts/__restore_video_wallpaper.sh")
 h.exec_on_start("python3 ~/.config/quickshell/$qsConfig/scripts/colors/apply_gnome_accent.py")
 
 -- Core components (authentication, lock screen, notification daemon)
@@ -16,7 +16,7 @@ h.exec_on_start("systemctl --user start kdeconnect-bridge.service tv-mode-daemon
 h.exec_on_start("dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP && systemctl --user start udiskie.service")
 
 -- Audio
-h.exec_on_start("easyeffects --hide-window --service-mode")
+h.exec_on_start("if command -v easyeffects >/dev/null 2>&1; then exec easyeffects --hide-window --service-mode; fi")
 h.exec_on_start("systemctl --user start input-remapper.service")
 
 -- Clipboard: history
@@ -26,6 +26,7 @@ h.exec_on_start("wl-paste --type image --watch bash -c 'cliphist store && qs -c 
 
 -- Cursor
 h.exec_on_start("hyprctl setcursor Adwaita 32")
+h.exec_on_start("~/.config/hypr/hyprland/scripts/load_relative_pointer_speed.sh")
 
 -- Monitor and XWayland follow-up
 h.exec_on_start("~/.config/hypr/hyprland/scripts/focus_primary_monitor.sh")

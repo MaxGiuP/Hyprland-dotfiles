@@ -81,6 +81,25 @@ ContentPage {
         objects: root.trackedOutputDevices
     }
 
+    // Refresh just the active output page when PipeWire adds or removes a device or stream.
+    readonly property bool showingRoutes: root.pageActive && root.currentSubTab === 0 && root.visible
+    onShowingRoutesChanged: if (showingRoutes) refreshRoutes.restart()
+    Component.onCompleted: if (showingRoutes) refreshRoutes.restart()
+    PwObjectTracker {
+        objects: root.showingRoutes ? Audio.trackedOutputAppNodes : []
+    }
+    Connections {
+        target: Audio
+        enabled: root.showingRoutes
+        function onOutputAppNodesChanged() { refreshRoutes.restart() }
+        function onOutputDevicesChanged() { refreshRoutes.restart() }
+    }
+    Timer {
+        id: refreshRoutes
+        interval: 300
+        onTriggered: if (root.showingRoutes) AudioRouting.refresh()
+    }
+
     Process {
         id: outputVisualizerProc
         running: root.pageActive && root.currentSubTab === 0 && root.safeOutputVisualizerSource.length > 0
@@ -417,46 +436,106 @@ ContentPage {
 
             Repeater {
                 model: Audio.outputAppNodes
-                delegate: RowLayout {
+                delegate: ColumnLayout {
+                    id: appRow
                     required property var modelData
+                    readonly property var stream: AudioRouting.streamFor(modelData)
+                    readonly property var match: stream ? AudioRouting.stableMatch(stream) : null
                     Layout.fillWidth: true
-                    spacing: 8
-                    PwObjectTracker { objects: [modelData] }
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        MaterialSymbol {
+                            text: appRow.modelData.audio?.muted ? "volume_off" : "volume_up"
+                            iconSize: 18
+                            color: Appearance.colors.colOnLayer1
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: appRow.modelData.audio.muted = !appRow.modelData.audio.muted
+                            }
+                        }
 
-                    MaterialSymbol {
-                        text: modelData.audio?.muted ? "volume_off" : "volume_up"
-                        iconSize: 18
-                        color: Appearance.colors.colOnLayer1
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: modelData.audio.muted = !modelData.audio.muted
+                        StyledText {
+                            Layout.preferredWidth: 140
+                            elide: Text.ElideRight
+                            text: Audio.appNodeDisplayName(appRow.modelData)
+                            color: Appearance.colors.colOnLayer1
+                            font.pixelSize: Appearance.font.pixelSize.small
+                        }
+
+                        StyledSlider {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 1.54
+                            value: appRow.modelData.audio?.volume ?? 0
+                            configuration: StyledSlider.Configuration.S
+                            usePercentTooltip: false
+                            tooltipContent: `${Math.round(value * 100)}%`
+                            onMoved: { if (appRow.modelData.audio) appRow.modelData.audio.volume = value }
+                        }
+
+                        StyledText {
+                            text: `${Math.round((appRow.modelData.audio?.volume ?? 0) * 100)}%`
+                            color: Appearance.colors.colSubtext
+                            font.pixelSize: Appearance.font.pixelSize.smaller
                         }
                     }
-
-                    StyledText {
-                        Layout.preferredWidth: 140
-                        elide: Text.ElideRight
-                        text: Audio.appNodeDisplayName(modelData)
-                        color: Appearance.colors.colOnLayer1
-                        font.pixelSize: Appearance.font.pixelSize.small
-                    }
-
-                    StyledSlider {
+                    RowLayout {
                         Layout.fillWidth: true
-                        from: 0
-                        to: 1.54
-                        value: modelData.audio?.volume ?? 0
-                        configuration: StyledSlider.Configuration.S
-                        usePercentTooltip: false
-                        tooltipContent: `${Math.round(value * 100)}%`
-                        onMoved: { if (modelData.audio) modelData.audio.volume = value }
+                        visible: !!appRow.stream
+                        StyledComboBox {
+                            id: streamOutput
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            buttonIcon: "speaker"
+                            Accessible.name: Translation.tr("Output for ") + Audio.appNodeDisplayName(appRow.modelData)
+                            enabled: !AudioRouting.busy && !!appRow.stream
+                            textRole: "text"
+                            model: AudioRouting.sinks.map(s => ({text: s.description || s.name}))
+                            currentIndex: AudioRouting.sinks.findIndex(s => s.index === appRow.stream?.sink)
+                            onActivated: index => AudioRouting.route(appRow.stream, AudioRouting.sinks[index].name)
+                        }
+                        RippleButtonWithIcon {
+                            materialIcon: "save"
+                            mainText: Translation.tr("Remember output and volume")
+                            enabled: !AudioRouting.busy && !!appRow.match && !!appRow.modelData.audio && streamOutput.currentIndex >= 0
+                            onClicked: AudioScenes.setRule(appRow.match, AudioRouting.sinks[streamOutput.currentIndex].name,
+                                Math.min(154, Math.round(appRow.modelData.audio.volume * 100)), Audio.appNodeDisplayName(appRow.modelData))
+                        }
                     }
-
+                }
+            }
+            StyledText {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                wrapMode: Text.Wrap
+                color: Appearance.colors.colError
+                text: AudioRouting.lastError
+                Accessible.role: Accessible.AlertMessage
+            }
+        }
+        ContentSubsection {
+            title: Translation.tr("Remembered applications")
+            visible: AudioScenes.appRules.length > 0
+            Repeater {
+                model: AudioScenes.appRules
+                delegate: RowLayout {
+                    id: savedApp
+                    required property var modelData
+                    Layout.fillWidth: true
                     StyledText {
-                        text: `${Math.round((modelData.audio?.volume ?? 0) * 100)}%`
-                        color: Appearance.colors.colSubtext
-                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        text: savedApp.modelData.label + "  ·  " + savedApp.modelData.volume + "%  ·  "
+                            + (AudioRouting.sinks.find(o => o.name === savedApp.modelData.sink)?.description || savedApp.modelData.sink)
+                    }
+                    RippleButtonWithIcon {
+                        materialIcon: "delete"
+                        mainText: Translation.tr("Forget")
+                        onClicked: AudioScenes.setRule(savedApp.modelData.match, "", 0, "")
                     }
                 }
             }

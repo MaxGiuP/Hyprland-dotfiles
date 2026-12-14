@@ -28,7 +28,24 @@ Singleton {
     readonly property bool updateStronglyAdvised: available && count > Config.options.updates.stronglyAdviseUpdateThreshold
 
     function load() {}
+    // Startup checks wait for game detection, including when the shell reloads mid-game.
+    readonly property bool deferred: !settingsApp && (!SmartGameMode.ready || SmartGameMode.deferBackgroundWork)
+    property bool refreshPending: false
+
+    function requestAutomaticRefresh() {
+        if (root.deferred) {
+            root.refreshPending = true;
+            return;
+        }
+        root.refresh();
+    }
+    onDeferredChanged: {
+        if (!deferred && refreshPending)
+            Qt.callLater(root.requestAutomaticRefresh);
+    }
+
     function refresh() {
+        root.refreshPending = false;
         if (root.settingsApp || !root.available) return;
         if (checkUpdatesProc.running) return;
         print("[Updates] Checking for system updates")
@@ -61,7 +78,7 @@ Singleton {
         interval: root.watchIntervalMs
         repeat: true
         running: !root.settingsApp && Config.ready
-        onTriggered: root.refresh()
+        onTriggered: root.requestAutomaticRefresh()
     }
 
     Process {
@@ -71,7 +88,7 @@ Singleton {
         onExited: (exitCode, exitStatus) => {
             root.available = (exitCode === 0);
             if (root.available)
-                root.refresh();
+                root.requestAutomaticRefresh();
         }
     }
 

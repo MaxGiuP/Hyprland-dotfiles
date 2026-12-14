@@ -456,9 +456,53 @@ ContentPage {
             value: Config.options.peripherals.mouse.sensitivity
             from: PeripheralSettings.mouseSensitivityMin
             to: PeripheralSettings.mouseSensitivityMax
-            stopIndicatorValues: [-3, -2, -1, 0]
+            stepSize: 0.01
+            stopIndicatorValues: [-0.5, 0, 0.5]
             usePercentTooltip: false
+            tooltipDecimals: 2
             onValueChanged: Config.options.peripherals.mouse.sensitivity = value
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            spacing: 10
+            onVisibleChanged: if (visible) PeripheralSettings.checkGamePointer()
+            Component.onCompleted: if (visible) PeripheralSettings.checkGamePointer()
+
+            MaterialSymbol {
+                readonly property bool ready: PeripheralSettings.gamePointerState === "ready"
+                text: ready ? "link" : "link_off"
+                iconSize: 21
+                color: ready ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+            }
+            StyledText {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                wrapMode: Text.Wrap
+                color: Appearance.colors.colSubtext
+                text: PeripheralSettings.gamePointerBusy
+                    ? Translation.tr("Checking game input…")
+                    : PeripheralSettings.gamePointerState === "ready"
+                        ? Translation.tr("Sensitivity is shared with Wayland and XWayland games. Mouse DPI stays unchanged.")
+                    : PeripheralSettings.gamePointerRepairFailed
+                        ? Translation.tr("Could not link game input. Check the Hyprland version and plugin build.")
+                    : PeripheralSettings.gamePointerState === "missing"
+                        ? Translation.tr("Only the desktop pointer is linked. Restore shared game sensitivity to include relative input.")
+                        : Translation.tr("Game input status is unavailable.")
+            }
+            IconToolbarButton {
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                enabled: !PeripheralSettings.gamePointerBusy
+                text: PeripheralSettings.gamePointerState === "missing" ? "build" : "refresh"
+                onClicked: PeripheralSettings.restoreGamePointer()
+                StyledToolTip {
+                    text: PeripheralSettings.gamePointerState === "missing"
+                        ? Translation.tr("Restore shared game sensitivity") : Translation.tr("Check game input")
+                }
+            }
         }
 
         ConfigSlider {

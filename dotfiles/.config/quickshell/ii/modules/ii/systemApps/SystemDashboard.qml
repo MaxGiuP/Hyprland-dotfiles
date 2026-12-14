@@ -11,6 +11,20 @@ Item {
     id: root
 
     property int currentTab: 0
+    readonly property bool healthVisible: visible && currentTab === 0
+    readonly property bool healthReady: SystemHealth.lastRefresh > 0
+    readonly property string healthSummary: SystemHealth.snapshotError ? Translation.tr("Refresh failed")
+        : !healthReady ? Translation.tr("Checking…")
+        : SystemHealth.failedScopes < 2 ? Translation.tr("Incomplete service report")
+        : SystemHealth.healthy ? Translation.tr("System healthy") : Translation.tr("Attention needed")
+
+    Timer {
+        running: root.healthVisible
+        repeat: true
+        triggeredOnStart: true
+        interval: 60000
+        onTriggered: if (Date.now() - SystemHealth.lastRefresh > 5000) SystemHealth.refresh()
+    }
     readonly property var tabs: [
         { name: "Today", icon: "today" },
         { name: "Modes", icon: "tune" },
@@ -19,12 +33,24 @@ Item {
         { name: "Widgets", icon: "widgets" }
     ]
 
+    function serviceStatusLabel(status) {
+        switch (status) {
+        case "active": return Translation.tr("Active");
+        case "inactive": return Translation.tr("Inactive");
+        case "failed": return Translation.tr("Failed");
+        default: return status;
+        }
+    }
+
     component MetricCard: Rectangle {
+        id: card
+        property real percent: -1
         property string iconName: "info"
         property string label: ""
         property string value: ""
         property color accent: Appearance.colors.colPrimary
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         implicitHeight: 86
         radius: Appearance.rounding.normal
         color: Appearance.colors.colLayer1
@@ -34,14 +60,33 @@ Item {
         RowLayout {
             anchors.fill: parent
             anchors.margins: 12
+            anchors.bottomMargin: card.percent >= 0 ? 20 : 12
             spacing: 10
 
-            MaterialSymbol { text: parent.parent.iconName; iconSize: 26; color: parent.parent.accent }
+            MaterialSymbol { text: card.iconName; iconSize: 26; color: card.accent }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                StyledText { text: parent.parent.parent.label; color: Appearance.colors.colSubtext; font.pixelSize: Appearance.font.pixelSize.small }
-                StyledText { Layout.fillWidth: true; text: parent.parent.parent.value; color: Appearance.colors.colOnLayer1; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                Layout.minimumWidth: 0
+                StyledText { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; text: card.label; color: Appearance.colors.colSubtext; font.pixelSize: Appearance.font.pixelSize.small }
+                StyledText { Layout.fillWidth: true; Layout.minimumWidth: 0; text: card.value; color: Appearance.colors.colOnLayer1; font.weight: Font.DemiBold; elide: Text.ElideRight }
+            }
+        }
+        Rectangle {
+            visible: card.percent >= 0
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 14 }
+            color: Appearance.colors.colLayer3Base
+            height: 4
+            radius: 2
+            Rectangle {
+                color: card.accent
+                height: parent.height
+                radius: parent.radius
+                width: parent.width * Math.max(0, Math.min(100, card.percent)) / 100
+                Behavior on width {
+                    enabled: !Appearance.reduceMotion && root.healthVisible
+                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                }
             }
         }
     }
@@ -102,7 +147,7 @@ Item {
                                 StyledText {
                                     id: healthLabel
                                     anchors.centerIn: parent
-                                    text: SystemHealth.healthy ? "System healthy" : "Attention needed"
+                                    text: root.healthSummary
                                     color: SystemHealth.healthy ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnErrorContainer
                                 }
                             }
@@ -110,41 +155,83 @@ Item {
 
                         GridLayout {
                             Layout.fillWidth: true
-                            columns: width < 700 ? 2 : 4
+                            columns: width < 500 ? 1 : width < 780 ? 2 : width < 950 ? 3 : 4
+                            uniformCellWidths: true
                             columnSpacing: 10
                             rowSpacing: 10
-                            MetricCard { iconName: "developer_board"; label: "CPU"; value: `${Math.round(ResourceUsage.cpuUsage * 100)}%` }
-                            MetricCard { iconName: "memory"; label: "Memory"; value: `${Math.round(ResourceUsage.memoryUsedPercentage * 100)}%` }
-                            MetricCard { iconName: "thermostat"; label: "CPU temperature"; value: `${SystemHealth.temperature}°C`; accent: SystemHealth.temperature >= 85 ? Appearance.colors.colError : Appearance.colors.colPrimary }
-                            MetricCard { iconName: "hard_drive"; label: "Root disk"; value: `${SystemHealth.diskPercent}% used`; accent: SystemHealth.diskPercent >= 90 ? Appearance.colors.colError : Appearance.colors.colPrimary }
-                            MetricCard { iconName: "jamboard_kiosk"; label: "GPU"; value: `${SystemMetrics.gpuUtil}% • ${SystemMetrics.vramPercent}% VRAM` }
-                            MetricCard { iconName: "network_check"; label: "Network"; value: `↓ ${SystemMetrics.netDisplayDown.toFixed(1)} ↑ ${SystemMetrics.netDisplayUp.toFixed(1)} ${SystemMetrics.netDisplayUnit}` }
-                            MetricCard { iconName: "system_update"; label: "Updates"; value: Updates.checking ? "Checking…" : `${Updates.count} available` }
-                            MetricCard { iconName: "event_note"; label: "Agenda & mail"; value: `${UnifiedAgenda.openLocalTaskCount + UnifiedAgenda.openRemoteTaskCount} tasks • ${UnifiedAgenda.unreadCount} unread` }
+                            MetricCard {
+                                iconName: "developer_board"; label: "CPU"
+                                percent: Math.round(ResourceUsage.cpuUsage * 100)
+                                value: percent + "%"
+                            }
+                            MetricCard {
+                                iconName: "memory"; label: Translation.tr("Memory")
+                                percent: Math.round(ResourceUsage.memoryUsedPercentage * 100)
+                                value: percent + "%  ·  " + (ResourceUsage.memoryUsed / 1048576).toFixed(1) + " GiB"
+                            }
+                            MetricCard {
+                                iconName: "thermostat"; label: Translation.tr("CPU temperature")
+                                value: SystemHealth.temperature > 0 ? SystemHealth.temperature + " °C" : "—"
+                                accent: SystemHealth.temperature >= 85 ? Appearance.colors.colError : Appearance.colors.colPrimary
+                            }
+                            MetricCard {
+                                iconName: "hard_drive"; label: Translation.tr("Root disk")
+                                percent: SystemHealth.diskFreeBytes >= 0 ? SystemHealth.diskPercent : -1
+                                value: percent >= 0 ? Translation.tr("%1 GiB free").arg((SystemHealth.diskFreeBytes / 1073741824).toFixed(1)) + "  ·  " + percent + "%" : "—"
+                                accent: percent >= 90 ? Appearance.colors.colError : Appearance.colors.colPrimary
+                            }
+                            MetricCard {
+                                iconName: "jamboard_kiosk"; label: "GPU"
+                                percent: SystemMetrics.gpuAvailable ? SystemMetrics.gpuUtil : -1
+                                value: percent >= 0 ? percent + "%" : "—"
+                            }
+                            MetricCard {
+                                iconName: "memory"; label: "VRAM"
+                                percent: SystemMetrics.gpuAvailable ? SystemMetrics.vramPercent : -1
+                                value: percent >= 0 ? percent + "%  ·  " + (SystemMetrics.vramUsedMB / 1024).toFixed(1) + " GiB" : "—"
+                            }
+                            MetricCard {
+                                iconName: "thermostat"; label: Translation.tr("GPU temperature")
+                                value: SystemMetrics.gpuAvailable && SystemMetrics.gpuTemperature >= 0 ? SystemMetrics.gpuTemperature + " °C" : "—"
+                                accent: SystemMetrics.gpuTemperature >= 85 ? Appearance.colors.colError : Appearance.colors.colPrimary
+                            }
+                            MetricCard {
+                                iconName: "monitor_heart"; label: Translation.tr("Services")
+                                value: SystemHealth.failedScopes === 2 ? Translation.tr("%1 unhealthy").arg(SystemHealth.unhealthyServices) : "—"
+                                accent: SystemHealth.unhealthyServices ? Appearance.colors.colError : Appearance.colors.colPrimary
+                            }
+                            MetricCard { iconName: "network_check"; label: Translation.tr("Network"); value: `↓ ${SystemMetrics.netDisplayDown.toFixed(1)} ↑ ${SystemMetrics.netDisplayUp.toFixed(1)} ${SystemMetrics.netDisplayUnit}` }
+                            MetricCard { iconName: "system_update"; label: Translation.tr("Updates"); value: !Updates.available ? "—" : Updates.checking ? Translation.tr("Checking…") : Translation.tr("%1 available").arg(Updates.count) }
+                            MetricCard {
+                                iconName: "swap_vert"; label: Translation.tr("Swap")
+                                percent: ResourceUsage.swapTotal > 1 ? Math.round(ResourceUsage.swapUsedPercentage * 100) : -1
+                                value: percent >= 0 ? percent + "%  ·  " + (ResourceUsage.swapUsed / 1048576).toFixed(1) + " GiB" : "—"
+                            }
+                            MetricCard { iconName: "event_note"; label: Translation.tr("Agenda & mail"); value: Translation.tr("%1 tasks • %2 unread").arg(UnifiedAgenda.openLocalTaskCount + UnifiedAgenda.openRemoteTaskCount).arg(UnifiedAgenda.unreadCount) }
                         }
 
                         ContentSection {
                             Layout.fillWidth: true
                             icon: "monitor_heart"
-                            title: "Shell health"
-                            description: `${SystemHealth.warningCount} warnings this boot • ${SystemHealth.crashCount} crashes`
+                            title: Translation.tr("Shell health")
+                            description: Translation.tr("%1 warnings this boot • %2 crashes").arg(SystemHealth.warningCount).arg(SystemHealth.crashCount)
 
                             Repeater {
-                                model: Object.keys(SystemHealth.services)
+                                model: Object.keys(SystemHealth.services).sort((a, b) => Number(SystemHealth.services[a] === "active") - Number(SystemHealth.services[b] === "active"))
                                 delegate: RowLayout {
                                     required property string modelData
                                     Layout.fillWidth: true
                                     MaterialSymbol { text: SystemHealth.services[modelData] === "active" ? "check_circle" : "error"; color: SystemHealth.services[modelData] === "active" ? Appearance.colors.colPrimary : Appearance.colors.colError }
-                                    StyledText { Layout.fillWidth: true; text: modelData.replace(".service", ""); color: Appearance.colors.colOnLayer1 }
-                                    StyledText { text: SystemHealth.services[modelData]; color: Appearance.colors.colSubtext }
+                                    StyledText { Layout.fillWidth: true; Layout.minimumWidth: 0; textFormat: Text.PlainText; elide: Text.ElideMiddle; text: modelData.replace(/\.service$/, ""); color: Appearance.colors.colOnLayer1 }
+                                    StyledText { text: root.serviceStatusLabel(SystemHealth.services[modelData]); color: Appearance.colors.colSubtext }
                                 }
                             }
 
                             ConfigRow {
                                 uniform: true
-                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "refresh"; mainText: "Refresh"; onClicked: SystemHealth.refresh() }
-                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "restart_alt"; mainText: "Restart bridges"; onClicked: SystemHealth.restartBridges() }
-                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "terminal"; mainText: "Live logs"; onClicked: SystemHealth.openLogs() }
+                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "refresh"; enabled: !SystemHealth.refreshing; mainText: SystemHealth.refreshing ? Translation.tr("Checking…") : Translation.tr("Refresh"); onClicked: { SystemHealth.refresh(); SystemMetrics.requestGpuRefresh() } }
+                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "restart_alt"; mainText: Translation.tr("Restart bridges"); onClicked: SystemHealth.restartBridges() }
+                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "terminal"; mainText: Translation.tr("Live logs"); onClicked: SystemHealth.openLogs() }
                             }
                         }
 

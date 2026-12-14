@@ -52,6 +52,16 @@ RippleButton {
         return device?.batteryAvailable ? label + "  ·  " + Math.round(device.battery * 100) + "%" : label;
     }
 
+    readonly property string advice: {
+        if (!failedAction || busy) return "";
+        if (device?.blocked) return Translation.tr("This device is blocked. Unblock it before trying again.");
+        if (failedAction === "pair") return Translation.tr("Put the device in pairing mode and confirm the code on both devices.");
+        if (failedAction === "connect") return paired
+            ? Translation.tr("Wake the device, move it closer and check whether it is connected elsewhere.")
+            : Translation.tr("Pair the device before connecting.");
+        return Translation.tr("Check that the selected adapter is powered on, then retry.");
+    }
+
     function finish(failed = false) {
         failedAction = failed ? pendingAction : "";
         pendingAction = "";
@@ -65,9 +75,9 @@ RippleButton {
         pendingAction = action;
         try {
             if (action === "connect") device.connect();
-            else if (action === "disconnect") device.disconnect();
+            else if (action === "disconnect") BluetoothStatus.manualDisconnect(device);
             else if (action === "pair") device.pair();
-            else if (action === "forget") device.forget();
+            else if (action === "forget") BluetoothStatus.manualDisconnect(device, true);
         } catch (error) {
             finish(true);
         }
@@ -189,7 +199,7 @@ RippleButton {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: root.failedAction && !root.busy ? Appearance.colors.colError
+                    color: !root.busy && (root.failedAction || (root.device?.batteryAvailable && root.device.battery <= 0.2)) ? Appearance.colors.colError
                         : root.busy || root.connected ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
                     elide: Text.ElideRight
                     text: root.statusText
@@ -254,6 +264,26 @@ RippleButton {
                     colText: root.paired ? Appearance.colors.colError : Appearance.colors.colPrimary
                     buttonText: root.paired ? Translation.tr("Forget") : Translation.tr("Pair")
                     onClicked: root.request(root.paired ? "forget" : "pair")
+                }
+                DialogButton {
+                    objectName: "autoReconnect"
+                    visible: root.paired && !!root.device?.address && !!root.device?.adapter && !root.device?.blocked
+                    enabled: !root.busy
+                    clip: true
+                    width: Math.min(implicitWidth, parent.width)
+                    readonly property bool checkedRetry: BluetoothStatus.autoEnabled(root.device)
+                    buttonText: (checkedRetry ? "✓  " : "") + Translation.tr("Reconnect on drop")
+                    onClicked: BluetoothStatus.setAuto(root.device, !checkedRetry)
+                }
+                StyledText {
+                    objectName: "failureAdvice"
+                    width: parent.width
+                    visible: text.length > 0
+                    text: root.advice
+                    wrapMode: Text.Wrap
+                    color: Appearance.colors.colOnSurfaceVariant
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    Accessible.role: Accessible.AlertMessage
                 }
             }
         }

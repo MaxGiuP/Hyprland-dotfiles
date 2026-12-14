@@ -78,7 +78,13 @@ Singleton {
         fetchProcess.running = false;
         Qt.callLater(() => { if (root.active) root.refresh(false); });
     }
-    Timer { interval: 900000; running: root.active; repeat: true; onTriggered: root.refresh(false) }
+    // Opening the news panel and explicit refreshes remain available while gaming.
+    Timer {
+        interval: 900000
+        running: root.active && !SmartGameMode.deferBackgroundWork
+        repeat: true
+        onTriggered: root.refresh(false)
+    }
     Process {
         id: fetchProcess
         stdout: StdioCollector {

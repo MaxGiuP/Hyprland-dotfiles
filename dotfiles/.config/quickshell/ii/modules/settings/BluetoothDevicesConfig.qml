@@ -399,7 +399,7 @@ ContentPage {
                                 if (modelData.state === BluetoothDeviceState.Disconnecting) return Translation.tr("Disconnecting…")
                                 return modelData.connected ? Translation.tr("Disconnect") : Translation.tr("Connect")
                             }
-                            onClicked: modelData.connected ? modelData.disconnect() : modelData.connect()
+                            onClicked: modelData.connected ? BluetoothStatus.manualDisconnect(modelData) : modelData.connect()
                         }
 
                         RippleButtonWithIcon {
@@ -412,7 +412,7 @@ ContentPage {
                                     : Translation.tr("Pair")
                             onClicked: {
                                 if (modelData.pairing) modelData.cancelPair()
-                                else if (modelData.paired) modelData.forget()
+                                else if (modelData.paired) BluetoothStatus.manualDisconnect(modelData, true)
                                 else modelData.pair()
                             }
                         }

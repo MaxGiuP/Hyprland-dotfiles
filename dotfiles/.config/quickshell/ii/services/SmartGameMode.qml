@@ -13,6 +13,7 @@ Singleton {
     readonly property bool gamePresent: GameWindows.present
     readonly property bool active: overrides.manual || (automatic && gamePresent && !overrides.suppressed)
     readonly property bool ready: loaded && Config.ready && GameWindows.ready
+    readonly property bool deferBackgroundWork: ready && active && Config.options.gaming.deferBackgroundWork
     property bool loaded: false
     property var applied: null
     property bool applying: false
@@ -25,6 +26,13 @@ Singleton {
         reloadableId: "sidebarGameMode"
         property bool manual: false
         property bool suppressed: false
+    }
+
+    // The helper only touches dedicated browser scopes and restores their weight on exit.
+    Process {
+        running: root.deferBackgroundWork
+        command: [Quickshell.env("HOME") + "/.local/bin/ii-brave-performance", "--game"]
+        stdinEnabled: true
     }
 
     GamePowerHold { gameActive: root.ready && root.active && Config.options.gaming.requestPerformance }
@@ -93,7 +101,7 @@ Singleton {
         function toggle(): void { root.toggle() }
         function status(): string {
             return JSON.stringify({active: root.active, applied: root.applied, gamePresent: root.gamePresent,
-                automatic: root.automatic, manual: overrides.manual, suppressed: overrides.suppressed})
+                automatic: root.automatic, deferBackgroundWork: root.deferBackgroundWork, manual: overrides.manual, suppressed: overrides.suppressed})
         }
     }
 }

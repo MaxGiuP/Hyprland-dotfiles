@@ -47,17 +47,33 @@ for unit in "${services[@]}"; do
     printf 'service\t%s\t%s\n' "$unit" "${service_states[$unit]}"
 done
 
-root_usage="$(df -P / 2>/dev/null | awk 'NR==2 {gsub(/%/, "", $5); print $5}')"
-printf 'disk\t%s\n' "${root_usage:-0}"
+# Include failed units beyond the four shell bridges. Keep the scopes
+# separate and expose partial failures rather than reporting a false zero.
+scopes=0
+for scope in user system; do
+    if failed=$(LC_ALL=C timeout 3s systemctl "--$scope" --failed --type=service --no-legend --no-pager --plain 2>/dev/null); then
+        ((scopes+=1))
+        while read -r unit _; do
+            [[ "$unit" == *.service ]] || continue
+            if [[ "$scope" == system ]]; then unit="system/$unit"; fi
+            printf 'service\t%s\tfailed\n' "$unit"
+        done <<< "$failed"
+    fi
+done
+printf 'failedScopes\t%d\n' "$scopes"
+LC_ALL=C df -B1 --output=avail,pcent / 2>/dev/null | awk 'NR==2 {
+    gsub(/%/, "", $2)
+    printf "disk\t%s\ndiskFree\t%s\n", $2, $1
+}'
 
-temperature="$(sensors 2>/dev/null | awk '
+temperature="$(LC_ALL=C sensors 2>/dev/null | awk '
     /Package id 0:/ {gsub(/[+°C]/, "", $4); print int($4); exit}
     /Tctl:/ {gsub(/[+°C]/, "", $2); print int($2); exit}
 ')"
 printf 'temperature\t%s\n' "${temperature:-0}"
 
 read -r qml_warnings crashes < <(
-    journalctl --user -u quickshell.service -b -p warning --no-pager --quiet 2>/dev/null \
+    journalctl --user -u quickshell.service -b -o cat -p warning --no-pager --quiet 2>/dev/null \
         | awk 'BEGIN { warnings=0; crashes=0 } { warnings++ } /SIGSEGV|dumped core|status=11/ { crashes++ } END { print warnings, crashes }'
 )
 printf 'warnings\t%s\n' "${qml_warnings:-0}"

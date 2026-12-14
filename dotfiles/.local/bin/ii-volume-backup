@@ -1,0 +1,77 @@
+#!/usr/bin/bash
+# Encrypted backups on the separate Volume disk, never on a fallback path.
+set -euo pipefail
+umask 077
+export PATH=/usr/bin
+read -r uuid < "$HOME/.local/share/ii-backup/volume-uuid"
+[[ $uuid =~ ^[A-Fa-f0-9-]{8,40}$ ]] || exit 1
+disk=/dev/disk/by-uuid/$uuid
+case ${1:-backup} in
+    backup|scheduled|init|verify|restore|list) ;;
+    *) echo "Usage: ii-volume-backup [backup|init|verify|restore DIR|list]" >&2; exit 2 ;;
+esac
+backup=ii-desktop-backup
+restic=/usr/bin/restic
+[[ -x $restic ]] || restic="$HOME/.local/libexec/ii-backup/restic"
+export RESTIC_PASSWORD_FILE="$HOME/.local/share/ii-backup/recovery.key" GOMAXPROCS=4
+# A persistent timer may fire before udev has populated the disk links.
+if [[ ${1:-} == scheduled ]]; then
+    for attempt in {1..15}; do
+        [[ -b $disk ]] && break
+        sleep 2
+    done
+fi
+[[ -s $RESTIC_PASSWORD_FILE && -b $disk ]] || { echo 'Backup disk or recovery key unavailable' >&2; exit 1; }
+exec 9>"$HOME/.local/share/ii-backup/job.lock"
+flock -w 60 9 || { echo "Another backup operation is running" >&2; exit 1; }
+device=$(readlink -f "$disk")
+if ! findmnt -n -S "$device" >/dev/null; then
+    if systemctl is-active --quiet mnt-iibackup.automount; then
+        # Only a real mount of the selected partition is accepted below.
+        timeout 45s /usr/bin/bash -c 'cd /mnt/iibackup'
+    else
+        udisksctl mount --block-device "$disk" --options nodev,nosuid,noexec --no-user-interaction
+    fi
+fi
+target=$(findmnt -rn -S "$device" -o TARGET)
+[[ ( $target == /run/media/"$(id -un)"/Volume || $target == /mnt/iibackup ) && ! -L "$target/$backup" ]]
+cd "$target"
+exec 7<.  # Pin the filesystem while reading the local restore point.
+[[ $(stat -c %d .) == "$(stat -c %r "$device")" ]]
+export RESTIC_REPOSITORY="$target/$backup"
+if [[ ${1:-} == init ]]; then
+    [[ ! -e "$RESTIC_REPOSITORY" ]]
+    "$restic" init
+    exit
+fi
+[[ -f "$RESTIC_REPOSITORY/config" ]] || exit 2
+if [[ ${1:-} == verify ]]; then
+    "$restic" check --read-data
+    exit
+fi
+if [[ ${1:-} == restore ]]; then
+    [[ -d ${2:-} && $2 == /* && ! -L $2 ]]
+    "$restic" restore latest --tag desktop --target "$2" --verify --overwrite never
+    exit
+fi
+if [[ ${1:-} == list ]]; then
+    "$restic" snapshots --tag desktop
+    exit
+fi
+# Take one consistent local restore point and use its relative paths.
+root="${XDG_STATE_HOME:-$HOME/.local/state}/ii-recovery"
+# A scheduled run can reuse this morning's local snapshot. Manual runs take a fresh one.
+points=("$root"/restore-*/.ii-recovery-complete)
+if [[ ${1:-} != scheduled || ! -f ${points[-1]} ]] ||
+        (( $(date +%s) - $(stat -c%Y "${points[-1]}") > 5400 )); then
+    systemctl --user start ii-recovery.service
+fi
+exec 8>"$root/.lock"
+flock -w 30 8
+points=("$root"/restore-*/.ii-recovery-complete)
+latest=$(dirname "${points[-1]}")
+[[ -f "$latest/.ii-recovery-complete" && ! -L $latest ]]
+cd "$latest"
+"$restic" backup --quiet --tag desktop --group-by host,tags --skip-if-unchanged --exclude .ii-recovery-complete .
+"$restic" check --quiet
+date -Iseconds > "$HOME/.local/share/ii-backup/last-success"

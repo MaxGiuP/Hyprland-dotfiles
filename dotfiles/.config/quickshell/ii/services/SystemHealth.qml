@@ -18,13 +18,17 @@ Singleton {
         "kdeconnect-cursor-sync.service": "unknown"
     })
     property int diskPercent: 0
+    property double diskFreeBytes: -1
+    property int failedScopes: 0
+    readonly property bool refreshing: snapshot.running
+    property bool snapshotError: false
     property int temperature: 0
     property int warningCount: 0
     property int crashCount: 0
     property string powerProfile: "unknown"
     property double lastRefresh: 0
     readonly property int unhealthyServices: Object.values(services).filter(state => state !== "active").length
-    readonly property bool healthy: unhealthyServices === 0 && crashCount === 0 && diskPercent < 90 && temperature < 90
+    readonly property bool healthy: !snapshotError && lastRefresh > 0 && failedScopes === 2 && diskFreeBytes >= 0 && unhealthyServices === 0 && crashCount === 0 && diskPercent < 90 && temperature < 90
 
     function refresh() {
         if (!snapshot.running)
@@ -40,21 +44,17 @@ Singleton {
         Quickshell.execDetached([root.scriptPath, "open-logs"]);
     }
 
-    Timer {
-        // The snapshot scans services and the boot journal; minute-level
-        // polling produced no useful UI precision and repeatedly did heavy IO.
-        interval: 5 * 60 * 1000
-        repeat: true
-        running: true
-        triggeredOnStart: true
-        onTriggered: root.refresh()
-    }
+    // A lazy singleton provides an initial snapshot for the settings pages.
+    // Recurring snapshots are requested only by the visible dashboard.
+    Component.onCompleted: refresh()
 
     Process {
         id: snapshot
         command: [root.scriptPath, "snapshot"]
         property var nextServices: ({})
         property int nextDiskPercent: 0
+        property double nextFree: -1
+        property int nextScopes: 0
         property int nextTemperature: 0
         property int nextWarningCount: 0
         property int nextCrashCount: 0
@@ -63,6 +63,8 @@ Singleton {
         onRunningChanged: if (running) {
             nextServices = ({});
             nextDiskPercent = 0;
+            nextFree = -1;
+            nextScopes = 0;
             nextTemperature = 0;
             nextWarningCount = 0;
             nextCrashCount = 0;
@@ -78,6 +80,8 @@ Singleton {
                     next[fields[1]] = fields[2];
                     snapshot.nextServices = next;
                 } else if (fields[0] === "disk") snapshot.nextDiskPercent = Number(fields[1]) || 0;
+                else if (fields[0] === "diskFree") snapshot.nextFree = Number(fields[1]);
+                else if (fields[0] === "failedScopes") snapshot.nextScopes = Number(fields[1]) || 0;
                 else if (fields[0] === "temperature") snapshot.nextTemperature = Number(fields[1]) || 0;
                 else if (fields[0] === "warnings") snapshot.nextWarningCount = Number(fields[1]) || 0;
                 else if (fields[0] === "crashes") snapshot.nextCrashCount = Number(fields[1]) || 0;
@@ -86,7 +90,10 @@ Singleton {
             }
         }
         onExited: (exitCode, exitStatus) => {
-            if (exitCode === 0 && snapshot.snapshotComplete) {
+            root.snapshotError = exitCode !== 0 || !snapshot.snapshotComplete;
+            if (!root.snapshotError) {
+                root.diskFreeBytes = snapshot.nextFree;
+                root.failedScopes = snapshot.nextScopes;
                 root.services = snapshot.nextServices;
                 root.diskPercent = snapshot.nextDiskPercent;
                 root.temperature = snapshot.nextTemperature;

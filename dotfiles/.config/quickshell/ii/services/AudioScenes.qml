@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import qs.modules.common
 
 Singleton {
     id: root
@@ -14,6 +15,16 @@ Singleton {
     ]
     property string lastScene: ""
     property string lastError: ""
+
+    readonly property var appRules: Config.options.desktopExpansion?.audio?.appRules ?? []
+    function setRule(match, sink, volume, label) {
+        if (!match) return;
+        const rules = appRules.filter(r => JSON.stringify(r.match) !== JSON.stringify(match));
+        if (sink) rules.push({match, sink, volume, label});
+        const top = Object.assign({}, Config.options.desktopExpansion ?? {});
+        top.audio = Object.assign({}, top.audio ?? {}, {appRules: rules});
+        Config.options.desktopExpansion = top;
+    }
 
     function apply(sceneId) {
         const scene = scenes.find(candidate => candidate.id === sceneId);

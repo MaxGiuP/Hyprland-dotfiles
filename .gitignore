@@ -2,6 +2,9 @@
 *.bak
 *.bak.*
 *backup*
+!dotfiles/.local/bin/ii-volume-backup
+!dotfiles/.config/systemd/user/ii-volume-backup.service
+!dotfiles/.config/systemd/user/ii-volume-backup.timer
 .DS_Store
 
 # machine-specific

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -23,9 +24,40 @@ ContentPage {
         root.contentY = 0
     }
 
+    readonly property var profileDisplays: Audio.displayIdentity(HyprlandData.monitors)
+    readonly property var currentProfile: Audio.displayProfiles.find(p =>
+        JSON.stringify(p.displays) === JSON.stringify(root.profileDisplays))
+    property bool includeAudio: false
+    function liveRule(mon) {
+        return {output: mon.name, position: mon.x + "x" + mon.y, scale: mon.scale,
+            transform: mon.transform, mode: mon.width + "x" + mon.height + "@" + Number(mon.refreshRate).toFixed(2)};
+    }
+    function updateProfile(remove) {
+        const profiles = Audio.displayProfiles.filter(p =>
+            JSON.stringify(p.displays) !== JSON.stringify(root.profileDisplays));
+        if (!remove) profiles.push({displays: root.profileDisplays, rules: HyprlandData.monitors.map(m => root.liveRule(m)),
+            output: root.includeAudio ? Audio.sink?.name || "" : ""});
+        Config.options.desktopExpansion = Object.assign({}, Config.options.desktopExpansion ?? {}, {displayProfiles: profiles});
+    }
+    function refreshChoices(mon) {
+        const prefix = mon.width + "x" + mon.height + "@";
+        const current = Number(mon.refreshRate).toFixed(2);
+        const rates = [current];
+        for (const mode of mon.availableModes ?? []) {
+            if (!mode.startsWith(prefix)) continue;
+            const frequency = Number.parseFloat(mode.slice(prefix.length));
+            if (frequency > 0 && !rates.includes(frequency.toFixed(2))) rates.push(frequency.toFixed(2));
+        }
+        return rates.map(value => ({value, text: value + " Hz"}));
+    }
     property var monitorDrafts: ({})
     property string monitorApplyMessage: ""
     property bool monitorApplyFailed: false
+    property bool monitorApplyPending: false
+    property int monitorPreviewSeconds: 0
+    property string monitorPreviewOutcome: ""
+    property bool monitorPreviewResponded: false
+    property var monitorPreviewOutputs: []
     property real layoutPadding: 20
     readonly property var orientationOptions: [
         { text: Translation.tr("Normal"), value: 0 },
@@ -195,7 +227,7 @@ ContentPage {
 
     function monitorSettings(mon) {
         const draft = root.monitorDraft(mon);
-        const refresh = Number(mon.refreshRate || 60).toFixed(2);
+        const refresh = draft.refresh ?? Number(mon.refreshRate || 60).toFixed(2);
         const scale = Number(draft.scale || mon.scale || 1);
         return {
             output: mon.name,
@@ -206,9 +238,21 @@ ContentPage {
         };
     }
 
-    function applyMonitorTransform(mon, transform) {
+    function monitorScaleOptions(mon) {
+        const current = root.monitorDraft(mon).scale;
+        const scales = [1, 1.2, 1.25, 1.5, 1.6, 1.75, 1.8, 2, 2.5, 3, 4].filter(scale =>
+            Number.isInteger(mon.width / scale) && Number.isInteger(mon.height / scale));
+        if (!scales.includes(current))
+            scales.push(current);
+        return scales.sort((a, b) => a - b).map(scale => ({ text: `${Math.round(scale * 100)}%`, value: scale }));
+    }
+
+    function previewMonitorSetting(mon, key, value) {
+        const draft = root.monitorDraft(mon);
+        if (root.monitorApplyPending || draft[key] === value)
+            return;
         root.monitorDrafts = Object.assign({}, root.monitorDrafts, {
-            [mon.name]: Object.assign({}, root.monitorDraft(mon), { transform: transform, dirty: true })
+            [mon.name]: Object.assign({}, draft, { [key]: value, dirty: true })
         });
         root.applyMonitorLayout(mon);
     }
@@ -222,29 +266,105 @@ ContentPage {
     }
 
     function applyMonitorLayouts(monitors) {
-        if (monitorApplyProc.running || monitors.length === 0)
+        if (root.monitorApplyPending || monitors.length === 0)
             return;
+        root.monitorApplyPending = true;
         root.monitorApplyFailed = false;
-        root.monitorApplyMessage = Translation.tr("Applying and saving display settings…");
+        root.monitorApplyMessage = Translation.tr("Preparing display preview…");
+        root.monitorPreviewSeconds = 0;
+        root.monitorPreviewOutcome = "";
+        root.monitorPreviewResponded = false;
+        root.monitorPreviewOutputs = monitors.map(mon => mon.name);
         monitorApplyProc.command = [
+            "systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
+            `--setenv=XDG_RUNTIME_DIR=${Quickshell.env("XDG_RUNTIME_DIR")}`,
+            `--setenv=HYPRLAND_INSTANCE_SIGNATURE=${Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")}`,
+            `--setenv=XDG_CONFIG_HOME=${Quickshell.env("XDG_CONFIG_HOME")}`,
             "python3", `${Directories.scriptPath}/hyprland/monitor-layout.py`.replace(/file:\/\//, ""),
-            JSON.stringify(monitors.map(mon => root.monitorSettings(mon)))
+            "--preview", JSON.stringify(monitors.map(mon => root.monitorSettings(mon)))
         ];
         monitorApplyProc.running = true;
     }
 
+    function respondToMonitorPreview(keep) {
+        if (!monitorApplyProc.running || root.monitorPreviewSeconds <= 0 || root.monitorPreviewResponded)
+            return;
+        root.monitorPreviewResponded = true;
+        monitorApplyProc.write(keep ? "keep\n" : "revert\n");
+    }
+
+    function finishMonitorPreview(success, error = "") {
+        root.monitorApplyPending = false;
+        root.monitorPreviewSeconds = 0;
+        root.monitorApplyFailed = !success;
+        if (success) {
+            const drafts = Object.assign({}, root.monitorDrafts);
+            for (const name of root.monitorPreviewOutputs)
+                delete drafts[name];
+            root.monitorDrafts = drafts;
+            root.monitorApplyMessage = root.monitorPreviewOutcome === "kept"
+                ? Translation.tr("Display settings saved")
+                : Translation.tr("Previous display settings restored");
+        } else {
+            root.monitorApplyMessage = Translation.tr("Could not preview or save display settings")
+                + (error ? `: ${error}` : "");
+        }
+        monitorRefreshTimer.restart();
+    }
+
     Process {
         id: monitorApplyProc
-        stdout: StdioCollector { id: monitorApplyOutput }
+        stdinEnabled: true
+        stdout: SplitParser {
+            onRead: line => {
+                if (line.startsWith("preview ")) {
+                    root.monitorPreviewSeconds = Number(line.slice(8));
+                    root.monitorApplyMessage = "";
+                } else if (line === "kept" || line === "reverted") {
+                    root.monitorPreviewOutcome = line;
+                }
+            }
+        }
         stderr: StdioCollector { id: monitorApplyErrors }
         onExited: (exitCode, exitStatus) => {
-            // The helper only reports success after both applying and saving.
-            root.monitorApplyFailed = exitCode !== 0 || exitStatus !== 0 || monitorApplyOutput.text.trim() !== "ok";
-            root.monitorApplyMessage = root.monitorApplyFailed
-                ? Translation.tr("Could not save display settings") + ": "
-                    + (monitorApplyErrors.text.trim() || monitorApplyOutput.text.trim() || String(exitCode))
-                : Translation.tr("Display settings saved; restored after restart or reconnection");
-            monitorRefreshTimer.restart();
+            root.finishMonitorPreview(exitCode === 0 && exitStatus === 0 && root.monitorPreviewOutcome !== "",
+                monitorApplyErrors.text.trim());
+        }
+        onRunningChanged: {
+            if (!running && root.monitorApplyPending)
+                Qt.callLater(() => {
+                    if (!monitorApplyProc.running && root.monitorApplyPending)
+                        root.finishMonitorPreview(false);
+                });
+        }
+    }
+
+    Dialog {
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.max(0, Math.min(420, (parent?.width ?? 436) - 16))
+        visible: root.visible && root.monitorPreviewSeconds > 0 && !root.monitorPreviewResponded
+        title: Translation.tr("Keep these display changes?")
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        onRejected: root.respondToMonitorPreview(false)
+
+        contentItem: StyledText {
+            text: Translation.tr("Restoring previous settings in %1 s.").replace("%1", root.monitorPreviewSeconds)
+            wrapMode: Text.Wrap
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: Translation.tr("Revert")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: Translation.tr("Keep changes")
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            onAccepted: root.respondToMonitorPreview(true)
+            onRejected: root.respondToMonitorPreview(false)
         }
     }
 
@@ -285,6 +405,41 @@ ContentPage {
         visible: root.currentSubTab === 0
         icon: "brightness_6"
         title: Translation.tr("Display")
+
+        StyledText {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Appearance.colors.colSubtext
+            text: root.currentProfile
+                ? Translation.tr("Automatic profile saved for these displays") + (root.currentProfile.output ? "  ·  " + root.currentProfile.output : "")
+                : Translation.tr("Save the live layout and refresh rates to restore them when these displays reconnect.")
+        }
+        ConfigRow {
+            uniform: true
+            RippleButtonWithIcon {
+                Layout.fillWidth: true
+                materialIcon: root.includeAudio ? "check_circle" : "radio_button_unchecked"
+                mainText: Translation.tr("Include current audio output")
+                enabled: !!Audio.sink?.name
+                onClicked: root.includeAudio = !root.includeAudio
+            }
+            RippleButtonWithIcon {
+                Layout.fillWidth: true
+                materialIcon: "save"
+                mainText: Translation.tr("Save automatic profile")
+                enabled: !root.monitorApplyPending && root.profileDisplays.length > 0
+                    && root.profileDisplays.every(d => !!(d[1] || d[2] || d[3]))
+                onClicked: root.updateProfile(false)
+            }
+            RippleButtonWithIcon {
+                Layout.fillWidth: true
+                visible: !!root.currentProfile
+                materialIcon: "delete"
+                mainText: Translation.tr("Remove profile")
+                enabled: !root.monitorApplyPending
+                onClicked: root.updateProfile(true)
+            }
+        }
 
         Rectangle {
             id: layoutCanvas
@@ -366,7 +521,7 @@ ContentPage {
                     MouseArea {
                         id: dragArea
                         anchors.fill: parent
-                        enabled: !monitorApplyProc.running
+                        enabled: !root.monitorApplyPending
                         preventStealing: true
                         drag.target: monitorCard
                         cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
@@ -414,9 +569,9 @@ ContentPage {
 
             RippleButtonWithIcon {
                 Layout.fillWidth: true
-                materialIcon: "save"
-                mainText: Translation.tr("Apply and save all displays")
-                enabled: !monitorApplyProc.running && HyprlandData.monitors.length > 0
+                materialIcon: "preview"
+                mainText: Translation.tr("Preview all displays")
+                enabled: !root.monitorApplyPending && HyprlandData.monitors.length > 0
                 onClicked: root.applyAllMonitorLayouts()
             }
 
@@ -424,7 +579,7 @@ ContentPage {
                 Layout.fillWidth: true
                 materialIcon: "restart_alt"
                 mainText: Translation.tr("Reset from current state")
-                enabled: !monitorApplyProc.running
+                enabled: !root.monitorApplyPending
                 onClicked: {
                     root.monitorApplyMessage = "";
                     root.syncMonitorDrafts(true);
@@ -472,7 +627,9 @@ ContentPage {
             model: HyprlandData.monitors
 
             delegate: ColumnLayout {
+                id: displayOptions
                 required property var modelData
+                readonly property var scales: root.monitorScaleOptions(modelData)
                 Layout.fillWidth: true
                 spacing: 8
 
@@ -488,24 +645,47 @@ ContentPage {
                     text: `${Translation.tr("Position")}: ${root.monitorDraft(modelData).x}, ${root.monitorDraft(modelData).y} • ${Translation.tr("Scale")}: ${root.monitorDraft(modelData).scale} • ${Translation.tr("Transform")}: ${root.monitorDraft(modelData).transform}`
                 }
 
+                StyledComboBox {
+                    Layout.fillWidth: true
+                    buttonIcon: "speed"
+                    Accessible.name: Translation.tr("Refresh rate")
+                    enabled: !root.monitorApplyPending && model.length > 1
+                    textRole: "text"
+                    model: root.refreshChoices(modelData)
+                    currentIndex: 0
+                    onActivated: index => root.previewMonitorSetting(modelData, "refresh", model[index].value)
+                }
+
                 ConfigRow {
                     uniform: true
 
                     StyledComboBox {
                         Layout.fillWidth: true
                         buttonIcon: "screen_rotation"
-                        enabled: !monitorApplyProc.running
+                        Accessible.name: Translation.tr("Display rotation")
+                        enabled: !root.monitorApplyPending
                         textRole: "text"
                         model: root.orientationOptions
                         currentIndex: Math.max(0, root.orientationOptions.findIndex(option => option.value === root.monitorDraft(modelData).transform))
-                        onActivated: index => root.applyMonitorTransform(modelData, root.orientationOptions[index].value)
+                        onActivated: index => root.previewMonitorSetting(modelData, "transform", root.orientationOptions[index].value)
+                    }
+
+                    StyledComboBox {
+                        Layout.fillWidth: true
+                        buttonIcon: "zoom_in"
+                        Accessible.name: Translation.tr("Display scale")
+                        enabled: !root.monitorApplyPending
+                        textRole: "text"
+                        model: displayOptions.scales
+                        currentIndex: displayOptions.scales.findIndex(option => option.value === root.monitorDraft(modelData).scale)
+                        onActivated: index => root.previewMonitorSetting(modelData, "scale", displayOptions.scales[index].value)
                     }
 
                     RippleButtonWithIcon {
                         Layout.fillWidth: true
-                        materialIcon: "save"
-                        mainText: Translation.tr("Apply and save this display")
-                        enabled: !monitorApplyProc.running
+                        materialIcon: "preview"
+                        mainText: Translation.tr("Preview this display")
+                        enabled: !root.monitorApplyPending
                         onClicked: root.applyMonitorLayout(modelData)
                     }
                 }

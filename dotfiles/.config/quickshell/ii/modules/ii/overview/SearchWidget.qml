@@ -21,6 +21,9 @@ Item { // Wrapper
     property string searchingText: LauncherSearch.query
     readonly property string displayedText: searchBar.searchInput.text
     property bool showResults: displayedText != ""
+    property real availableHeight: Infinity
+    readonly property real availableResultsHeight: availableHeight - searchBar.implicitHeight
+        - resultSeparator.height - searchBar.verticalPadding * 4 - Appearance.sizes.elevationMargin * 2
     implicitWidth: searchWidgetContent.implicitWidth + Appearance.sizes.elevationMargin * 2
     implicitHeight: searchWidgetContent.implicitHeight + searchBar.verticalPadding * 2 + Appearance.sizes.elevationMargin * 2
 
@@ -38,7 +41,7 @@ Item { // Wrapper
     }
 
     function cancelSearch() {
-        searchBar.searchInput.selectAll();
+        searchBar.searchInput.text = "";
         LauncherSearch.query = "";
         searchBar.animateWidth = true;
     }
@@ -116,7 +119,7 @@ Item { // Wrapper
 
         Behavior on implicitHeight {
             id: searchHeightBehavior
-            enabled: GlobalStates.overviewOpen && root.showResults
+            enabled: !Appearance.reduceMotion && GlobalStates.overviewOpen && root.showResults
             animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
         }
 
@@ -129,17 +132,30 @@ Item { // Wrapper
             spacing: 0
 
             // clip: true
-            layer.enabled: true
+            layer.enabled: root.showResults
             layer.effect: OpacityMask {
                 maskSource: Rectangle {
                     width: searchWidgetContent.width
-                    height: searchWidgetContent.width
+                    height: searchWidgetContent.height
                     radius: searchWidgetContent.radius
                 }
             }
 
             SearchBar {
                 id: searchBar
+                completionText: root.showResults
+                    ? (resultModel.values[appResults.currentIndex]?.name ?? "")
+                    : ""
+                onActivateResult: {
+                    const entry = resultModel.values[appResults.currentIndex];
+                    if (entry) { entry.execute(); GlobalStates.overviewOpen = false; }
+                }
+                onNavigateResult: delta => {
+                    if (appResults.count) {
+                        appResults.currentIndex = (appResults.currentIndex + delta + appResults.count) % appResults.count;
+                        appResults.positionViewAtIndex(appResults.currentIndex, ListView.Contain);
+                    }
+                }
                 property real verticalPadding: 4
                 Layout.fillWidth: true
                 Layout.leftMargin: 10
@@ -151,8 +167,27 @@ Item { // Wrapper
                 }
             }
 
+            StyledText {
+                id: keyboardHint
+                visible: root.showResults && appResults.count > 0 && root.availableResultsHeight >= 120
+                    && searchWidgetContent.implicitWidth <= (root.Window.window?.width ?? Infinity)
+                    && implicitWidth <= searchBar.width - Layout.leftMargin - Layout.rightMargin
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 0
+                Layout.leftMargin: 20
+                Layout.rightMargin: 20
+                Layout.topMargin: 4
+                Layout.bottomMargin: 6
+                readonly property real heightWithMargins: implicitHeight + Layout.topMargin + Layout.bottomMargin
+                color: Appearance.m3colors.m3onSurfaceVariant
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                text: Translation.tr("↑/↓ select · Enter confirm · Tab complete")
+                horizontalAlignment: Text.AlignHCenter
+            }
+
             Rectangle {
-                // Separator
+                id: resultSeparator
                 visible: root.showResults
                 Layout.fillWidth: true
                 height: 1
@@ -163,17 +198,18 @@ Item { // Wrapper
                 id: appResults
                 visible: root.showResults
                 Layout.fillWidth: true
-                implicitHeight: Math.min(600, appResults.contentHeight + topMargin + bottomMargin)
+                implicitHeight: Math.max(0, Math.min(600, contentHeight + topMargin + bottomMargin,
+                    root.availableResultsHeight - (keyboardHint.visible ? keyboardHint.heightWithMargins : 0)))
                 clip: true
                 topMargin: 10
                 bottomMargin: 10
                 spacing: 2
                 KeyNavigation.up: searchBar
-                highlightMoveDuration: 100
+                highlightMoveDuration: Appearance.reduceMotion ? 0 : 100
 
                 onFocusChanged: {
                     if (focus)
-                        appResults.currentIndex = 1;
+                        appResults.currentIndex = 0;
                 }
 
                 Connections {
@@ -187,14 +223,19 @@ Item { // Wrapper
                 Connections {
                     target: LauncherSearch
                     function onResultsChanged() {
-                        resultModel.values = LauncherSearch.results.slice(0, root.typingResultLimit);
-                        root.focusFirstItem();
+                        const oldKey = resultModel.values[appResults.currentIndex]?.key;
+                        const values = LauncherSearch.results.slice(0, root.typingResultLimit);
+                        const oldIndex = appResults.currentIndex;
+                        resultModel.values = values;
+                        const retained = oldIndex > 0 ? values.findIndex(row => row.key === oldKey) : -1;
+                        appResults.currentIndex = retained >= 0 ? retained : 0;
                     }
                 }
 
                 model: ScriptModel {
                     id: resultModel
                     objectProp: "key"
+                    Component.onCompleted: values = LauncherSearch.results.slice(0, root.typingResultLimit)
                 }
 
                 delegate: SearchItem {

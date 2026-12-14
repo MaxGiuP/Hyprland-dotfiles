@@ -361,6 +361,23 @@ ContentPage {
         }
 
         ConfigSwitch {
+            id: deferBackgroundSwitch
+            buttonIcon: "pause_circle"
+            text: Translation.tr("Defer background work while gaming")
+            onClicked: Config.options.gaming.deferBackgroundWork = deferBackgroundSwitch.checked
+            Binding on checked { value: Config.options.gaming.deferBackgroundWork }
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            wrapMode: Text.Wrap
+            color: Appearance.colors.colSubtext
+            text: Translation.tr("Pauses scheduled update checks, news refreshes and wallpaper changes. Manual actions stay available.")
+        }
+
+        ConfigSwitch {
             id: gamePowerSwitch
             buttonIcon: "speed"
             enabled: PowerProfiles.hasPerformanceProfile

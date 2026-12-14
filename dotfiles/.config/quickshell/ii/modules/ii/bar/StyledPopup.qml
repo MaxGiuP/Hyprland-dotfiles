@@ -25,6 +25,23 @@ LazyLoader {
         return Math.max(minValue, Math.min(maxValue, value));
     }
 
+    // Keep the timer and handlers in the loader's lifetime. A window may
+    // receive its final hover event while being unloaded.
+    function setHover(source, inside) {
+        if (source === "popup") root.popupHovered = inside;
+        if (inside) {
+            hoverCloseTimer.stop();
+            root.hoverHeld = true;
+        } else if (!root.popupHovered && !root.hoverTarget?.containsMouse) {
+            hoverCloseTimer.restart();
+        }
+    }
+    onKeepOpenOnPopupHoverChanged: if (!keepOpenOnPopupHover) {
+        hoverCloseTimer.stop();
+        popupHovered = false;
+        hoverHeld = false;
+    }
+
     active: hoverTarget && (hoverTarget.containsMouse || (keepOpenOnPopupHover && hoverHeld))
 
     Connections {
@@ -32,12 +49,7 @@ LazyLoader {
         enabled: root.keepOpenOnPopupHover && root.hoverTarget !== null
 
         function onContainsMouseChanged() {
-            if (root.hoverTarget?.containsMouse) {
-                hoverCloseTimer.stop();
-                root.hoverHeld = true;
-            } else {
-                hoverCloseTimer.restart();
-            }
+            root.setHover("target", !!root.hoverTarget?.containsMouse);
         }
     }
 
@@ -132,15 +144,7 @@ LazyLoader {
 
             HoverHandler {
                 enabled: root.keepOpenOnPopupHover
-                onHoveredChanged: {
-                    root.popupHovered = hovered;
-                    if (hovered) {
-                        hoverCloseTimer.stop();
-                        root.hoverHeld = true;
-                    } else if (!(root.hoverTarget?.containsMouse ?? false)) {
-                        hoverCloseTimer.restart();
-                    }
-                }
+                onHoveredChanged: if (root?.keepOpenOnPopupHover) root.setHover("popup", hovered)
             }
         }
     }

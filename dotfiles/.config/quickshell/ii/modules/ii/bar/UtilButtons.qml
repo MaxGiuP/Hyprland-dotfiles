@@ -298,8 +298,4 @@ Item {
             }
         }
     }
-
-    Component.onCompleted: {
-        Services.Updates.refresh()
-    }
 }

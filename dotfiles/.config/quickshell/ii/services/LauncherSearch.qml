@@ -1,7 +1,12 @@
 pragma Singleton
 
+import qs
 import qs.modules.common
 import qs.modules.common.models
+import qs.services
+import qs.modules.common.widgets
+import "LauncherProviders.js" as Providers
+import "../modules/ii/sidebarLeft/calculator/Scientific.js" as Scientific
 import qs.modules.common.functions
 import QtQuick
 import Qt.labs.folderlistmodel
@@ -12,6 +17,53 @@ Singleton {
     id: root
 
     property string query: ""
+    // Bound file lookups to standard folders. Never inspect contents or maintain an index.
+    readonly property string directFileQuery: Providers.fileQuery(root.query,
+        [Config.options.search.prefix.action, Config.options.search.prefix.app,
+         Config.options.search.prefix.clipboard, Config.options.search.prefix.emojis,
+         Config.options.search.prefix.math, Config.options.search.prefix.shellCommand,
+         Config.options.search.prefix.webSearch], root.mathExpression)
+    onDirectFileQueryChanged: {
+        directFiles.matches = [];
+        fileTimer.stop();
+        if (directFileQuery) fileTimer.restart();
+    }
+    Timer {
+        id: fileTimer
+        interval: 210
+        onTriggered: {
+            if (!root.directFileQuery) return;
+            if (directFiles.running) { restart(); return; }
+            directFiles.term = root.directFileQuery;
+            directFiles.running = true;
+        }
+    }
+    Process {
+        id: directFiles
+        property string term: ""
+        property var matches: []
+        command: ["timeout", "1.5s", "python3", Quickshell.shellPath("scripts/system/launcher-files.py"), term]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (directFiles.term !== root.directFileQuery) return;
+                try {
+                    directFiles.matches = JSON.parse(text);
+                } catch (_) { directFiles.matches = []; }
+            }
+        }
+    }
+    function fileResults() {
+        return directFiles.matches.slice(0, 10).map(path => resultComp.createObject(null, {
+            id: "file:" + path,
+            name: path.split("/").pop(),
+            comment: path,
+            type: Translation.tr("File"),
+            verb: Translation.tr("Open"),
+            iconName: "text-x-generic", iconType: LauncherSearchResult.IconType.System,
+            execute: () => Quickshell.execDetached(["xdg-open", path])
+        }));
+    }
+
     readonly property int appResultLimit: 24
     property var appResultCache: new Map()
 
@@ -120,6 +172,31 @@ Singleton {
 
     readonly property var shellDestinations: [
         {
+            name: Translation.tr("Open settings"),
+            keywords: ["settings", "preferences", "einstellungen"],
+            icon: "settings",
+            execute: () => GlobalStates.openSettingsPage("home")
+        },
+        {
+            name: Translation.tr("Lock screen"),
+            keywords: ["lock", "lock screen", "sperren"],
+            exact: true,
+            icon: "lock",
+            execute: () => Quickshell.execDetached(["loginctl", "lock-session"])
+        },
+        {
+            name: Translation.tr("Wallpaper"),
+            keywords: ["wallpaper", "background", "hintergrund"],
+            icon: "wallpaper",
+            execute: () => { GlobalStates.wallpaperSelectorOpen = true; }
+        },
+        {
+            name: Translation.tr("System update"),
+            keywords: ["updates", "system update", "aktualisierung"],
+            icon: "system_update",
+            execute: () => GlobalStates.openSettingsPage("system")
+        },
+        {
             name: Translation.tr("Calculator"),
             keywords: ["calculator", "calculate", "arithmetic", "math"],
             icon: "calculate",
@@ -133,7 +210,7 @@ Singleton {
         },
         {
             name: Translation.tr("System Dashboard"),
-            keywords: ["health", "modes", "workspaces", "privacy", "widgets", "today"],
+            keywords: ["health", "system status", "systemzustand", "gesundheit", "gpu", "cpu", "temperatur", "modes", "workspaces", "privacy", "widgets", "today"],
             icon: "space_dashboard",
             execute: () => Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "systemApps", "dashboard"])
         },
@@ -153,11 +230,49 @@ Singleton {
         return root.shellDestinations.filter(destination => {
             const terms = [destination.name, ...(destination.keywords ?? [])]
                 .map(term => String(term).toLowerCase());
-            return terms.some(term => term.includes(needle) || needle.includes(term));
+            return terms.some(term => destination.exact ? term === needle : term.includes(needle));
         });
     }
 
+    function focusWindow(address) {
+        const command = Providers.focusCommand(address);
+        if (command.length) Quickshell.execDetached(command);
+    }
+
+    function windowResults(text) {
+        return Providers.windows(HyprlandData.windowList, text).slice(0, 12).map(win => resultComp.createObject(null, {
+            id: "window:" + win.address,
+            name: win.title || win.class,
+            comment: `${win.class} · ${Translation.tr("Workspace %1").arg(win.workspace?.id ?? "?")}`,
+            type: Translation.tr("Window"), verb: Translation.tr("Focus"),
+            iconName: AppSearch.guessIcon(win.class), iconType: LauncherSearchResult.IconType.System,
+            execute: () => root.focusWindow(win.address)
+        }));
+    }
+    function settingResults(text) {
+        return Providers.settings(SettingsSearchIndex.entries, SettingsCatalog.pages, text, label => Translation.tr(label)).slice(0, 10).map(entry => resultComp.createObject(null, {
+            id: `setting:${entry.pageId}:${entry.subTab}:${entry.sourceLabel}`,
+            name: entry.label, comment: entry.pageName,
+            type: Translation.tr("Setting"), verb: Translation.tr("Open"),
+            iconName: entry.icon || "settings", iconType: LauncherSearchResult.IconType.Material,
+            execute: () => GlobalStates.openSettingsPage(entry.pageId, entry.subTab, entry.sectionId)
+        }));
+    }
+    readonly property string mathExpression: Providers.expression(query, Config.options.search.prefix.math)
     property string mathResult: ""
+    onMathExpressionChanged: {
+        nonAppResultsTimer.stop();
+        mathResult = "";
+        if (!mathExpression) return;
+        // Reuse the calculator's bounded parser for instant basic arithmetic.
+        const state = Scientific.create(true);
+        Scientific.press(state, "paste:" + mathExpression);
+        if (!state.error && !query.startsWith(Config.options.search.prefix.math)) {
+            mathResult = Scientific.view(state).result;
+        } else {
+            nonAppResultsTimer.restart();
+        }
+    }
     property bool clipboardWorkSafetyActive: {
         const enabled = Config.options.workSafety.enable.clipboard;
         const sensitiveNetwork = (StringUtils.stringListContainsSubstring(Network.networkName.toLowerCase(), Config.options.workSafety.triggerCondition.networkNameKeywords));
@@ -208,27 +323,24 @@ Singleton {
 
     Timer {
         id: nonAppResultsTimer
-        interval: Config.options.search.nonAppResultDelay
+        interval: Math.max(120, Config.options.search.nonAppResultDelay)
         onTriggered: {
-            let expr = root.query;
-            if (expr.startsWith(Config.options.search.prefix.math)) {
-                expr = expr.slice(Config.options.search.prefix.math.length);
-            }
-            mathProc.calculateExpression(expr);
+            if (!root.mathExpression) return;
+            if (mathProc.running) { restart(); return; }
+            mathProc.expression = root.mathExpression;
+            mathProc.running = true;
         }
     }
 
     Process {
         id: mathProc
-        property list<string> baseCommand: ["qalc", "-t"]
-        function calculateExpression(expression) {
-            mathProc.running = false;
-            mathProc.command = baseCommand.concat(expression);
-            mathProc.running = true;
-        }
-        stdout: SplitParser {
-            onRead: data => {
-                root.mathResult = data;
+        property string expression: ""
+        command: ["timeout", "2s", "qalc", "-t", "--", expression]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (root.mathExpression !== mathProc.expression) return;
+                const lines = text.trim().split(/\r?\n/);
+                root.mathResult = lines[lines.length - 1].slice(0, 512);
             }
         }
     }
@@ -239,6 +351,10 @@ Singleton {
         if (root.query == "")
             return [];
 
+        // Explicit providers avoid collisions with app/command prefixes.
+        if (root.query.startsWith("file:")) return root.fileResults();
+        if (root.query.startsWith("window:")) return root.windowResults(root.query.slice(7).trim());
+        if (root.query.startsWith("setting:")) return root.settingResults(root.query.slice(8).trim());
         ///////////// Special cases ///////////////
         if (root.query.startsWith(Config.options.search.prefix.clipboard)) {
             // Clipboard
@@ -296,22 +412,28 @@ Singleton {
         }
 
         ////////////////// Init ///////////////////
-        nonAppResultsTimer.restart();
-        const mathResultObject = resultComp.createObject(null, {
-            name: root.mathResult,
+        const answer = root.mathResult;
+        const mathResultObject = answer ? resultComp.createObject(null, {
+            name: answer,
             verb: Translation.tr("Copy"),
             type: Translation.tr("Math result"),
             fontType: LauncherSearchResult.FontType.Monospace,
             iconName: 'calculate',
             iconType: LauncherSearchResult.IconType.Material,
             execute: () => {
-                Quickshell.clipboardText = root.mathResult;
+                Quickshell.clipboardText = answer;
             }
-        });
-        const appResultObjects = AppSearch
-            .fuzzyQuery(StringUtils.cleanPrefix(root.query, Config.options.search.prefix.app))
-            .slice(0, root.appResultLimit)
-            .map(entry => root.createAppResultObject(entry));
+        }) : null;
+        const appQuery = StringUtils.cleanPrefix(root.query, Config.options.search.prefix.app);
+        const appHits = AppSearch.fuzzyQuery(appQuery).slice(0, root.appResultLimit);
+        const needle = appQuery.trim().toLowerCase();
+        const direct = [], fuzzy = [];
+        for (const entry of appHits) {
+            const matches = entry.name.toLowerCase().includes(needle);
+            (matches ? direct : fuzzy).push(root.createAppResultObject(entry));
+        }
+        const directAppCount = direct.length;
+        const appResultObjects = direct.concat(fuzzy);
         const shellDestinationObjects = root.fuzzyShellDestinations(root.query)
             .filter(destination => !appResultObjects.some(app => app.name === destination.name))
             .map(destination => {
@@ -324,20 +446,21 @@ Singleton {
                 execute: destination.execute
             });
             });
+        const submittedQuery = root.query;
         const commandResultObject = resultComp.createObject(null, {
-            name: StringUtils.cleanPrefix(root.query, Config.options.search.prefix.shellCommand).replace("file://", ""),
+            name: StringUtils.cleanPrefix(submittedQuery, Config.options.search.prefix.shellCommand).replace("file://", ""),
             verb: Translation.tr("Run"),
             type: Translation.tr("Command"),
             fontType: LauncherSearchResult.FontType.Monospace,
             iconName: 'terminal',
             iconType: LauncherSearchResult.IconType.Material,
             execute: () => {
-                let cleanedCommand = root.query.replace("file://", "");
+                let cleanedCommand = submittedQuery.replace("file://", "");
                 cleanedCommand = StringUtils.cleanPrefix(cleanedCommand, Config.options.search.prefix.shellCommand);
                 if (cleanedCommand.startsWith(Config.options.search.prefix.shellCommand)) {
                     cleanedCommand = cleanedCommand.slice(Config.options.search.prefix.shellCommand.length);
                 }
-                Quickshell.execDetached(["bash", "-c", root.query.startsWith('sudo') ? `${Config.options.apps.terminal} fish -C '${cleanedCommand}'` : cleanedCommand]);
+                Quickshell.execDetached(["bash", "-c", submittedQuery.startsWith('sudo') ? `${Config.options.apps.terminal} fish -C '${cleanedCommand}'` : cleanedCommand]);
             }
         });
         const webSearchResultObject = resultComp.createObject(null, {
@@ -347,7 +470,7 @@ Singleton {
             iconName: 'travel_explore',
             iconType: LauncherSearchResult.IconType.Material,
             execute: () => {
-                let query = StringUtils.cleanPrefix(root.query, Config.options.search.prefix.webSearch);
+                let query = StringUtils.cleanPrefix(submittedQuery, Config.options.search.prefix.webSearch);
                 let url = Config.options.search.engineBaseUrl + query;
                 for (let site of Config.options.search.excludedSites) {
                     url += ` -site:${site}`;
@@ -365,7 +488,7 @@ Singleton {
                     iconName: 'settings_suggest',
                     iconType: LauncherSearchResult.IconType.Material,
                     execute: () => {
-                        action.execute(root.query.split(" ").slice(1).join(" "));
+                        action.execute(submittedQuery.split(" ").slice(1).join(" "));
                     }
                 });
             }
@@ -374,32 +497,24 @@ Singleton {
 
         //////// Prioritized by prefix /////////
         let result = [];
-        const startsWithNumber = /^\d/.test(root.query);
         const startsWithMathPrefix = root.query.startsWith(Config.options.search.prefix.math);
         const startsWithShellCommandPrefix = root.query.startsWith(Config.options.search.prefix.shellCommand);
         const startsWithWebSearchPrefix = root.query.startsWith(Config.options.search.prefix.webSearch);
-        if (startsWithNumber || startsWithMathPrefix) {
-            result.push(mathResultObject);
-        } else if (startsWithShellCommandPrefix) {
-            result.push(commandResultObject);
-        } else if (startsWithWebSearchPrefix) {
-            result.push(webSearchResultObject);
-        }
-
-        //////////////// Apps //////////////////
-        result = result.concat(shellDestinationObjects, appResultObjects);
-
-        ////////// Launcher actions ////////////
-        result = result.concat(launcherActionObjects);
-
-        /// Math result, command, web search ///
+        if (startsWithMathPrefix) return mathResultObject ? [mathResultObject] : [];
+        if (startsWithShellCommandPrefix) return [commandResultObject];
+        if (startsWithWebSearchPrefix) return [webSearchResultObject];
+        if (root.query.startsWith(Config.options.search.prefix.app)) return appResultObjects;
+        if (root.query.startsWith(Config.options.search.prefix.action)) return launcherActionObjects;
+        if (mathResultObject) result.push(mathResultObject);
+        const includeProviders = root.query.trim().length > 1 && !root.mathExpression;
+        result = result.concat(Providers.blend(appResultObjects, directAppCount,
+            includeProviders ? root.windowResults(root.query) : [],
+            includeProviders ? root.settingResults(root.query) : [], shellDestinationObjects,
+            root.fileResults()));
         if (Config.options.search.prefix.showDefaultActionsWithoutPrefix) {
-            if (!startsWithShellCommandPrefix)
-                result.push(commandResultObject);
-            if (!startsWithNumber && !startsWithMathPrefix)
-                result.push(mathResultObject);
-            if (!startsWithWebSearchPrefix)
-                result.push(webSearchResultObject);
+            // Never run unprefixed text as a shell command on a blind Enter.
+            result.push(webSearchResultObject);
+            if (result.length > 1 && !root.mathExpression) result.push(commandResultObject);
         }
 
         return result;
@@ -407,6 +522,8 @@ Singleton {
 
     Component {
         id: resultComp
-        LauncherSearchResult {}
+        LauncherSearchResult {
+            readonly property string key: this.id || (type + "\u0000" + name + "\u0000" + rawValue)
+        }
     }
 }

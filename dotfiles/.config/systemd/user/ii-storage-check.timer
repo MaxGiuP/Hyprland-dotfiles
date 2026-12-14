@@ -1,0 +1,10 @@
+[Unit]
+Description=Notify when storage pressure increases
+
+[Timer]
+OnStartupSec=3min
+OnUnitActiveSec=20min
+AccuracySec=2min
+
+[Install]
+WantedBy=timers.target

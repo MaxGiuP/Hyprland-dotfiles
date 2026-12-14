@@ -17,7 +17,7 @@ Singleton {
     property var pendingSettings: ({})
     property bool pendingInitialApply: false
     readonly property string persistedHyprConfigPath: `${Directories.config}/hypr/hyprland/peripherals.lua`
-    readonly property real mouseSensitivityMin: -4
+    readonly property real mouseSensitivityMin: -1
     readonly property real mouseSensitivityMax: 1
     readonly property var mouseDefaults: ({
         sensitivity: 0,
@@ -302,6 +302,57 @@ Singleton {
         path: root.persistedHyprConfigPath
         watchChanges: false
         blockWrites: false
+    }
+
+    // The compositor plugin passes the already-scaled motion to relative clients.
+    // A second multiplier here would also scale ordinary pointer movement twice.
+    property string gamePointerState: "unknown"
+    readonly property bool gamePointerBusy: pointerProbe.running || pointerRepair.running
+    property bool gamePointerRepairFailed: false
+
+    function parseGamePointer(reply) {
+        try {
+            const plugins = JSON.parse(reply);
+            if (!Array.isArray(plugins)) return "unknown";
+            return plugins.some(plugin => plugin?.name === "relative-pointer-speed") ? "ready" : "missing";
+        } catch (e) {
+            return "unknown";
+        }
+    }
+
+    function checkGamePointer() {
+        if (!root.gamePointerBusy)
+            pointerProbe.running = true;
+    }
+
+    function restoreGamePointer() {
+        if (root.gamePointerBusy) return;
+        if (root.gamePointerState !== "missing") {
+            root.checkGamePointer();
+            return;
+        }
+        root.gamePointerRepairFailed = false;
+        pointerRepair.running = true;
+    }
+
+    Process {
+        id: pointerProbe
+        command: ["hyprctl", "-j", "plugin", "list"]
+        stdout: StdioCollector { id: pointerReply }
+        onExited: (code, status) => {
+            root.gamePointerState = code === 0 && status === 0 ? root.parseGamePointer(pointerReply.text) : "unknown";
+            if (root.gamePointerState === "ready")
+                root.gamePointerRepairFailed = false;
+        }
+    }
+
+    Process {
+        id: pointerRepair
+        command: ["/usr/bin/bash", Directories.config + "/hypr/hyprland/scripts/load_relative_pointer_speed.sh"]
+        onExited: (code, status) => {
+            root.gamePointerRepairFailed = code !== 0 || status !== 0;
+            Qt.callLater(root.checkGamePointer);
+        }
     }
 
     function refreshDevices() {

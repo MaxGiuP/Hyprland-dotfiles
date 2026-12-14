@@ -1,0 +1,9 @@
+[Unit]
+Description=Check desktop storage, EFI space and Btrfs metadata
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ii-storage-check
+Nice=15
+NoNewPrivileges=true
+TimeoutStartSec=30

@@ -754,7 +754,7 @@ ContentPage {
                         implicitWidth: 90
                         implicitHeight: 28
                         colBackground: modelData.connected ? Appearance.colors.colLayer2 : Appearance.colors.colPrimary
-                        onClicked: modelData.connected ? modelData.disconnect() : modelData.connect()
+                        onClicked: modelData.connected ? BluetoothStatus.manualDisconnect(modelData) : modelData.connect()
                         contentItem: StyledText {
                             anchors.centerIn: parent
                             text: btItem.modelData.connected ? Translation.tr("Disconnect") : Translation.tr("Connect")

@@ -95,6 +95,7 @@ backup_file() {
     if [[ -e "$target" || -L "$target" ]]; then
         local stamp
         stamp=$(date +%Y%m%d_%H%M%S)
+        while [[ -e ${target}.bak.${stamp} || -L ${target}.bak.${stamp} ]]; do stamp+=".1"; done
         mv -- "$target" "${target}.bak.${stamp}"
         warn "Backed up existing $(basename "$target") → $(basename "${target}.bak.${stamp}")"
     fi
@@ -145,6 +146,7 @@ warn "⚠  This will OVERWRITE your live system config files."
 warn "⚠  Files that are replaced or deleted are backed up under"
 warn "⚠  <name>.bak.<timestamp> — but review each prompt carefully."
 echo ""
+warn "The installer also offers the desktop helper scripts and Brave launchers."
 warn "Configs that will be installed:"
 for cfg in "${MANAGED[@]}"; do
     [[ -d "$SRC_DIR/$cfg" ]] && echo -e "      ${CYN}•  $cfg${NC}"
@@ -159,6 +161,31 @@ echo ""
 # ── Install loop ──────────────────────────────────────────────────────────────
 installed=()
 skipped=()
+
+# Overlay only the helpers used by the desktop and its optional timers.
+helpers=(
+    bin/ii-{brave-performance,nvme-health,recovery,shell-guard,storage-check,volume-backup}
+    share/applications/ii-brave-{performance,low-priority}.desktop
+)
+if [[ $DRY -eq 1 || $YES -eq 1 ]] || confirm "Install desktop helpers and Brave launchers into ~/.local?"; then
+    for relative in "${helpers[@]}"; do
+        src="$REPO_DIR/dotfiles/.local/$relative"
+        dst="$HOME/.local/$relative"
+        [[ -f $src && ! -L $src ]] || { err "Missing helper $relative"; exit 1; }
+        mode=644
+        [[ $relative == bin/* ]] && mode=755
+        if [[ -f $dst && ! -L $dst ]] && cmp -s "$src" "$dst" && [[ $mode == 644 || -x $dst ]]; then
+            continue
+        fi
+        info "$src → $dst"
+        [[ $DRY -eq 0 ]] || continue
+        backup_file "$dst"
+        install -Dm"$mode" "$src" "$dst"
+    done
+    [[ $DRY -eq 1 ]] || installed+=("desktop-helpers")
+else
+    skipped+=("desktop-helpers")
+fi
 
 for cfg in "${MANAGED[@]}"; do
     src="$SRC_DIR/$cfg"

@@ -20,6 +20,7 @@ config_path="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hypridle.conf"
 python3 - "$config_path" "$timeout_minutes" "$suspend_minutes" <<'PY'
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 path = Path(sys.argv[1])
@@ -72,6 +73,5 @@ else:
 
 if updated != text:
     path.write_text(updated)
+    subprocess.run(["systemctl", "--user", "try-restart", "hypridle.service"], check=True)
 PY
-
-systemctl --user restart hypridle.service >/dev/null 2>&1 || true

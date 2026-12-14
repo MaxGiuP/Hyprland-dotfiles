@@ -450,6 +450,19 @@ def wait_for_deadline(seconds: int, keep_running) -> None:
         time.sleep(min(1, deadline - now))
 
 
+def game_defers_wallpaper() -> bool:
+    """Query the session only when a rotation is due. An unavailable shell must not stall rotation."""
+    try:
+        result = subprocess.run(
+            [QS, "-c", "ii", "ipc", "call", "gameMode", "status"],
+            capture_output=True, text=True, timeout=2, check=True,
+        )
+        state = json.loads(result.stdout)
+        return isinstance(state, dict) and state.get("deferBackgroundWork") is True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def daemon(args: argparse.Namespace) -> None:
     if is_running(read_pid()):
         raise SystemExit(f"Already running with pid {read_pid()} — use stop/status/next")
@@ -512,6 +525,12 @@ def daemon(args: argparse.Namespace) -> None:
                 if first_iteration:
                     log("preserve: waiting for configured wallpaper before initializing rotation timer")
             elif rotation_due:
+                if game_defers_wallpaper():
+                    # Re-evaluate the current period after the game without advancing
+                    # the saved rotation time or invoking a wallpaper/colour worker.
+                    first_iteration = False
+                    wait_for_deadline(60, lambda: running)
+                    continue
                 previous_wallpaper = configured_wallpaper if configured_is_usable else rotation_state["path"]
                 selected = choose_wallpaper(base, previous_wallpaper, period, args.prefer_time)
                 result = apply_and_record(selected, desired_mode(period, args.auto_mode), period)

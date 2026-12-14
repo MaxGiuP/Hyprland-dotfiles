@@ -23,6 +23,7 @@ Singleton {
     property double gpuLastSampleAt: 0
     property string gpuLastError: ""
     property int gpuUtil: 0
+    property int gpuTemperature: -1
     property int vramUsedMB: 0
     property int vramTotalMB: 0
     readonly property int vramPercent: vramTotalMB > 0
@@ -127,7 +128,7 @@ Singleton {
         environment: ({ LANG: "C", LC_ALL: "C" })
         command: [
             "nvidia-smi", "-i", root.gpuId,
-            "--query-gpu=utilization.gpu,memory.used,memory.total",
+            "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
             "--format=csv,noheader,nounits"
         ]
         property string output: ""
@@ -172,6 +173,7 @@ Singleton {
             root.gpuDriverMismatch = false;
             root.gpuMismatchNotified = false;
             root.gpuLastError = "";
+            root.gpuTemperature = rawFields[3] && Number.isFinite(fields[3]) ? Math.round(fields[3]) : -1;
             root.gpuUtil = Math.max(0, Math.round(fields[0]));
             root.vramUsedMB = Math.max(0, Math.round(fields[1]));
             root.vramTotalMB = Math.max(0, Math.round(fields[2]));

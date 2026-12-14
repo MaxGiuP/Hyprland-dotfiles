@@ -1,0 +1,125 @@
+#!/usr/bin/python
+"""Validate Quickshell in isolation and keep a restorable known-good QML tree."""
+from pathlib import Path
+import fcntl, hashlib, os, shutil, subprocess, sys, tempfile, time
+
+os.umask(0o077)
+home = Path.home()
+live = Path(os.getenv("XDG_CONFIG_HOME") or home/".config")/"quickshell/ii"
+state = Path(os.getenv("XDG_STATE_HOME") or home/".local/state")/"ii-shell-guard"
+state.mkdir(parents=True, exist_ok=True, mode=0o700)
+main = state/"current"
+old = state/"previous"
+probe = """//@ pragma UseQApplication
+//@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
+import QtQuick
+import Quickshell
+import "modules/ii/sidebarLeft"
+import "modules/ii/sidebarRight/bluetoothDevices"
+import "modules/settings"
+import "modules/ii/systemApps"
+import "panelFamilies"
+ShellRoot {
+    Component { id: rootShell; ShellProbe {} }
+    Component { id: settingsShell; SettingsProbe {} }
+    Component { id: family; IllogicalImpulseFamily {} }
+    Component { id: preferences; GamingConfig {} }
+    Component { id: hardware; PeripheralsConfig {} }
+    Component { id: displays; DisplayPowerConfig {} }
+    Component { id: audio; AudioControlConfig {} }
+    Component { id: devices; BluetoothDevicesConfig {} }
+    Component { id: sidebar; SidebarLeft {} }
+    Component { id: apps; SystemApps {} }
+    Component { id: dialog; BluetoothDialog {} }
+    Timer { running: true; interval: 30; onTriggered: { console.log("II_PREFLIGHT_OK"); Qt.quit() } }
+}
+"""
+
+def resources(root):
+    for base,dirs,files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in ('tests','__pycache__','node_modules'))
+        for file in sorted(files):
+            p=Path(base)/file
+            if (p.suffix in ['.qml','.js','.mjs'] or file=='qmldir') and not p.is_symlink():
+                yield p.relative_to(root)
+
+def fingerprint(root):
+    result=hashlib.sha256()
+    for name in resources(root):
+        result.update(str(name).encode()+b'\0'+hashlib.sha256((root/name).read_bytes()).digest())
+    return result.hexdigest()
+
+def copy_tree(source,out):
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for name in resources(source):
+        target=out/name
+        target.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(source/name,target)
+
+def validate(root):
+    with tempfile.TemporaryDirectory(dir=state) as tmp:
+        scratch=Path(tmp)
+        copy_tree(root,scratch/'ii')
+        for filename,alias in [('shell','ShellProbe'),('settings','SettingsProbe')]:
+            (scratch/'ii'/(filename+'.qml')).rename(scratch/'ii'/(alias+'.qml'))
+        (scratch/'ii/shell.qml').write_text(probe)
+        env=dict(os.environ, XDG_CONFIG_HOME=tmp+'/config', XDG_STATE_HOME=tmp+'/state', XDG_CACHE_HOME=tmp+'/cache', QT_QPA_PLATFORM='wayland')
+        try:
+            binary=shutil.which('qs') or shutil.which('quickshell') or home/'.local/bin/qs'
+            r=subprocess.run([binary,'-p',scratch/'ii','--no-color'],cwd=scratch/'ii',env=env,
+                             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=12)
+        except (OSError,subprocess.TimeoutExpired) as e:
+            print(str(e),file=sys.stderr)
+            return 2
+        if r.returncode==0 and "II_PREFLIGHT_OK" in r.stdout:
+            return 0
+        print(r.stdout[-2500:],file=sys.stderr)
+        return 1 if 'Failed to load configuration' in r.stdout else 2
+
+def checkpoint():
+    signature=fingerprint(live)
+    if main.exists() and fingerprint(main)==signature:
+        return 0
+    with tempfile.TemporaryDirectory(dir=state) as tmp:
+        new=Path(tmp)/'next'
+        copy_tree(live,new)
+        if fingerprint(new)!=signature or validate(new)!=0 or fingerprint(live)!=signature:
+            return 1
+        if old.exists(): shutil.rmtree(old)
+        if main.exists(): main.rename(old)
+        new.rename(main)
+    print("Recorded validated Quickshell configuration")
+    return 0
+
+def recover():
+    if not main.exists() or (state/'disabled').exists(): return 0
+    start=fingerprint(live)
+    if start==fingerprint(main) or validate(live)!=1: return 0
+    if validate(main)!=0 or start!=fingerprint(live): return 1
+    archive=state/('failed-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid()))
+    copy_tree(live,archive)
+    if start!=fingerprint(archive) or start!=fingerprint(live): return 1
+    # Never delete additional files or restore user data, scripts, or credentials.
+    for name in resources(main):
+        target=live/name
+        if target.is_symlink() or not target.resolve().is_relative_to(live.resolve()): continue
+        if target.is_file() and (main/name).read_bytes()==target.read_bytes(): continue
+        target.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as temp: temp.write((main/name).read_bytes())
+        shutil.copymode(main/name,temp.name)
+        os.replace(temp.name,target)
+    ok=validate(live)==0
+    print("Recovery", "verified" if ok else "incomplete", "original files preserved at",archive)
+    subprocess.run(['notify-send','Quickshell recovery',("Last working layout restored. " if ok else "Recovery needs attention. ")+str(archive)],timeout=5,check=False)
+    return int(not ok)
+
+action=sys.argv[1] if len(sys.argv)>1 else 'check'
+if action=='check':
+    raise SystemExit(validate(Path(sys.argv[2]).resolve() if len(sys.argv)>2 else live))
+if action=='failed': time.sleep(6)
+if action=='saved': time.sleep(3)
+with (state/'.lock').open('a') as lock:
+    fcntl.flock(lock,fcntl.LOCK_EX)
+    if action in ['checkpoint','saved']: raise SystemExit(checkpoint())
+    if action in ['recover','failed']: raise SystemExit(recover())
+    raise SystemExit("Usage: ii-shell-guard check [dir] | checkpoint | recover")

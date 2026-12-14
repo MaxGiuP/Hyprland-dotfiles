@@ -16,7 +16,7 @@ Button {
     property real buttonRadius: Appearance?.rounding?.small ?? 4
     property real buttonRadiusPressed: buttonRadius
     property real buttonEffectiveRadius: root.down ? root.buttonRadiusPressed : root.buttonRadius
-    property int rippleDuration: 1200
+    property int rippleDuration: 240
     property bool rippleEnabled: !Appearance.reduceMotion
     focusPolicy: Qt.StrongFocus
     Accessible.role: Accessible.Button
@@ -86,6 +86,10 @@ Button {
             root.down = false
             if (event.button != Qt.LeftButton) return;
             if (root.releaseAction) root.releaseAction();
+            if (event.x < 0 || event.y < 0 || event.x >= width || event.y >= height) {
+                if (root.rippleEnabled) rippleFadeAnim.restart();
+                return;
+            }
             root.click() // Because the MouseArea already consumed the event
             if (!root.rippleEnabled) return;
             rippleFadeAnim.restart();
@@ -142,7 +146,8 @@ Button {
         radius: root.buttonEffectiveRadius
         implicitHeight: 30
         clip: true
-        layer.enabled: buttonBackground.radius > 0
+        // Allocate a mask only while ink can reach the rounded corners.
+        layer.enabled: buttonBackground.radius > 0 && ripple.visible
         layer.effect: OpacityMask {
             maskSource: Rectangle {
                 width: buttonBackground.width
@@ -153,6 +158,7 @@ Button {
 
         color: root.buttonColor
         Behavior on color {
+            enabled: !Appearance.reduceMotion
             animation: Appearance?.animation.elementMoveFast.colorAnimation.createObject(this)
         }
 
@@ -161,7 +167,7 @@ Button {
             width: ripple.rippleWidth
             height: ripple.rippleHeight
             opacity: 0
-            visible: width > 0 && height > 0
+            visible: width > 0 && height > 0 && opacity > 0 && root.rippleEnabled
 
             property real rippleWidth: 0
             property real rippleHeight: 0

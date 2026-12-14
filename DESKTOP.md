@@ -24,29 +24,52 @@ In **Settings → Sidebar dashboard**, enable **Market watchlist** and move it t
 
 Each row shows a month of prices and the percentage change from the previous close. Quotes can be delayed. Check the time beside each symbol, especially outside trading hours. The card requests updates every 15 minutes while visible. Click refresh to check sooner.
 
+## Launcher and dashboard
+
+Search for applications, running windows, settings, calculations and filenames from the overview. Try `window:terminal`, `setting:display`, `file:invoice` or `=2 cm to mm`. Filename lookup checks Desktop, Documents and Downloads with a time and result limit. It skips hidden paths and symlinks. The system dashboard refreshes its health report while visible and distinguishes an incomplete report from a healthy result.
+
+## Sound and displays
+
+Choose **Remember output and volume** on a playing app to restore its route when the device is available. Remove unwanted entries under **Remembered applications**. In Display settings, preview a change and select **Keep changes** before the countdown ends. **Save automatic profile** records the current layout, scale, rotation and refresh rates for that combination of displays. Include the current audio output only if reconnecting those displays should switch sound too.
+
 ## Bluetooth
 
 Open Bluetooth in the right sidebar. When more than one adapter is available, use the selector above the device list. Switching the view preserves existing connections. If another adapter holds the saved pairing, the device row identifies it and offers to use that adapter. Choose Pair to create a pairing on the selected adapter.
 
 Expand a Bluetooth device to connect, disconnect, pair or forget it. One status line shows progress until the adapter responds. A clock indicates a slow operation still in progress. Scan starts discovery on the selected adapter. Closing the dialog stops discovery.
 
+Enable **Reconnect on drop** for a paired device to retry a lost connection at most three times. Choosing Disconnect cancels pending attempts.
+
 ## Games and power
 
-Hyprland uses fullscreen VRR on supported displays. If it flickers, set `vrr = 0` in `hyprland/general.lua`. In Settings → Gaming, Game Mode can temporarily request Performance via `powerprofilesctl`. Closing the last game releases the hold. A manual Power Saver selection takes priority. The two switches control automatic activation and the performance request separately.
+Hyprland uses fullscreen VRR on supported displays. If it flickers, set `vrr = 0` in `hyprland/general.lua`. In Settings → Gaming, Game Mode can temporarily request Performance via `powerprofilesctl`. Closing the last game releases the hold. A manual Power Saver selection takes priority. Automatic activation, the performance request and background scheduling have separate switches. Game Mode can defer update, news and wallpaper checks. The **Brave Performance** launcher shows busy processes by role. Use **Brave · Low priority** after closing the browser normally to start a separate low-priority session.
+
+In Peripherals, check that sensitivity is shared with relative input in games. The helper builds the plugin against the installed Hyprland headers using a C++26 compiler, pkg-config and jq. It leaves hardware DPI alone. Rebuilds use a new cache entry when the plugin source or Hyprland ABI changes.
+
+## Quickshell recovery
+
+The shell guard checks QML in a separate process. If a reload fails and the error persists, it archives the failing source files before restoring a previously validated configuration. Recovery covers QML, JavaScript and module descriptors. Find the archived copies in `~/.local/state/ii-shell-guard/failed-*` or the corresponding XDG state directory. While editing, create a file named `disabled` in the guard directory to suspend automatic restoration. Run `ii-shell-guard check` to validate the current files.
 
 ## Optional user timers
 
-Install the matching executables from `dotfiles/.local/bin` and units from `dotfiles/.config/systemd/user`. Check the paths in `ii-recovery` before enabling that timer.
+Select the desktop helpers and systemd units in the installer, or install the matching executables from `dotfiles/.local/bin` and units from `dotfiles/.config/systemd/user`. Check the paths in `ii-recovery` before enabling that timer.
 
-- `ii-recovery.timer` keeps the last five completed daily copies of Hyprland Lua settings, the desktop preferences file, selected Mod Organizer profiles and Skyrim and Oblivion saves. It requires copy-on-write clones on one filesystem. Files live in `$XDG_STATE_HOME/ii-recovery` or `~/.local/state/ii-recovery`, with paths relative to home. Close the affected app and copy the needed files from one restore point. Keep independent backups on another drive as well.
+- `ii-recovery.timer` keeps the last five completed daily copies of Hyprland settings, Quickshell sources, desktop preferences, helper scripts, selected Mod Organizer profiles and Skyrim and Oblivion saves. It requires copy-on-write clones on one filesystem. Files live in `$XDG_STATE_HOME/ii-recovery` or `~/.local/state/ii-recovery`, with paths relative to home. Close the affected app and copy the needed files from one restore point. Keep independent backups on another drive as well.
+- `ii-storage-check.timer` warns when available space on the system or boot volume runs low or Btrfs metadata approaches capacity. It repeats a warning only if the level increases.
 - `ii-nvme-health.timer` checks UDisks2 every six hours and sends a desktop notification when a new warning occurs. Run `ii-nvme-health --check` for a count without sending notifications.
 
 ```sh
 systemctl --user daemon-reload
-systemctl --user enable --now ii-nvme-health.timer ii-recovery.timer
+systemctl --user enable --now ii-nvme-health.timer ii-recovery.timer ii-storage-check.timer
 ```
 
-Disable either timer with `systemctl --user disable --now` followed by its name. Disabling the recovery timer preserves existing restore points.
+Disable any timer with `systemctl --user disable --now` followed by its name. Disabling the recovery timer preserves existing restore points.
+
+### Encrypted copies on a second disk
+
+The optional `ii-volume-backup.timer` requires Restic, a working local recovery service, and a disk mounted at `/mnt/iibackup` or `/run/media/$USER/Volume`. Configure a private `~/.local/share/ii-backup` directory with the filesystem UUID in `volume-uuid` and a strong Restic password in `recovery.key`. Limit the files to owner access and keep a second copy of the key off the computer. The tools verify the mounted device before writing. For unattended runs, provide a mount that works without a login prompt.
+
+Only use `ii-volume-backup init` for a new repository. Run `ii-volume-backup`, then `ii-volume-backup verify` and `ii-volume-backup list` before enabling the timer. To test a restore, create an empty private directory and pass its absolute path to `ii-volume-backup restore`. The timer makes a daily encrypted copy. It never prunes the external repository.
 
 ## Machine-specific examples
 
@@ -64,6 +87,10 @@ python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_home.py
 python dotfiles/.config/quickshell/ii/scripts/tests/market_quotes.py
 python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_right_layout.py
 python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_screen.py
+python dotfiles/.config/quickshell/ii/scripts/tests/desktop_search_health.py
+python dotfiles/.config/quickshell/ii/scripts/tests/test_game_background.py
+python -m unittest discover -s dotfiles/.config/quickshell/ii/scripts/tests -p test_av_preferences.py
+python tests/test_brave.py
 python tests/test_nvme_health.py
 python tests/test_recovery.py
 ```

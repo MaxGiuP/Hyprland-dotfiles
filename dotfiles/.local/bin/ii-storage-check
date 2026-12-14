@@ -1,0 +1,32 @@
+#!/usr/bin/python
+"""Warn on low usable space or tight Btrfs metadata, once per severity level."""
+import json,os,re,shutil,subprocess
+from pathlib import Path
+def levels(free,boot,metadata):
+    return {'root':2 if free<25 else int(free<75),
+            'boot':2 if boot<60 else int(boot<160),
+            'metadata':2 if metadata>=95 else int(metadata>=90)}
+def sample():
+    stat=shutil.disk_usage('/')
+    boot=shutil.disk_usage('/boot')
+    proc=subprocess.run(['/usr/bin/btrfs','filesystem','usage','-b','/'],env=dict(os.environ,LC_ALL='C'),capture_output=True,text=True,timeout=12)
+    found=re.search(r'^Metadata,[^:]+: Size:\s*(\d+), Used:\s*(\d+)',proc.stdout,re.M)
+    metadata=100*int(found[2])/max(1,int(found[1])) if found else None
+    return stat.free/2**30,boot.free/2**20,metadata
+if __name__=='__main__':
+    os.umask(0o077)
+    path=Path.home()/'.local/state/ii-storage-status.json'
+    previous=json.loads(path.read_text()).get('levels',{}) if path.exists() else {}
+    free,boot,metadata=sample()
+    current=levels(free,boot,metadata or 0)
+    if metadata is None:current['metadata']=previous.get('metadata',0)
+    info={'availableGiB':round(free,1),'bootFreeMiB':round(boot),'metadataPercent':round(metadata,1) if metadata is not None else None,'levels':current}
+    if any(current[k]>previous.get(k,0) for k in current):
+        messages=[]
+        if current['root']: messages.append(f'{free:.1f} GiB left on the system drive.')
+        if current['boot']: messages.append(f'{boot:.0f} MiB left on the boot partition.')
+        if current['metadata'] and metadata is not None: messages.append(f'Btrfs metadata is {metadata:.1f}% full.')
+        subprocess.run(['/usr/bin/notify-send','-u','critical' if max(current.values())==2 else 'normal','Check storage space','\n'.join(messages)],timeout=8,check=True)
+    tmp=path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(info)+'\n')
+    tmp.replace(path)

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Brave Performance
+Name[de]=Brave-Leistung
+Comment=Find busy browser processes by role, CPU and memory
+Comment[de]=Prozesse nach Rolle, CPU und Speicher prüfen
+Exec=ii-brave-performance --watch
+Terminal=true
+Icon=brave-desktop
+Categories=System;Monitor;
+Keywords=browser;Brave;task;memory;CPU;extension;

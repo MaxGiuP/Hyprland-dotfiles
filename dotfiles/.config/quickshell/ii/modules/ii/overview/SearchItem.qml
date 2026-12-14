@@ -31,7 +31,7 @@ RippleButton {
     }
     property string itemClickActionName: entry?.verb ?? Translation.tr("Open")
     property string bigText: entry?.iconType === LauncherSearchResult.IconType.Text ? entry?.iconName ?? "" : ""
-    property string materialSymbol: entry.iconType === LauncherSearchResult.IconType.Material ? entry?.iconName ?? "" : ""
+    property string materialSymbol: entry?.iconType === LauncherSearchResult.IconType.Material ? entry?.iconName ?? "" : ""
     property string cliphistRawString: entry?.rawValue ?? ""
     property bool blurImage: entry?.blurImage ?? false
     
@@ -80,6 +80,7 @@ RippleButton {
 
         return result;
     }
+    Accessible.name: [itemName, itemType, itemClickActionName].join(", ")
     property string displayContent: highlightContent(root.itemName, root.query)
 
     property list<string> urls: {
@@ -184,8 +185,12 @@ RippleButton {
             StyledText {
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colSubtext
-                visible: root.itemType && root.itemType != Translation.tr("App")
-                text: root.itemType
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                elide: Text.ElideMiddle
+                textFormat: Text.PlainText
+                visible: !!root.itemType && root.itemType !== Translation.tr("App")
+                text: root.itemType + (root.entry?.comment ? "  ·  " + root.entry.comment.replace(/\s+/g, " ").slice(0, 160) : "")
             }
             RowLayout {
                 Loader { // Checkmark for copied clipboard entry
@@ -206,7 +211,7 @@ RippleButton {
                     }
                 }
                 Repeater { // Favicons for links
-                    model: root.query == root.itemName ? [] : root.urls
+                    model: root.cliphistRawString && root.query !== root.itemName ? root.urls : []
                     Favicon {
                         required property var modelData
                         size: parent.height

@@ -18,12 +18,16 @@ fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 patterns = [
     '.config/hypr/*.lua', '.config/hypr/hyprland/*.lua',
-    '.config/illogical-impulse/config.json',
+    '.config/illogical-impulse/config.json', '.config/quickshell/ii',
+    '.config/hypr/hyprland/scripts', '.config/hypr/hyprland/plugins',
+    '.config/hypr/*.conf', '.config/hypr/hyprland/*.conf', '.config/systemd/user/ii-*',
+    '.config/systemd/user/*.wants/ii-*', '.config/systemd/user/quickshell.service.d', '.local/bin/ii-*',
+    '.local/share/applications/ii-*.desktop', '.local/share/ii-backup/volume-uuid',
     'Games/mo2-lint/*/profiles', 'Games/mod-organizer-2-oblivion/modorganizer2/profiles',
     '.local/share/Steam/steamapps/compatdata/489830/pfx/drive_c/users/steamuser/Documents/My Games/Skyrim Special Edition/Saves',
     '.local/share/Steam/steamapps/compatdata/22330/pfx/drive_c/users/steamuser/Documents/My Games/Oblivion/Saves',
 ]
-sources = [p for pattern in patterns for p in home.glob(pattern) if not p.is_symlink()]
+sources = [p for pattern in patterns for p in home.glob(pattern) if not p.is_symlink() or p.parent.name.endswith('.wants')]
 if not sources:
     raise SystemExit("No matching data to protect")
 # A failed or incomplete copy never replaces an existing restore point.

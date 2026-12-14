@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Private browser monitor. No URL, extension identifier, or profile reads or output."""
+import argparse
+import collections
+import json
+import os
+import select
+import signal
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+TICKS = os.sysconf("SC_CLK_TCK")
+ROLES = {b'renderer':'Page', b'gpu-process':'GPU', b'utility':'Utility', b'zygote':'Zygote', b'broker':'Broker'}
+
+def role(cmd):
+    kind = re.search(rb'(?:^|[\0 ])--type=([^\0 ]+)', cmd)
+    if not kind:
+        return 'Browser'
+    if kind[1] == b'renderer' and re.search(rb'(?:^|[\0 ])--extension-process(?:[\0 ]|$)', cmd):
+        return 'Extension'
+    return ROLES.get(kind[1], 'Helper')
+
+def processes(base=Path('/proc')):
+    for path in base.glob('[0-9]*'):
+        try:
+            if path.stat().st_uid == os.getuid() and (path/'comm').read_text().strip() == 'brave':
+                yield path
+        except OSError:
+            continue
+
+def sample(with_memory):
+    data = {}
+    for path in processes():
+        try:
+            fields = (path/'stat').read_text().rsplit(')',1)[1].split()
+            ticks = int(fields[11]) + int(fields[12])
+            key = (int(path.name), fields[19])
+            if not with_memory:
+                data[key] = ticks
+                continue
+            # Chromium sometimes flattens its process arguments into one string.
+            label = role((path/'cmdline').read_bytes())
+            pss = None
+            try:
+                with (path/'smaps_rollup').open() as info:
+                    for line in info:
+                        if line.startswith('Pss:'):
+                            pss = round(int(line.split()[1])/1024, 1)
+                            break
+            except OSError:
+                pass
+            data[key] = (ticks, label, pss)
+        except (ValueError, IndexError, OSError):
+            continue
+    return data
+
+def report(start, end, elapsed):
+    rows = []
+    for key, (ticks, label, memory) in end.items():
+        change = ticks - start.get(key, ticks)
+        rows.append(dict(pid=key[0], role=label, cpu=round(100*max(0,change)/TICKS/elapsed,1), pss_mib=memory))
+    return sorted(rows, key=lambda r:(-r['cpu'], -(r['pss_mib'] or 0)))
+
+def display(rows, watching):
+    if watching and sys.stdout.isatty():
+        print('\033[2J\033[H', end='')
+    print('Brave   ·   CPU per core   ·   Proportional memory (PSS)\n')
+    if not rows:
+        print('No active Brave processes.')
+        return
+    print(f"{'Role':15} {'Count':>6} {'CPU %':>9} {'MiB':>10}")
+    groups = collections.defaultdict(list)
+    for item in rows:
+        groups[item['role']].append(item)
+    groups["Total"] = rows
+    for label, values in groups.items():
+        usage = sum(item["cpu"] for item in values)
+        size = sum(item["pss_mib"] or 0 for item in values)
+        print(f"{label:15} {len(values):6} {usage:9.1f} {size:10,.1f}")
+    print(f"\n{'Most active':15} {'PID':>6} {'CPU %':>9} {'MiB':>10}")
+    for item in rows[:max(3, min(12, shutil.get_terminal_size().lines - len(groups) - 10))]:
+        print(f"{item['role']:15} {item['pid']:6} {item['cpu']:9.1f} {str(item['pss_mib'] if item['pss_mib'] is not None else '—'):>10}")
+    if any(item['pss_mib'] is None for item in rows):
+        print('Memory totals exclude inaccessible processes.')
+    print('\nIn Brave, press Shift+Esc to match the process ID to a page or extension.')
+    if watching:
+        print('Refresh every 4 s    ·    Ctrl+C to exit',flush=True)
+
+def exclusive(group, proc=Path('/proc'), binary=Path('/opt/brave-bin/brave')):
+    """Only a dedicated, user-owned, leaf scope whose members all run Brave."""
+    if not re.fullmatch(r'app-[A-Za-z0-9_.@-]*(?:brave|chromium)[A-Za-z0-9_.@-]*\.scope', group.name, re.I):
+        return False
+    uid = os.getuid()
+    if group.is_symlink() or group.stat().st_uid != uid or any(p.is_dir() for p in group.iterdir()):
+        return False
+    if (group/'cpu.weight').stat().st_uid != uid:
+        return False
+    members = (group/'cgroup.procs').read_text().split()
+    return bool(members) and all(pid.isdigit() and (proc/pid).stat().st_uid == uid
+                                 and (proc/pid/'exe').samefile(binary) for pid in members)
+
+
+class GameWeights:
+    """Hold an open fd to each original cgroup so a reused unit name stays untouched."""
+    def __init__(self):
+        self.held = {}
+        self.released = set()
+
+    def release(self, group):
+        fd, previous = self.held.pop(group)
+        try:
+            if os.pread(fd, 32, 0).strip() == b'25':
+                os.pwrite(fd, previous + b'\n', 0)
+        except OSError:
+            pass  # scopes disappear when their last process exits
+        finally:
+            os.close(fd)
+            self.released.add(group)
+
+    def refresh(self, groups, check=exclusive):
+        allowed = set()
+        for group in groups:
+            try:
+                if group in self.released or not check(group):
+                    continue
+                if group in self.held:
+                    if os.pread(self.held[group][0], 32, 0).strip() == b'25':
+                        allowed.add(group)
+                    continue
+                fd = os.open(group/'cpu.weight', os.O_RDWR | os.O_NOFOLLOW)
+                try:
+                    old = os.pread(fd, 32, 0).strip()
+                    if not old.isdigit() or int(old) <= 25 or not check(group):
+                        continue
+                    if os.pread(fd, 32, 0).strip() != old:
+                        continue
+                    os.pwrite(fd, b'25\n', 0)
+                    self.held[group] = fd, old
+                    allowed.add(group)
+                finally:
+                    if group not in self.held:
+                        os.close(fd)
+            except OSError:
+                continue
+        for group in list(self.held):
+            if group not in allowed:
+                self.release(group)
+
+
+def game():
+    uid = os.getuid()
+    app = Path(f'/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice')
+    weights = GameWeights()
+    stopped = False
+    def stop(*_):
+        nonlocal stopped
+        stopped = True
+    for name in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(name, stop)
+    try:
+        while not stopped:
+            if select.select([sys.stdin], [], [], 0)[0] and not os.read(0, 1):
+                break
+            weights.refresh(app.glob('app-*.scope'))
+            for _ in range(16):
+                if stopped:
+                    break
+                if select.select([sys.stdin], [], [], 0.25)[0] and not os.read(0, 1):
+                    stopped = True
+                    break
+    finally:
+        weights.refresh([])
+    return 0
+
+
+def launch_command():
+    return ['systemd-run','--user','--scope','--quiet','--collect','--slice=app.slice',
+            '--property=CPUWeight=25','--',shutil.which('brave') or shutil.which('brave-browser') or 'brave']
+
+def notify(message):
+    print(message, file=sys.stderr)
+    if shutil.which('notify-send'):
+        subprocess.run(['notify-send', 'Brave', message],check=False,timeout=5)
+
+def low_priority():
+    if next(processes(),None) is not None:
+        notify('Brave is already running. This launcher only takes effect after a normal browser exit. Your current session is unchanged.')
+        return 0
+    result = subprocess.run(launch_command(),check=False)
+    if result.returncode:
+        notify('Could not open the low-priority scope. Use the normal Brave launcher.')
+    return result.returncode
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    args = parser.add_mutually_exclusive_group()
+    args.add_argument('--watch',action='store_true')
+    args.add_argument('--game',action='store_true')
+    args.add_argument('--json',action='store_true')
+    args.add_argument('--low-priority',action='store_true')
+    mode = parser.parse_args()
+    if mode.game:
+        return game()
+    if mode.low_priority:
+        return low_priority()
+    while True:
+        before = sample(False)
+        start = time.monotonic()
+        time.sleep(4 if mode.watch else 2)
+        elapsed = time.monotonic()-start
+        rows = report(before, sample(True), elapsed)
+        if mode.json:
+            print(json.dumps(rows))
+        else:
+            display(rows, mode.watch)
+        if not mode.watch:
+            return 0
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        pass

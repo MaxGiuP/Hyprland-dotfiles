@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Brave · Low priority
+Name[de]=Brave · Niedrige Priorität
+Comment=Start Brave with lower CPU scheduling weight for gaming
+Comment[de]=Brave zum Spielen mit niedrigerer CPU-Priorität starten
+Exec=ii-brave-performance --low-priority
+Terminal=false
+Icon=brave-desktop
+Categories=Network;WebBrowser;
+Keywords=browser;Brave;gaming;CPU;

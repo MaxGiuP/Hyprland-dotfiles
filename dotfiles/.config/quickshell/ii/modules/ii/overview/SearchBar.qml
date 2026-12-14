@@ -14,6 +14,9 @@ RowLayout {
     property bool animateWidth: false
     property alias searchInput: searchInput
     property string searchingText
+    property string completionText
+    signal activateResult()
+    signal navigateResult(int delta)
 
     function forceFocus() {
         searchInput.forceActiveFocus();
@@ -67,14 +70,22 @@ RowLayout {
         // the keyboard. Drawer navigation itself is compositor-routed.
         focus: GlobalStates.overviewOpen
         font.pixelSize: Appearance.font.pixelSize.small
-        placeholderText: Translation.tr("Search, calculate or run")
-        implicitWidth: root.searchingText == "" ? Appearance.sizes.searchWidthCollapsed : Appearance.sizes.searchWidth
+        placeholderText: Translation.tr("Search apps, files, settings and calculations")
+        implicitWidth: root.searchingText.length > 0 ? Appearance.sizes.searchWidth
+            : Math.min(Appearance.sizes.searchWidth, Math.max(Appearance.sizes.searchWidthCollapsed,
+                Math.ceil(placeholderMetrics.advanceWidth) + leftPadding + rightPadding + 2))
+
+        TextMetrics {
+            id: placeholderMetrics
+            font: searchInput.font
+            text: searchInput.placeholderText
+        }
 
         Behavior on implicitWidth {
             id: searchWidthBehavior
-            enabled: root.animateWidth
+            enabled: root.animateWidth && !Appearance.reduceMotion
             NumberAnimation {
-                duration: 300
+                duration: 180
                 easing.type: Appearance.animation.elementMove.type
                 easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
             }
@@ -82,22 +93,17 @@ RowLayout {
 
         onTextChanged: LauncherSearch.query = text
 
-        onAccepted: {
-            if (appResults.count > 0) {
-                // Get the first visible delegate and trigger its click
-                let firstItem = appResults.itemAtIndex(0);
-                if (firstItem && firstItem.clicked) {
-                    firstItem.clicked();
-                }
-            }
-        }
+        onAccepted: root.activateResult()
 
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Tab) {
-                if (LauncherSearch.results.length === 0) return;
-                const tabbedText = LauncherSearch.results[0].name;
-                LauncherSearch.query = tabbedText;
-                searchInput.text = tabbedText;
+            if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                root.navigateResult(event.key === Qt.Key_Down ? 1 : -1);
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Escape && text.length) {
+                text = "";
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Tab && root.completionText.length > 0) {
+                text = root.completionText;
                 event.accepted = true;
             }
         }

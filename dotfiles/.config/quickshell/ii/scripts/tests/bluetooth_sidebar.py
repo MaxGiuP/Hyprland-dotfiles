@@ -46,6 +46,10 @@ class BluetoothSidebar(unittest.TestCase):
  property var activeAdapter: null
  property var adapters: []
  property var devices: []
+ function manualDisconnect(device, forget=false) { if (forget) device.forget(); else device.disconnect(); }
+ property bool autoRetry: false
+ function autoEnabled(device) { return autoRetry }
+ function setAuto(device, value) { autoRetry = value }
  function selectAdapter(id) {
     const adapter = adapters.find(a => a.adapterId === id)
     if (!adapter) return false
@@ -386,6 +390,8 @@ TestCase {
         headset.state = BluetoothDeviceState.Disconnected
         tryCompare(row, "busy", false)
         verify(row.failedAction.length > 0)
+        verify(findChild(row, "failureAdvice").visible)
+        verify(row.advice.includes("Wake"))
         button.click()
         compare(headset.attempts, 2)
         compare(row.statusText, "Connecting…")

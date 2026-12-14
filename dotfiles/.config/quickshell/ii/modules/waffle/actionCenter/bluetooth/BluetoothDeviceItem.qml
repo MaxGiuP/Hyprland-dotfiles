@@ -77,7 +77,7 @@ ExpandableChoiceButton {
 
                 onClicked: {
                     if (root.device?.connected) {
-                        root.device.disconnect();
+                        BluetoothStatus.manualDisconnect(root.device);
                     } else {
                         root.device.connect();
                     }

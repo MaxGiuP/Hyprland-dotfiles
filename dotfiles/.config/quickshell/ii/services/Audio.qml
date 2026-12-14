@@ -289,14 +289,108 @@ Singleton {
             return (node.isSink === isSink) && !node.isStream
         })
     }
-    readonly property list<var> outputAppNodes: root.appNodes(true)
-    readonly property list<var> inputAppNodes: root.appNodes(false)
+    function isEditableAppNode(node) {
+        const properties = node.properties;
+        return String(properties["node.virtual"]).toLowerCase() !== "true"
+            && String(properties["node.dont-reconnect"]).toLowerCase() !== "true";
+    }
+    // Keep tracking independent of properties populated by PwObjectTracker.
+    readonly property list<var> trackedOutputAppNodes: root.appNodes(true)
+    readonly property list<var> trackedInputAppNodes: root.appNodes(false)
+    readonly property list<var> outputAppNodes: root.trackedOutputAppNodes.filter(root.isEditableAppNode)
+    readonly property list<var> inputAppNodes: root.trackedInputAppNodes.filter(root.isEditableAppNode)
     readonly property list<var> outputDevices: root.devices(true)
     readonly property list<var> inputDevices: root.devices(false)
     readonly property list<var> selectableOutputDevices: root.outputDevices.length > 0 ? root.outputDevices : root.fallbackOutputDevices
     readonly property list<var> selectableInputDevices: root.inputDevices.length > 0 ? root.inputDevices : root.fallbackInputDevices
     readonly property string currentSinkDisplayName: root.friendlyDeviceName(root.defaultDevice(true))
     readonly property string currentSourceDisplayName: root.friendlyDeviceName(root.defaultDevice(false))
+
+    // PipeWire announces stream and device changes. No polling is needed
+    // while the mixer is closed or when there are no saved applications.
+    readonly property string ruleSignature: JSON.stringify(Config.options.desktopExpansion?.audio?.appRules ?? [])
+    onRuleSignatureChanged: scheduleRoutes()
+    onOutputAppNodesChanged: scheduleRoutes()
+    function scheduleRoutes(recheck = false) {
+        if (root.settingsApp || ruleSignature === "[]") return;
+        restoreRoutes.recheck = restoreRoutes.recheck || recheck;
+        restoreRoutes.restart();
+    }
+    Timer {
+        id: restoreRoutes
+        property bool recheck: false
+        interval: 600
+        onTriggered: {
+            const rules = Config.options.desktopExpansion?.audio?.appRules ?? [];
+            if (rules.length) AudioRouting.request({action:"restore", rules, seen:AudioRouting.restoredStreams, recheck});
+            recheck = false;
+        }
+    }
+
+    // Only profiles explicitly captured from a working desktop participate.
+    // Keying by physical identity avoids triggering on focus and workspace events.
+    function displayIdentity(monitors) {
+        return monitors.map(m => [m.name, m.make || "", m.model || "", m.serial || ""])
+            .sort((a, b) => a[0].localeCompare(b[0]));
+    }
+    readonly property var displayProfiles: Config.options.desktopExpansion?.displayProfiles ?? []
+    readonly property string displayKey: !settingsApp && displayProfiles.length
+        ? JSON.stringify(displayIdentity(HyprlandData.monitors)) : ""
+    function matchingProfile() {
+        return displayProfiles.find(profile => JSON.stringify(profile.displays) === displayKey);
+    }
+    onDisplayKeyChanged: {
+        profileAudio.stop();
+        restoreProfile.restart();
+    }
+    Timer {
+        id: restoreProfile
+        interval: 2300
+        onTriggered: {
+            const profile = root.matchingProfile();
+            if (!profile) return;
+            if (profileProcess.running) { restart(); return; }
+            profileProcess.request = JSON.stringify(profile);
+            // Keep the verification and rollback alive even during a shell reload.
+            profileProcess.command = ["systemd-run", "--user", "--quiet", "--wait", "--collect", "--service-type=exec",
+                "--setenv=XDG_RUNTIME_DIR=" + Quickshell.env("XDG_RUNTIME_DIR"),
+                "--setenv=HYPRLAND_INSTANCE_SIGNATURE=" + Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE"),
+                "--setenv=XDG_CONFIG_HOME=" + Quickshell.env("XDG_CONFIG_HOME"),
+                "python3", Quickshell.shellPath("scripts/hyprland/monitor-layout.py"),
+                "--restore-profile", profileProcess.request];
+            profileProcess.running = true;
+        }
+    }
+    Process {
+        id: profileProcess
+        property string request: ""
+        onExited: (code, status) => {
+            if (code || status) {
+                console.warn("Skipped display profile after verification failure");
+                return;
+            }
+            const profile = root.matchingProfile();
+            if (!profile?.output || request !== JSON.stringify(profile)) return;
+            profileAudio.tries = 0;
+            profileAudio.restart();
+        }
+    }
+    Timer {
+        id: profileAudio
+        property int tries: 0
+        interval: 650
+        onTriggered: {
+            const profile = root.matchingProfile();
+            if (!profile?.output || profileProcess.request !== JSON.stringify(profile)) return;
+            const node = root.selectableOutputDevices.find(n => n.name === profile.output);
+            if (!node) {
+                if (++tries < 8) restart();
+                return;
+            }
+            root.sinkRestorePending = false;
+            if (root.sink?.name !== node.name) root.setDefaultSink(node, false);
+        }
+    }
 
     // Signals
     signal sinkProtectionTriggered(string reason);
@@ -364,15 +458,23 @@ Singleton {
             Pipewire.preferredDefaultAudioSink = node;
         root.fallbackDefaultSinkId = root.nodeId(node);
 
-        // Keep PipeWire, PulseAudio compatibility, and existing streams aligned.
+        // Virtual and fixed-route streams keep the links set by PipeWire.
+        const pinned = (Config.options.desktopExpansion?.audio?.appRules ?? [])
+            .filter(rule => root.selectableOutputDevices.some(output => output.name === rule.sink))
+            .map(rule => rule.match);
+        const movableInputs = '.[] | select((.properties["node.virtual"] | tostring) != "true" '
+            + 'and (.properties["node.dont-reconnect"] | tostring) != "true") '
+            + '| .properties as $p | select(any($pinned[]; . as $rule '
+            + '| all($rule | to_entries[]; $p[.key] == .value)) | not) | .index';
         Quickshell.execDetached([
             "bash", "-lc",
             `wpctl set-default ${shellQuote(sinkId)} 2>/dev/null || true; ` +
             `pactl set-default-sink ${pactTarget} 2>/dev/null || true; ` +
-            `for input_id in $(pactl list short sink-inputs 2>/dev/null | awk '{print $1}'); do ` +
+            `for input_id in $(pactl -f json list sink-inputs 2>/dev/null | jq -r --argjson pinned ${shellQuote(JSON.stringify(pinned))} ${shellQuote(movableInputs)}); do ` +
             `pactl move-sink-input "$input_id" ${pactTarget} 2>/dev/null || true; ` +
             `done`
         ]);
+        root.scheduleRoutes(true);
         root.scheduleSinkRefresh();
     }
 
@@ -402,7 +504,7 @@ Singleton {
     // Track all device nodes so node.audio is populated for volume/mute control.
     // Defaults (sink/source) are included so their Connections blocks get live updates.
     PwObjectTracker {
-        objects: root.settingsApp ? [] : ([...root.outputDevices, ...root.inputDevices, ...root.outputAppNodes, ...root.inputAppNodes, root.sink, root.source]).filter(n => n != null)
+        objects: root.settingsApp ? [] : ([...root.outputDevices, ...root.inputDevices, ...root.trackedOutputAppNodes, ...root.trackedInputAppNodes, root.sink, root.source]).filter(n => n != null)
     }
 
     Timer {
@@ -527,6 +629,7 @@ Singleton {
     }
 
     onOutputDevicesChanged: {
+        root.scheduleRoutes(true);
         root.attemptRestoreSavedDefaults();
         if (root.outputDevices.length === 0)
             fallbackDiscoveryDelay.restart();
