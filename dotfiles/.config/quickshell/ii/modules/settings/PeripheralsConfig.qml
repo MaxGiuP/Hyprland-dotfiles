@@ -639,6 +639,29 @@ ContentPage {
         description: Translation.tr("Default behavior for standard keyboards")
 
         ConfigSwitch {
+            buttonIcon: "spellcheck"
+            text: Translation.tr("Word suggestions")
+            checked: Config.options.peripherals.keyboard.typingSuggestions
+            onClicked: Config.options.peripherals.keyboard.typingSuggestions = checked
+        }
+
+        ConfigSwitch {
+            buttonIcon: "auto_fix_high"
+            text: Translation.tr("Correct clear typos on Space")
+            enabled: Config.options.peripherals.keyboard.typingSuggestions
+            checked: Config.options.peripherals.keyboard.autoCorrect
+            onClicked: Config.options.peripherals.keyboard.autoCorrect = checked
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Appearance.colors.colSubtext
+            font.pixelSize: Appearance.font.pixelSize.smaller
+            text: Translation.tr("English, German and Italian work offline in supported writing fields. Press Backspace immediately after a correction to undo it.")
+        }
+
+        ConfigSwitch {
             buttonIcon: "looks_one"
             text: Translation.tr("Numlock by default")
             checked: Config.options.peripherals.keyboard.numlockByDefault

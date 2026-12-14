@@ -71,6 +71,7 @@ ColumnLayout {
     }
     Basic.TextArea {
         id: notes
+        WritingField { editor: notes }
         objectName: "editorNotes"
         Layout.fillWidth: true
         Layout.minimumWidth: 0

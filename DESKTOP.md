@@ -37,6 +37,16 @@ Open the notification centre with **Super+N**. Up to three banners appear on one
 
 When a system authentication request is pending, select **Authentication** or press **Super+Ctrl+P** to open the Polkit dialog. Check the action, type the password and press **Enter**. **Esc** cancels. When every display is fullscreen, a short passive hint shows the shortcut. The dialog only takes keyboard focus after you open it.
 
+## Typing assistance
+
+Open **Settings → Peripherals → Keyboard**. **Word suggestions** enables the assistant. Turn off **Correct clear typos on Space** to keep suggestions without automatic edits. English, German and Italian work together independently of the key layout.
+
+Try typing `teh` and a space. Press **Backspace** immediately to restore the original, or choose **Undo**. Pressing Space again keeps your spelling. Up to three alternatives appear near the bottom of the focused display or above the keys when **Super+K** opens the on-screen keyboard.
+
+- The desktop supports sidebar chat, translator input and task notes. In Mousepad and gedit it supports untitled and `.txt` documents when the GTK accessibility bridge is available. Other apps and fullscreen windows are excluded. It uses a short section of text near the caret and skips code-like lines. It does not record keys, use the clipboard, learn from documents or send words to a server.
+- On Arch, the desktop helper uses Python, PyGObject and AT-SPI. A built-in vocabulary works offline. To install larger frequency lists, run `python3 ~/.config/quickshell/ii/scripts/typing/install_lists.py` with Python msgpack or pip available. This optional command downloads three checksum-verified [wordfreq data files](https://github.com/rspeer/wordfreq#license). The filtered rankings in `~/.local/share/ii-typing/` retain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). They include freely available SUBTLEX data from Marc Brysbaert and colleagues.
+- The optional Brave helper has separate controls and a smaller built-in vocabulary. Open `brave://extensions`, enable Developer mode and choose **Load unpacked**. Select `~/.config/quickshell/ii/scripts/typing/browser`. Click **Local typing assistant** on a page to turn it on for that page. Click again to stop. It supports identified multiline writing fields and simple chat boxes. Custom rich editors and unknown fields are skipped.
+
 ## Tasks and tools
 
 The left sidebar opens on the last page used. New profiles start on Today. Use the arrow keys in the navigation rail, Ctrl+Page Up or Ctrl+Page Down to switch pages, and Alt+Left to return from a tool. The rail moves above the content at narrow widths.

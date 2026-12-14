@@ -456,6 +456,8 @@ Singleton {
                     property real scrollFactor: 0.5
                 }
                 property JsonObject keyboard: JsonObject {
+                    property bool typingSuggestions: true
+                    property bool autoCorrect: true
                     property bool numlockByDefault: true
                 }
             }

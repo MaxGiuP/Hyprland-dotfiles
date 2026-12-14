@@ -35,6 +35,7 @@ Rectangle {
             Layout.fillWidth: true
             sourceComponent: StyledTextArea { // Input area
                 id: inputTextArea
+                WritingField { editor: inputTextArea }
                 placeholderText: root.placeholderText
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText

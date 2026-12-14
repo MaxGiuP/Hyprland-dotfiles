@@ -1,3 +1,4 @@
+import qs
 import qs.modules.common
 import qs.services
 import "layouts.js" as Layouts
@@ -18,6 +19,12 @@ Item {
         id: keyRows
         anchors.fill: parent
         spacing: 5
+
+        TypingStrip {
+            Layout.fillWidth: true
+            visible: TypingAssistant.enabled
+            available: !GlobalStates.screenLocked && !GlobalStates.overlayOpen
+        }
 
         Repeater {
             model: root.currentLayout.keys

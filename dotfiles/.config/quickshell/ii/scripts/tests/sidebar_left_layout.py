@@ -101,6 +101,7 @@ Item {
             function resetCountdown(){countdownRunning=false}''',
     })
     module('qs/modules/common/widgets', {}, {
+        'WritingField': 'QtObject {required property var editor}',
         'StyledText': 'Text {color:"#e4e4e4"; font.pixelSize:14; verticalAlignment: Text.AlignVCenter}',
         'ToolbarTextField': 'TextField {implicitWidth:200; padding:10}',
         'StyledComboBox': 'ComboBox { property real buttonRadius }',

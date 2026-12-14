@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Local typing assistant",
+  "version": "1.0.0",
+  "description": "Click to enable local spelling suggestions for recognised writing fields on this page. Click again to disable.",
+  "permissions": ["activeTab", "scripting"],
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_title": "Toggle autocorrect for this page"}
+}

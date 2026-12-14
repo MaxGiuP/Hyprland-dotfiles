@@ -730,6 +730,7 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
 
                 StyledTextArea { // The actual TextArea
                     id: messageInputField
+                    WritingField { editor: messageInputField }
                     wrapMode: TextArea.Wrap
                     Layout.fillWidth: true
                     padding: 10

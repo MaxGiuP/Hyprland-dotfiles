@@ -1813,5 +1813,9 @@
   "Center": "Zentrieren",
   "Verification code": "Bestätigungscode",
   "Hide banner": "Banner ausblenden",
-  "Review pending authentication": "Ausstehende Authentifizierung prüfen"
+  "Review pending authentication": "Ausstehende Authentifizierung prüfen",
+  "Word suggestions": "Wortvorschläge",
+  "Correct clear typos on Space": "Eindeutige Tippfehler mit der Leertaste korrigieren",
+  "English, German and Italian work offline in supported writing fields. Press Backspace immediately after a correction to undo it.": "Englisch, Deutsch und Italienisch funktionieren in unterstützten Textfeldern offline. Mit der Rücktaste machst du die letzte Korrektur sofort rückgängig.",
+  "Undo": "Rückgängig"
 }

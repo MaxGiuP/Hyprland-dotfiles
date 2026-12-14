@@ -47,6 +47,7 @@ def run(body, files):
    shutil.copy2(BASE/dates,r/dates)
    (left/'JevTaskCheck.qml').write_text('import QtQuick\nItem {property string draftText; visible: false}')
    widgets=r/'modules/common/widgets';widgets.mkdir(exist_ok=True)
+   (widgets/'WritingField.qml').write_text('import QtQuick\nQtObject {required property var editor}')
    for name,code in {'StyledText':'Text {font.pixelSize:14}', 'MaterialSymbol':'Text {property real iconSize:16; font.family:"Material Symbols Rounded"; font.pixelSize:iconSize}', 'ToolbarTextField':'TextField {}','StyledComboBox':'ComboBox {property int buttonRadius}'}.items():
     (widgets/f'{name}.qml').write_text('import QtQuick\nimport QtQuick.Controls\n'+code)
    (r/'modules/common/Appearance.qml').write_text('''pragma Singleton

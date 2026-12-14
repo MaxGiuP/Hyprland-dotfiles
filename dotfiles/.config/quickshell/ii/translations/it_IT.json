@@ -1374,5 +1374,9 @@
   "Refresh QuickMail agenda": "Aggiorna l'agenda QuickMail",
   "Verification code": "Codice di verifica",
   "Hide banner": "Nascondi banner",
-  "Review pending authentication": "Controlla la richiesta di autenticazione"
+  "Review pending authentication": "Controlla la richiesta di autenticazione",
+  "Word suggestions": "Suggerimenti di parole",
+  "Correct clear typos on Space": "Correggi i refusi evidenti quando premi Spazio",
+  "English, German and Italian work offline in supported writing fields. Press Backspace immediately after a correction to undo it.": "Inglese, tedesco e italiano funzionano offline nei campi di scrittura supportati. Premi Backspace subito dopo una correzione per annullarla.",
+  "Undo": "Annulla"
 }
