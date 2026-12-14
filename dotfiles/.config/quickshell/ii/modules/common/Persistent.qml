@@ -261,7 +261,7 @@ Singleton {
                 property JsonObject terminal: JsonObject {
                     property bool pinned: false
                     property bool clickthrough: false
-                    property bool draggableWhenPinned: true
+                    property bool draggableWhenPinned: false
                     property real x: 0.2604  // ~500/1920
                     property real y: 0.2593  // ~280/1080
                     property real width: 600

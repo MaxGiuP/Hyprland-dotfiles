@@ -85,236 +85,198 @@ local function vector_xy(value)
     return tonumber(value.x or value[1]), tonumber(value.y or value[2])
 end
 
-local focus_cursor_timer = nil
-
-local function center_cursor_on_monitor(monitor)
-    if not monitor then
-        return false
-    end
-
-    local monitor_x = tonumber(monitor.x)
-    local monitor_y = tonumber(monitor.y)
-    local monitor_width = tonumber(monitor.width)
-    local monitor_height = tonumber(monitor.height)
-    if not monitor_x or not monitor_y or not monitor_width or not monitor_height then
-        return false
-    end
-
-    hl.dispatch(hl.dsp.cursor.move({
-        x = math.floor(monitor_x + monitor_width / 2),
-        y = math.floor(monitor_y + monitor_height / 2),
-    }))
-    return true
+-- Window coordinates are logical goal positions. Monitor dimensions are raw
+-- mode pixels, so account for rotation and scaling before comparing edges.
+local function monitor_box(monitor)
+    if not monitor then return end
+    local w, h = monitor.width, monitor.height
+    if (monitor.transform or 0) % 2 == 1 then w, h = h, w end
+    local scale = math.max(0.1, monitor.scale or 1)
+    return { x = monitor.x, y = monitor.y, w = math.floor(w / scale), h = math.floor(h / scale) }
 end
 
-local function center_cursor_on_window(window)
-    if not window then
-        return false
+local function window_box(window)
+    if not window then return end
+    local x, y = vector_xy(window.at)
+    local w, h = vector_xy(window.size)
+    if x and y and w and h and w > 0 and h > 0 then
+        return { x = x, y = y, w = w, h = h }
     end
-
-    local window_x, window_y = vector_xy(window.at)
-    local window_width, window_height = vector_xy(window.size)
-    if not window_x or not window_y or not window_width or not window_height then
-        return false
-    end
-
-    hl.dispatch(hl.dsp.cursor.move({
-        x = math.floor(window_x + window_width / 2),
-        y = math.floor(window_y + window_height / 2),
-    }))
-    return true
 end
 
-local function directional_monitor(source, direction)
-    if not source then
-        return nil
+local function center_cursor(box)
+    if not box then return end
+    hl.dispatch(hl.dsp.cursor.move({
+        x = math.floor(box.x + box.w / 2),
+        y = math.floor(box.y + box.h / 2),
+    }))
+end
+
+local function axis(box, horizontal)
+    if horizontal then return box.x, box.x + box.w, box.y, box.y + box.h end
+    return box.y, box.y + box.h, box.x, box.x + box.w
+end
+
+-- Prefer an adjacent edge with a shared span. Comparing only the centers
+-- makes a taller screen on the right look like a screen above or below.
+local function distance(source, candidate, direction, allow_overlap)
+    if not source or not candidate then return end
+    local horizontal = direction == "l" or direction == "r"
+    local forward = direction == "r" or direction == "d"
+    local a, b, lo, hi = axis(source, horizontal)
+    local c, d, low, high = axis(candidate, horizontal)
+    if math.min(hi, high) <= math.max(lo, low) then return end
+    local gap = forward and c - b or a - d
+    local across = math.abs(lo + hi - low - high) / 2
+    if gap < -1 then
+        -- Overlapping floating windows still need directional focus.
+        local along = (c + d - a - b) / 2 * (forward and 1 or -1)
+        if not allow_overlap or along <= 0 or along < across then return end
+        gap = along
     end
+    return math.max(0, gap), across
+end
 
-    local source_x = tonumber(source.x)
-    local source_y = tonumber(source.y)
-    local source_width = tonumber(source.width)
-    local source_height = tonumber(source.height)
-    if not source_x or not source_y or not source_width or not source_height then
-        return nil
-    end
-
-    local source_cx = source_x + source_width / 2
-    local source_cy = source_y + source_height / 2
-    local nearest = nil
-    local nearest_distance = nil
-
+local function adjacent_monitor(monitor, direction)
+    local origin = monitor_box(monitor)
+    local best, best_gap, best_offset
     for _, candidate in ipairs(hl.get_monitors()) do
-        if candidate.id ~= source.id then
-            local candidate_x = tonumber(candidate.x)
-            local candidate_y = tonumber(candidate.y)
-            local candidate_width = tonumber(candidate.width)
-            local candidate_height = tonumber(candidate.height)
-            if candidate_x and candidate_y and candidate_width and candidate_height then
-                local candidate_cx = candidate_x + candidate_width / 2
-                local candidate_cy = candidate_y + candidate_height / 2
-                local in_direction = (direction == "l" and candidate_cx < source_cx)
-                    or (direction == "r" and candidate_cx > source_cx)
-                    or (direction == "u" and candidate_cy < source_cy)
-                    or (direction == "d" and candidate_cy > source_cy)
-
-                if in_direction then
-                    local dx = candidate_cx - source_cx
-                    local dy = candidate_cy - source_cy
-                    local distance = dx * dx + dy * dy
-                    if not nearest_distance or distance < nearest_distance then
-                        nearest = candidate
-                        nearest_distance = distance
-                    end
-                end
+        if candidate.id ~= monitor.id and not candidate.is_mirror
+            and candidate.enabled ~= false and candidate.dpms_status ~= false then
+            local gap, offset = distance(origin, monitor_box(candidate), direction)
+            if gap and (not best or gap < best_gap or (gap == best_gap and offset < best_offset)) then
+                best, best_gap, best_offset = candidate, gap, offset
             end
         end
     end
-
-    return nearest
+    return best
 end
 
-local function window_in_direction(window, monitor, direction)
-    local workspace = monitor and hl.get_active_workspace(monitor) or nil
-    if not window or not workspace or not window.workspace
-        or window.workspace.id ~= workspace.id then
-        return false
-    end
+local function selectable(window, monitor, workspace)
+    return window and window.mapped and not window.hidden and window.visible and window.accepts_input
+        and window.monitor and window.monitor.id == monitor.id
+        and window.workspace and window.workspace.id == workspace.id
+end
 
-    local window_x, window_y = vector_xy(window.at)
-    local window_width, window_height = vector_xy(window.size)
-    if not window_x or not window_y or not window_width or not window_height then
-        return false
-    end
-
-    local window_cx = window_x + window_width / 2
-    local window_cy = window_y + window_height / 2
+local function nearest_window(origin, monitor, workspace, direction, tiled_only)
+    local box = window_box(origin)
+    local best, best_gap, best_offset
     for _, candidate in ipairs(hl.get_workspace_windows(workspace)) do
-        if candidate.address ~= window.address and candidate.mapped and not candidate.hidden then
-            local candidate_x, candidate_y = vector_xy(candidate.at)
-            local candidate_width, candidate_height = vector_xy(candidate.size)
-            if candidate_x and candidate_y and candidate_width and candidate_height then
-                local candidate_cx = candidate_x + candidate_width / 2
-                local candidate_cy = candidate_y + candidate_height / 2
-                if (direction == "l" and candidate_cx < window_cx)
-                    or (direction == "r" and candidate_cx > window_cx)
-                    or (direction == "u" and candidate_cy < window_cy)
-                    or (direction == "d" and candidate_cy > window_cy) then
-                    return true
-                end
+        if candidate.address ~= origin.address and selectable(candidate, monitor, workspace)
+            and not (tiled_only and (candidate.floating or candidate.pinned)) then
+            local gap, offset = distance(box, window_box(candidate), direction, origin.floating or candidate.floating)
+            if gap and (not best or gap < best_gap or (gap == best_gap and offset < best_offset)
+                or (gap == best_gap and offset == best_offset and candidate.address < best.address)) then
+                best, best_gap, best_offset = candidate, gap, offset
             end
         end
     end
-
-    return false
+    return best
 end
 
-local function workspace_focus_target(monitor)
-    local workspace = monitor and hl.get_active_workspace(monitor) or nil
-    if not workspace then
-        return nil
-    end
-
-    local function is_target(window)
-        return window and window.mapped and not window.hidden and window.workspace
-            and window.workspace.id == workspace.id
-    end
-
-    if is_target(workspace.last_window) then
-        return workspace.last_window
-    end
-
-    local target = nil
-    for _, candidate in ipairs(hl.get_workspace_windows(workspace)) do
-        if is_target(candidate) and (not target
-            or candidate.focus_history_id < target.focus_history_id) then
-            target = candidate
-        end
-    end
-
-    return target
+local function focus_window(window)
+    hl.dispatch(hl.dsp.focus({ window = "address:" .. window.address }))
+    center_cursor(window_box(window))
 end
 
-local function focus_monitor_target(monitor)
-    local window = workspace_focus_target(monitor)
-    if window then
-        -- Focus the window explicitly instead of using the monitor center as a
-        -- probe. The cursor dispatcher does not always make follow_mouse update
-        -- the active window before the next Lua callback.
-        hl.dispatch(hl.dsp.focus({ window = "address:" .. window.address }))
-        center_cursor_on_window(window)
-        return
-    end
-
-    -- An empty visible workspace has no focus target. Moving the pointer is
-    -- still required so follow_mouse activates that monitor without recalling
-    -- one of its hidden, occupied workspaces.
-    center_cursor_on_monitor(monitor)
-end
-
-local function center_cursor_on_focus_target()
-    local monitor = hl.get_active_monitor()
-    local window = hl.get_active_window()
-
-    -- An empty focused workspace has no active window of its own. Hyprland can
-    -- still report the last window from the monitor we just left; warping to
-    -- that window would let follow_mouse immediately steal focus back.
-    if monitor and (not window or not window.monitor or window.monitor.id ~= monitor.id) then
-        center_cursor_on_monitor(monitor)
-        return
-    end
-
-    if not window then
-        return
-    end
-
-    center_cursor_on_window(window)
+local function visible_workspace(monitor)
+    return monitor and (monitor.active_special_workspace or monitor.active_workspace)
 end
 
 function M.focus_and_center_cursor(direction)
     return function()
-        local source_monitor = hl.get_active_monitor()
-        local source_window = hl.get_active_window()
-        local source_window_address = source_window and source_window.address or nil
-
-        if focus_cursor_timer then
-            focus_cursor_timer:set_enabled(false)
+        local monitor = hl.get_active_monitor()
+        local source = hl.get_active_window()
+        local workspace = visible_workspace(monitor)
+        if not workspace or not workspace.visible then return end
+        -- Empty workspaces can briefly report a stale window from the last monitor.
+        if not selectable(source, monitor, workspace) then source = nil end
+        if source and not workspace.has_fullscreen then
+            local target = nearest_window(source, monitor, workspace, direction, false)
+            if target then return focus_window(target) end
         end
+        if workspace.special then return end
+        local other = adjacent_monitor(monitor, direction)
+        local dest = visible_workspace(other)
+        if not dest or not dest.visible then return end
+        local target = dest.fullscreen_window
+        if not target and source then target = nearest_window(source, other, dest, direction, false) end
+        if not target then target = dest.last_window end
+        if selectable(target, other, dest) then return focus_window(target) end
+        -- Moving the cursor to a genuinely empty screen avoids recalling a
+        -- hidden workspace through a focus-monitor dispatcher.
+        center_cursor(monitor_box(other))
+    end
+end
 
-        -- Directional window focus may select a window from a hidden workspace
-        -- on the neighbouring monitor when its visible workspace is empty.
-        -- Cross monitors explicitly so their currently visible workspace wins.
-        local target_monitor = directional_monitor(source_monitor, direction)
-        if target_monitor and not window_in_direction(source_window, source_monitor, direction) then
-            focus_monitor_target(target_monitor)
-            return
-        end
+local function movable_window()
+    local monitor = hl.get_active_monitor()
+    local workspace = visible_workspace(monitor)
+    local window = hl.get_active_window()
+    if workspace and workspace.visible and not workspace.has_fullscreen
+        and selectable(window, monitor, workspace) and (window.fullscreen or 0) == 0
+        and not window.pinned then
+        return window, monitor, workspace
+    end
+end
 
-        hl.dispatch(hl.dsp.focus({ direction = direction }))
+local function nudge_float(window, monitor, direction)
+    local box, screen = window_box(window), monitor_box(monitor)
+    if not box then return true end
+    local reserve = monitor.reserved or {}
+    local horizontal = direction == "l" or direction == "r"
+    local forward = direction == "r" or direction == "d"
+    local pos = horizontal and box.x or box.y
+    local min = horizontal and screen.x + (reserve.left or 0) or screen.y + (reserve.top or 0)
+    local max = horizontal and screen.x + screen.w - (reserve.right or 0) - box.w
+        or screen.y + screen.h - (reserve.bottom or 0) - box.h
+    -- An oversized/off-screen window must never jump in the opposite direction.
+    if max < min then return true end
+    if (forward and pos >= max) or (not forward and pos <= min) then return false end
+    local next_pos = forward and math.min(pos + 64, max) or math.max(pos - 64, min)
+    local x, y = horizontal and next_pos or box.x, horizontal and box.y or next_pos
+    hl.dispatch(hl.dsp.window.move({ x = x, y = y, window = "address:" .. window.address }))
+    center_cursor(window_box(window))
+    return true
+end
 
-        -- Focus dispatch is asynchronous.  Waiting two frames ensures the
-        -- active-window query below sees the keyboard-selected window before
-        -- follow_mouse evaluates the cursor position.
-        focus_cursor_timer = hl.timer(function()
-            local current_monitor = hl.get_active_monitor()
-            local current_window = hl.get_active_window()
-            local current_window_address = current_window and current_window.address or nil
-            local monitor_changed = source_monitor and current_monitor
-                and source_monitor.id ~= current_monitor.id
-            local window_changed = source_window_address ~= current_window_address
-
-            -- movefocus has no window to select on an empty neighbouring
-            -- workspace. Fall back to the nearest monitor in that direction.
-            if not monitor_changed and not window_changed then
-                if target_monitor then
-                    focus_monitor_target(target_monitor)
-                    focus_cursor_timer = nil
-                    return
-                end
+function M.move_and_center_cursor(direction)
+    return function()
+        local window, monitor, workspace = movable_window()
+        if not window then return end
+        local selector = "address:" .. window.address
+        if window.floating then
+            if nudge_float(window, monitor, direction) then return end
+        else
+            local target = nearest_window(window, monitor, workspace, direction, true)
+            if target then
+                hl.dispatch(hl.dsp.window.swap({ window = selector, target = "address:" .. target.address }))
+                center_cursor(window_box(window))
+                return
             end
+        end
 
-            center_cursor_on_focus_target()
-            focus_cursor_timer = nil
-        end, { timeout = 32, type = "oneshot" })
+        -- A deliberate step beyond the edge can transfer to an adjacent
+        -- normal workspace. Never use movewindow mon: for XWayland games.
+        if workspace.special then return end
+        local other = adjacent_monitor(monitor, direction)
+        local dest = visible_workspace(other)
+        if not dest or not dest.visible or dest.special or other.active_special_workspace
+            or dest.has_fullscreen or not dest.id then return end
+        -- Negative workspace IDs would otherwise be parsed as relative moves.
+        local workspace_selector = dest.id > 0 and tostring(dest.id) or ("name:" .. dest.name)
+        hl.dispatch(hl.dsp.window.move({ window = selector, workspace = workspace_selector, follow = false }))
+        if window.workspace and window.workspace.id == dest.id then focus_window(window) end
+    end
+end
+
+function M.resize_in_direction(direction)
+    return function()
+        local window = movable_window()
+        if not window then return end
+        local x = direction == "l" and -24 or direction == "r" and 24 or 0
+        local y = direction == "u" and -24 or direction == "d" and 24 or 0
+        hl.dispatch(hl.dsp.window.resize({ window = "address:" .. window.address, x = x, y = y, relative = true }))
     end
 end
 

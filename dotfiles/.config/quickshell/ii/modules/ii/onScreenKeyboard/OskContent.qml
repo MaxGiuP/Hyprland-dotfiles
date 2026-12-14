@@ -1,4 +1,5 @@
 import qs.modules.common
+import qs.services
 import "layouts.js" as Layouts
 import QtQuick
 import QtQuick.Layouts
@@ -6,9 +7,8 @@ import QtQuick.Layouts
 Item {
     id: root    
     property var layouts: Layouts.byName
-    property var activeLayoutName: (layouts.hasOwnProperty(Config.options?.osk.layout)) 
-        ? Config.options?.osk.layout 
-        : Layouts.defaultLayout
+    readonly property string activeLayoutName: Layouts.activeName(Config.options?.osk.layout,
+        HyprlandXkb.oskLayoutName, HyprlandXkb.layoutCodes)
     property var currentLayout: layouts[activeLayoutName]
 
     implicitWidth: keyRows.implicitWidth

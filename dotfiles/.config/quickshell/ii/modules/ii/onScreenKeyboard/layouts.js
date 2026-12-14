@@ -310,3 +310,35 @@ const byName = {
         ]
     }
 }
+
+// Italian and German use the same ISO key positions. Keep the keycodes and
+// widths together and replace only the printed legends that differ.
+const italianLegends = {
+    41: ["\\", "|"], 4: ["3", "£"], 12: ["'", "?"], 13: ["ì", "^"],
+    21: ["y", "Y"], 26: ["è", "é"], 27: ["+", "*"],
+    39: ["ò", "ç"], 40: ["à", "°"], 43: ["ù", "§"], 44: ["z", "Z"],
+    29: ["Ctrl"], 97: ["Ctrl"], 57: ["Spazio"], 99: ["Stamp"], 111: ["Canc"]
+};
+byName.Italian = {
+    name_short: "IT",
+    description: "QWERTY - Italiano",
+    keys: byName.German.keys.map(row => row.map(key => {
+        const copy = Object.assign({}, key);
+        delete copy.labelAlt;
+        const labels = italianLegends[key.keycode];
+        if (labels) {
+            copy.label = labels[0];
+            copy.labelShift = labels[1];
+        }
+        return copy;
+    }))
+};
+
+function activeName(saved, active, codes) {
+    // Follow the virtual input device without overwriting a manually selected
+    // layout from outside the configured hardware layout group.
+    const preferred = byName[saved];
+    if (preferred && !codes.includes(preferred.name_short.toLowerCase()))
+        return saved;
+    return byName[active] ? active : preferred ? saved : defaultLayout;
+}

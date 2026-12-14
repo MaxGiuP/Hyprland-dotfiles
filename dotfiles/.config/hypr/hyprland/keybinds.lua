@@ -52,10 +52,10 @@ bind([[Super]], [[Super_R]], [[exec]], superSearchMenu .. [[ release]], { releas
 for _, key in ipairs({
     [[Shift_L]], [[Shift_R]], [[Control_L]], [[Control_R]], [[Alt_L]], [[Alt_R]],
     [[Tab]], [[V]], [[A]], [[B]], [[O]], [[N]], [[S]], [[Slash]], [[K]], [[M]], [[G]], [[J]],
-    [[Print]], [[Period]], [[Left]], [[Right]], [[Up]], [[Down]], [[BracketLeft]], [[BracketRight]],
+    [[Print]], [[Period]], [[F1]], [[Left]], [[Right]], [[Up]], [[Down]], [[BracketLeft]], [[BracketRight]],
     [[Q]], [[Space]], [[D]], [[F]], [[P]], [[R]], [[1]], [[2]], [[3]], [[4]], [[5]], [[6]],
     [[7]], [[8]], [[9]], [[0]], [[Page_Down]], [[Page_Up]], [[L]], [[Minus]], [[Equal]],
-    [[Return]], [[T]], [[E]], [[W]], [[C]], [[X]], [[I]], [[Backslash]], [[backspace]],
+    [[Return]], [[T]], [[E]], [[W]], [[C]], [[X]], [[I]], [[Backslash]], [[BackSpace]],
     [[Semicolon]], [[Apostrophe]], [[code:62]], [[code:119]]
 }) do
     bind([[Super]], key, [[exec]], superSearchMenu .. [[ cancel]], { non_consuming = true, transparent = true })
@@ -73,7 +73,7 @@ bind([[Super]], [[Super_L]], [[global]], [[quickshell:workspaceNumber]], { trans
 bind([[Super]], [[Super_R]], [[global]], [[quickshell:workspaceNumber]], { transparent = true, ignore_mods = true }) -- [hidden]
 -- Super+Tab is reserved below for moving the active window between workspaces.
 bind([[Super]], [[V]], [[global]], [[quickshell:overviewClipboardToggle]], { description = [[Clipboard history >> clipboard]] }) -- Clipboard history >> clipboard
--- #bindd = Super, Period, Emoji >> clipboard, global, quickshell:overviewEmojiToggle # Emoji >> clipboard
+bind([[Super]], [[Period]], [[global]], [[quickshell:overviewEmojiToggle]], { description = [[Emoji picker]] }) -- Emoji picker
 bind([[Super]], [[A]], [[global]], [[quickshell:sidebarLeftToggle]], nil) -- Toggle left sidebar
 bind([[Super+Shift]], [[A]], [[global]], [[quickshell:sidebarLeftToggleExtend]], nil) -- Toggle left sidebar width
 -- Modifiers are swapped by bind() above: these become Super+Shift+Ctrl and
@@ -107,7 +107,8 @@ for _, navigation in ipairs({
         repeating = navigation.repeating,
     }) -- [hidden]
 end
-bind([[Super]], [[Slash]], [[global]], [[quickshell:cheatsheetToggle]], { description = [[Toggle cheatsheet]] }) -- Toggle cheatsheet
+bind([[Super]], [[Slash]], [[global]], [[quickshell:cheatsheetToggle]], { description = [[Toggle cheatsheet]] }) -- [hidden] Toggle cheatsheet
+raw_bind([[Super]], [[F1]], [[global]], [[quickshell:cheatsheetToggle]], { description = [[Search shortcuts]] }) -- Search shortcuts
 bind([[Super]], [[K]], [[global]], [[quickshell:oskToggle]], { description = [[Toggle on-screen keyboard]] }) -- Toggle on-screen keyboard
 
 bind([[Super]], [[M]], [[global]], [[quickshell:mediaControlsToggle]], { description = [[Toggle media controls]] }) -- Toggle media controls
@@ -136,11 +137,11 @@ bind([[Super]], [[V]], [[exec]], [[qs -c $qsConfig ipc call TEST_ALIVE || pkill 
 bind([[Super]], [[Period]], [[exec]], [[qs -c $qsConfig ipc call TEST_ALIVE || pkill fuzzel || ~/.config/hypr/hyprland/scripts/fuzzel-emoji.sh copy]], { description = [[Copy an emoji]] }) -- [hidden] Emoji >> clipboard (fallback)
 bind([[Super+Shift]], [[S]], [[exec]], [[qs -p ~/.config/quickshell/$qsConfig/screenshot.qml || pidof slurp || hyprshot --freeze --clipboard-only --mode region --silent]], { description = [[Screen snip]] }) -- Screen snip
 -- # OCR
-bind([[Super+Shift]], [[T]], [[exec]], [[grim -g "$(slurp $SLURP_ARGS)" "tmp.png" && tesseract "tmp.png" - | wl-copy && rm "tmp.png"]], { description = [[Character recognition]] }) -- [hidden]
+bind([[Super+Shift]], [[T]], [[exec]], [[~/.config/hypr/hyprland/scripts/copy_region_text.sh]], { description = [[Copy text from screen]] }) -- Copy text from screen
 -- # Color picker
 bind([[Super+Shift]], [[C]], [[exec]], [[hyprpicker -a]], { description = [[Color picker]] }) -- Pick color (Hex) >> clipboard
 -- # Fullscreen screenshot
-bind([[SUPER]], [[code:119]], [[exec]], [[qs -p "$HOME/.config/quickshell/ii/screenshot.qml"]], nil)
+bind([[SUPER]], [[code:119]], [[exec]], [[qs -p "$HOME/.config/quickshell/ii/screenshot.qml"]], nil) -- [hidden] Screen snip
 bind([[Super]], [[Print]], [[exec]], [[grim - | wl-copy]], { locked = true, description = [[Screenshot >> clipboard]] }) -- Screenshot >> clipboard
 bind([[Ctrl]], [[Print]], [[exec]], [[mkdir -p $(xdg-user-dir PICTURES)/Screenshots && grim $(xdg-user-dir PICTURES)/Screenshots/Screenshot_"$(date '+%Y-%m-%d_%H.%M.%S')".png]], { locked = true, description = [[Screenshot >> clipboard & save]] }) -- Screenshot >> clipboard & file
 -- # Recording stuff
@@ -162,25 +163,26 @@ bind([[Super]], [[Up]], h.focus_and_center_cursor([[u]]), nil, nil) -- [hidden]
 bind([[Super]], [[Down]], h.focus_and_center_cursor([[d]]), nil, nil) -- [hidden]
 bind([[Super]], [[BracketLeft]], [[movefocus]], [[l]], nil) -- [hidden]
 bind([[Super]], [[BracketRight]], [[movefocus]], [[r]], nil) -- [hidden]
--- #/# bind = Super+Shift, ←/↑/→/↓,, # Move in direction
+-- #/# bind = Super+Shift, ←/↑/→/↓,, # Move or swap window
 bind([[Alt]], [[F4]], [[killactive]], [[]], nil) -- [hidden] Close (Windows)
 bind([[Super]], [[Q]], [[killactive]], [[]], nil) -- Close
 bind([[Super+Shift+Alt]], [[Q]], [[exec]], [[hyprctl kill]], nil) -- Forcefully zap a window
 
-bind([[Super SHIFT]], [[left]], [[exec]], [[~/.config/hypr/hyprland/scripts/swap_or_move.sh l]], nil)
-bind([[Super SHIFT]], [[right]], [[exec]], [[~/.config/hypr/hyprland/scripts/swap_or_move.sh r]], nil)
-bind([[Super SHIFT]], [[up]], [[exec]], [[~/.config/hypr/hyprland/scripts/swap_or_move.sh u]], nil)
-bind([[Super SHIFT]], [[down]], [[exec]], [[~/.config/hypr/hyprland/scripts/swap_or_move.sh d]], nil)
+bind([[Super SHIFT]], [[left]], h.move_and_center_cursor([[l]]), nil, nil) -- [hidden]
+bind([[Super SHIFT]], [[right]], h.move_and_center_cursor([[r]]), nil, nil) -- [hidden]
+bind([[Super SHIFT]], [[up]], h.move_and_center_cursor([[u]]), nil, nil) -- [hidden]
+bind([[Super SHIFT]], [[down]], h.move_and_center_cursor([[d]]), nil, nil) -- [hidden]
 
-bind([[Super ALT]], [[right]], [[resizeactive]], [[50 0]], { repeating = true })
-bind([[Super ALT]], [[left]], [[resizeactive]], [[-50 0]], { repeating = true })
-bind([[Super ALT]], [[down]], [[resizeactive]], [[0 50]], { repeating = true })
-bind([[Super ALT]], [[up]], [[resizeactive]], [[0 -50]], { repeating = true })
+-- #/# bind = Super+Alt, ←/↑/→/↓,, # Resize window
+bind([[Super ALT]], [[right]], h.resize_in_direction([[r]]), nil, { repeating = true }) -- [hidden]
+bind([[Super ALT]], [[left]], h.resize_in_direction([[l]]), nil, { repeating = true }) -- [hidden]
+bind([[Super ALT]], [[down]], h.resize_in_direction([[d]]), nil, { repeating = true }) -- [hidden]
+bind([[Super ALT]], [[up]], h.resize_in_direction([[u]]), nil, { repeating = true }) -- [hidden]
 
 bind([[Super]], [[Tab]], [[movetoworkspace]], [[r+1]], nil) -- Move active window to next workspace
 bind([[Super+Shift]], [[Tab]], [[movetoworkspace]], [[r-1]], nil) -- Move active window to previous workspace
 
-bind([[SUPER]], [[backspace]], [[exec]], [[hyprctl switchxkblayout "input-remapper--------mechlands-m75-forwarded" next]], nil)
+bind([[Super]], [[BackSpace]], [[exec]], [[python3 ~/.config/hypr/hyprland/scripts/keyboard_layout.py next]], { description = [[Switch keyboard layout]] }) -- Switch keyboard layout
 
 
 
@@ -195,7 +197,7 @@ bind([[Super]], [[D]], [[fullscreenstate]], [[1 1 toggle]], nil) -- Maximize
 bind([[Super]], [[F]], [[fullscreen]], [[0]], nil) -- Fullscreen
 bind([[Super+Alt]], [[F]], [[fullscreenstate]], [[0 3]], nil) -- Fullscreen spoof
 bind([[Super]], [[P]], [[exec]], [[mailspring]], { description = [[Open Mailspring]] })
-bind([[Super]], [[code:62]], [[layoutmsg]], [[togglesplit]], nil)
+bind([[Super]], [[code:62]], [[layoutmsg]], [[togglesplit]], nil) -- [hidden] Toggle split
 bind([[Super]], [[R]], [[global]], [[quickshell:layoutSwitcherToggle]], nil) -- Choose window layout
 
 -- #/# bind = Super+Shift, Hash,, # Send to workspace # (1, 2, 3,...)
@@ -220,6 +222,7 @@ bind([[Super+Shift]], [[mouse_up]], [[movetoworkspace]], [[r+1]], nil) -- [hidde
 bind([[Super+Alt]], [[mouse_down]], [[movetoworkspace]], [[-1]], nil) -- [hidden]
 bind([[Super+Alt]], [[mouse_up]], [[movetoworkspace]], [[+1]], nil) -- [hidden]
 
+-- #/# bind = Super+Ctrl+Shift, ←/→,, # Move window to adjacent workspace
 -- #/# bind = Super+Shift, Page_↑/↓,, # Send to workspace left/right
 bind([[Super+Alt]], [[Page_Down]], [[movetoworkspace]], [[+1]], nil) -- [hidden]
 bind([[Super+Alt]], [[Page_Up]], [[movetoworkspace]], [[-1]], nil) -- [hidden]
@@ -267,7 +270,8 @@ for _, workspace in ipairs({
     bind([[Super]], workspace.key, h.workspace_slot([[focus]], workspace.id), nil, nil) -- [hidden]
 end
 
--- #/# bind = Ctrl+Super, ←/→,, # Focus left/right
+-- #/# bind = Ctrl+Super, ←/→,, # Previous or next workspace
+-- #/# bind = Ctrl+Super, ↑/↓,, # Switch workspace row
 bind([[Ctrl+Super]], [[Right]], [[workspace]], [[r+1]], nil) -- [hidden]
 bind([[Ctrl+Super]], [[Left]], [[workspace]], [[r-1]], nil) -- [hidden]
 -- #/# bind = Ctrl+Super+Alt, ←/→,, # [hidden] Focus busy left/right
@@ -301,8 +305,7 @@ bind([[Super+Alt]], [[Equal]], [[exec]], [[notify-send "Urgent notification" "Ah
 
 -- ##! Session
 bind([[Super]], [[L]], [[exec]], [[~/.config/hypr/hyprland/scripts/lock_with_quickshell.sh $qsConfig]], { description = [[Lock]] }) -- Lock
-bind([[Super+Shift]], [[L]], [[exec]], [[~/.config/hypr/hyprland/scripts/lock_with_quickshell.sh $qsConfig]], nil) -- [hidden]
-bind([[Super+Shift]], [[L]], [[exec]], [[sleep 0.1 && systemctl suspend || loginctl suspend]], { locked = true, description = [[Suspend system]] }) -- Sleep
+bind([[Super+Shift]], [[L]], [[exec]], [[~/.config/hypr/hyprland/scripts/lock_then_suspend.sh $qsConfig]], { description = [[Lock and suspend]] }) -- Lock and suspend
 bind([[Ctrl+Shift+Alt+Super]], [[Delete]], [[exec]], [[systemctl poweroff || loginctl poweroff]], { description = [[Shutdown]] }) -- [hidden] Power off
 
 -- ##! Screen

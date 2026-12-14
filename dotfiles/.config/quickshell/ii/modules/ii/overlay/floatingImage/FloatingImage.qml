@@ -17,13 +17,8 @@ StyledOverlayWidget {
     property int imageWidth: 0
     property int imageHeight: 0
 
-    // Override to always save 0 size
-    function savePosition(xPos = root.x, yPos = root.y, width = 0, height = 0) {
-        root.persistentStateEntry.x = Math.round(xPos);
-        root.persistentStateEntry.y = Math.round(yPos);
-        root.persistentStateEntry.width = 0
-        root.persistentStateEntry.height = 0
-    }
+    // Image dimensions follow its scale. Use the shared content anchor for movement.
+    rememberSize: false
 
     onImageSourceChanged: {
         imageDownloader.running = false;

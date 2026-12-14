@@ -8,6 +8,27 @@ Use **Super+A** for the left sidebar and **Super+N** or **Super+S** for the righ
 
 Use **Super+Shift+A** to change the width and **Super+Alt+A** to pin or unpin the left sidebar. A pinned panel reserves space on its display. To move it, click the left sidebar button on the other display.
 
+## Keyboard and window movement
+
+Press **Super+F1** to search the current shortcuts. **Ctrl+F** focuses the search field. **Esc** clears a search, then closes the guide. **Super+/** is also available on layouts with a direct slash key.
+
+| Keys | Action |
+|---|---|
+| Super + Arrow | Focus a nearby window in that direction, then the adjacent display at the edge. |
+| Super + Shift + Arrow | Swap tiles or nudge a floating window by 64 logical pixels. Press again at a shared screen edge to transfer. |
+| Super + Ctrl + Arrow | Adjust the active window size in 24-pixel steps. Hold to repeat. |
+| Super + Alt + Arrow | Go to a neighboring workspace or workspace row. |
+| Super + Backspace | Switch the layout of matching keyboards together. You can also click the layout indicator. |
+| Super + Period | Open the emoji picker. |
+| Super + Shift + T | Select an area and copy recognized text. Cancelling preserves the clipboard. |
+| Super + Shift + L | Request a lock and only suspend after lock confirmation. |
+
+Moves and resizes skip pinned or fullscreen application windows. The directional controls use screen edges and scaling to avoid unintentional transfers between displays with different vertical offsets.
+
+## Pinned overlay widgets
+
+Open the overlay with **Super+G**. Position a widget with its title bar and resize it from the edges. Pin it to keep it visible after closing the overlay. The lock icon switches between a fixed position and dragging. When movement is enabled, use the title bar while the editor is open or drag the body after closing it. The mouse button controls whether the widget receives clicks. To pass all input through, turn off both movement and clicks.
+
 ## Tasks and tools
 
 The left sidebar opens on the last page used. New profiles start on Today. Use the arrow keys in the navigation rail, Ctrl+Page Up or Ctrl+Page Down to switch pages, and Alt+Left to return from a tool. The rail moves above the content at narrow widths.
@@ -90,6 +111,11 @@ python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_screen.py
 python dotfiles/.config/quickshell/ii/scripts/tests/desktop_search_health.py
 python dotfiles/.config/quickshell/ii/scripts/tests/test_game_background.py
 python -m unittest discover -s dotfiles/.config/quickshell/ii/scripts/tests -p test_av_preferences.py
+python dotfiles/.config/quickshell/ii/scripts/tests/overlay_pinning.py
+python dotfiles/.config/quickshell/ii/scripts/tests/test_keyboard_layout.py
+python dotfiles/.config/quickshell/ii/scripts/tests/test_cheatsheet.py
+python dotfiles/.config/quickshell/ii/scripts/tests/test_shortcut_actions.py
+lua dotfiles/.config/hypr/hyprland/tests/window_arrows.lua dotfiles/.config/hypr/hyprland/lib.lua
 python tests/test_brave.py
 python tests/test_nvme_health.py
 python tests/test_recovery.py

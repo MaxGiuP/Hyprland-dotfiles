@@ -1,119 +1,52 @@
 pragma Singleton
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import qs.modules.common
+import qs.modules.common.functions
 
-/**
- * Exposes the active Hyprland Xkb keyboard layout name and code for indicators.
- */
 Singleton {
     id: root
-    // You can read these
-    property list<string> layoutCodes: []
-    property var cachedLayoutCodes: ({})
-    property string currentLayoutName: ""
-    property string currentLayoutCode: ""
-    // For the service
-    property var baseLayoutFilePath: "/usr/share/X11/xkb/rules/base.lst"
-    property bool needsLayoutRefresh: false
 
-    // Update the layout code according to the layout name (Hyprland gives the name not the code)
-    onCurrentLayoutNameChanged: root.updateLayoutCode()
-    function updateLayoutCode() {
-        if (cachedLayoutCodes.hasOwnProperty(currentLayoutName)) {
-            root.currentLayoutCode = cachedLayoutCodes[currentLayoutName];
-        } else {
-            getLayoutProc.running = true;
-        }
+    // PeripheralSettings already refreshes on layout, hotplug and config events.
+    // Use one snapshot so an event from a different keyboard cannot relabel the bar.
+    readonly property var keyboard: {
+        const devices = PeripheralSettings.keyboards;
+        const main = devices.find(kb => kb.main);
+        if (!main?.name?.startsWith("hl-virtual-keyboard-")) return main ?? null;
+        return devices.find(kb => !kb.name?.startsWith("hl-virtual-keyboard-")
+            && kb.layout === main.layout && kb.variant === main.variant && kb.options === main.options) ?? main;
+    }
+    readonly property list<string> layoutCodes: keyboard?.layout ? keyboard.layout.split(",") : []
+    readonly property string currentLayoutCode: layoutCodes[keyboard?.active_layout_index ?? -1] ?? ""
+    readonly property string currentLayoutName: keyboard?.active_keymap ?? ""
+    readonly property string oskLayoutName: (PeripheralSettings.keyboards.find(kb => kb.name?.startsWith("ydotool"))?.active_keymap ?? currentLayoutName).split(" (")[0]
+
+    function switchLayout() {
+        if (layoutCodes.length > 1 && !switchProc.running)
+            switchProc.running = true;
     }
 
-    // Get the layout code from the base.lst file by grabbing the line with the current layout name
+    readonly property string label: Translation.tr("Keyboard layout") + " · " + Translation.tr(currentLayoutName)
+    readonly property string hint: label + "\n" + Translation.tr("Switch keyboard layout") + " · Super+Backspace"
+    property bool switchFailed: false
+
     Process {
-        id: getLayoutProc
-        command: ["cat", root.baseLayoutFilePath]
-
-        stdout: StdioCollector {
-            id: layoutCollector
-
-            onStreamFinished: {
-                const lines = layoutCollector.text.split("\n");
-                const targetDescription = root.currentLayoutName;
-                const foundLine = lines.find(line => {
-                    // Skip comment lines and empty lines
-                    if (!line.trim() || line.trim().startsWith('!'))
-                        return false;
-
-                    // Match layout: (whitespace + ) key + whitespace + description
-                    const matchLayout = line.match(/^\s*(\S+)\s+(.+)$/);
-                    if (matchLayout && matchLayout[2] === targetDescription) {
-                        root.cachedLayoutCodes[matchLayout[2]] = matchLayout[1];
-                        root.currentLayoutCode = matchLayout[1];
-                        return true;
-                    }
-
-                    // Match variant: (whitespace + ) variant + whitespace + key + whitespace + description
-                    const matchVariant = line.match(/^\s*(\S+)\s+(\S+)\s+(.+)$/);
-                    if (matchVariant && matchVariant[3] === targetDescription) {
-                        const complexLayout = matchVariant[2] + matchVariant[1];
-                        root.cachedLayoutCodes[matchVariant[3]] = complexLayout;
-                        root.currentLayoutCode = complexLayout;
-                        return true;
-                    }
-                    
-                    return false;
-                });
-                // console.log("[HyprlandXkb] Found line:", foundLine);
-                // console.log("[HyprlandXkb] Layout:", root.currentLayoutName, "| Code:", root.currentLayoutCode);
-                // console.log("[HyprlandXkb] Cached layout codes:", JSON.stringify(root.cachedLayoutCodes, null, 2));
-            }
+        id: switchProc
+        command: ["python3", FileUtils.trimFileProtocol(Directories.config) + "/hypr/hyprland/scripts/keyboard_layout.py", "next"]
+        onExited: (code, status) => {
+            root.switchFailed = code !== 0 || status !== 0;
+            if (root.switchFailed)
+                clearFailure.restart();
+            PeripheralSettings.refreshDevices();
         }
     }
 
-    // Find out available layouts and current active layout. Should only be necessary on init
-    Process {
-        id: fetchLayoutsProc
-        running: true
-        command: ["hyprctl", "-j", "devices"]
-
-        stdout: StdioCollector {
-            id: devicesCollector
-            onStreamFinished: {
-                const parsedOutput = JSON.parse(devicesCollector.text);
-                const hyprlandKeyboard = parsedOutput["keyboards"].find(kb => kb.main === true);
-                root.layoutCodes = hyprlandKeyboard["layout"].split(",");
-                root.currentLayoutName = hyprlandKeyboard["active_keymap"];
-                // console.log("[HyprlandXkb] Fetched | Layouts (multiple: " + (root.layoutCodes.length > 1) + "): "
-                //     + root.layoutCodes.join(", ") + " | Active: " + root.currentLayoutName);
-            }
-        }
-    }
-
-    // Update the layout name when it changes
-    Connections {
-        target: Hyprland
-        function onRawEvent(event) {
-            if (event.name === "activelayout") {
-                if (root.needsLayoutRefresh) {
-                    root.needsLayoutRefresh = false;
-                    fetchLayoutsProc.running = true;
-                }
-
-                // If there's only one layout, the updated layout is always the same
-                if (root.layoutCodes.length <= 1) return;
-
-                // Update when layout might have changed
-                const dataString = event.data;
-                root.currentLayoutName = dataString.substring(dataString.indexOf(",") + 1);
-
-                // Update layout for on-screen keyboard (osk)
-                Config.options.osk.layout = root.currentLayoutName.split(" (")[0];
-            } else if (event.name == "configreloaded") {
-                // Mark layout code list to be updated when config is reloaded
-                root.needsLayoutRefresh = true;
-            }
-        }
+    Timer {
+        id: clearFailure
+        interval: 3000
+        onTriggered: root.switchFailed = false
     }
 }

@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Hyprland
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -33,7 +32,17 @@ Loader {
         implicitHeight: root.vertical ? indicatorColumn.implicitHeight + 12 : indicatorRow.implicitHeight + 8
 
         Behavior on color {
-            ColorAnimation { duration: 100 }
+            ColorAnimation { duration: Appearance.reduceMotion ? 0 : 100 }
+        }
+
+        Accessible.role: Accessible.Button
+        Accessible.name: HyprlandXkb.label
+        Accessible.description: HyprlandXkb.hint
+        Accessible.onPressAction: HyprlandXkb.switchLayout()
+
+        StyledToolTip {
+            parent: mouseArea
+            text: HyprlandXkb.switchFailed ? Translation.tr("Could not switch keyboard layout") : HyprlandXkb.hint
         }
 
         MouseArea {
@@ -47,7 +56,7 @@ Loader {
                 if (mouse.button === Qt.RightButton) {
                     Quickshell.execDetached(["input-remapper-gtk"])
                 } else {
-                    Quickshell.execDetached(["hyprctl", "switchxkblayout", "input-remapper--------mechlands-m75-forwarded", "next"])
+                    HyprlandXkb.switchLayout()
                 }
             }
         }
@@ -67,7 +76,7 @@ Loader {
             Text {
                 id: layoutCodeText
                 horizontalAlignment: Text.AlignHCenter
-                text: abbreviateLayoutCode(HyprlandXkb.currentLayoutCode)
+                text: HyprlandXkb.switchFailed ? "!" : root.abbreviateLayoutCode(HyprlandXkb.currentLayoutCode)
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: Font.Medium
                 font.family: "Google Sans, Roboto, sans-serif"
@@ -75,6 +84,7 @@ Loader {
                 color: root.color
 
                 Behavior on text {
+                    enabled: !Appearance.reduceMotion
                     SequentialAnimation {
                         NumberAnimation { target: layoutCodeText; property: "opacity"; to: 0; duration: 80 }
                         PropertyAction {}
@@ -100,7 +110,7 @@ Loader {
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 horizontalAlignment: Text.AlignHCenter
-                text: abbreviateLayoutCode(HyprlandXkb.currentLayoutCode)
+                text: HyprlandXkb.switchFailed ? "!" : root.abbreviateLayoutCode(HyprlandXkb.currentLayoutCode)
                 font.pixelSize: Appearance.font.pixelSize.smallie
                 font.weight: Font.Medium
                 font.family: "Google Sans, Roboto, sans-serif"

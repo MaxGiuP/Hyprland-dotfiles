@@ -26,6 +26,7 @@ Rectangle {
         return Translation.tr(words)
     }
 
+    enabled: GlobalStates.overlayOpen
     opacity: GlobalStates.overlayOpen ? 1 : 0
     implicitWidth: contentRow.implicitWidth + (padding * 2)
     implicitHeight: contentRow.implicitHeight + (padding * 2)

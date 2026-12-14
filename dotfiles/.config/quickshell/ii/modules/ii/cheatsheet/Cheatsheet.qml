@@ -46,8 +46,8 @@ Scope { // Scope
             implicitWidth: cheatsheetBackground.width + Appearance.sizes.elevationMargin * 2
             implicitHeight: cheatsheetBackground.height + Appearance.sizes.elevationMargin * 2
             WlrLayershell.namespace: "quickshell:cheatsheet"
-            // Hyprland 0.49: Focus is always exclusive and setting this breaks mouse focus grab
-            // WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+            // Keep typed searches inside the help panel while it is open.
+            WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             color: "transparent"
 
             mask: Region {
@@ -56,6 +56,8 @@ Scope { // Scope
 
             Component.onCompleted: {
                 GlobalFocusGrab.addDismissable(cheatsheetRoot);
+                if (swipeView.currentIndex === 0)
+                    shortcuts.focusSearch();
             }
             Component.onDestruction: {
                 GlobalFocusGrab.removeDismissable(cheatsheetRoot);
@@ -84,9 +86,19 @@ Scope { // Scope
 
                 Keys.onPressed: event => { // Esc to close
                     if (event.key === Qt.Key_Escape) {
-                        cheatsheetRoot.hide();
+                        event.accepted = true;
+                        if (swipeView.currentIndex !== 0 || !shortcuts.clearSearch())
+                            cheatsheetRoot.hide();
+                        return;
                     }
-                    if (event.modifiers === Qt.ControlModifier) {
+                    if (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_F) {
+                        tabBar.setCurrentIndex(0);
+                        shortcuts.focusSearch();
+                        event.accepted = true;
+                        return;
+                    }
+                    if (event.modifiers === Qt.ControlModifier ||
+                            (event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && event.key === Qt.Key_Backtab)) {
                         if (event.key === Qt.Key_PageDown) {
                             tabBar.incrementCurrentIndex();
                             event.accepted = true;
@@ -157,8 +169,11 @@ Scope { // Scope
                             Persistent.states.cheatsheet.tabIndex = currentIndex;
                         }
 
-                        implicitWidth: Math.max.apply(null, contentChildren.map(child => child.implicitWidth || 0))
-                        implicitHeight: Math.max.apply(null, contentChildren.map(child => child.implicitHeight || 0))
+                        // Keep the search field in place as results shrink and stay inside smaller screens.
+                        implicitWidth: Math.min(Math.max(shortcuts.implicitWidth, elements.implicitWidth),
+                                                Math.max(320, (cheatsheetRoot.screen?.width ?? 1280) - 96))
+                        implicitHeight: Math.min(Math.max(shortcuts.implicitHeight, elements.implicitHeight),
+                                                 Math.max(160, (cheatsheetRoot.screen?.height ?? 720) - 180))
 
                         clip: true
                         layer.enabled: true
@@ -170,8 +185,23 @@ Scope { // Scope
                             }
                         }
 
-                        CheatsheetKeybinds {}
-                        CheatsheetPeriodicTable {}
+                        CheatsheetKeybinds { id: shortcuts }
+                        Flickable {
+                            id: tableViewport
+                            implicitWidth: elements.implicitWidth
+                            implicitHeight: elements.implicitHeight
+                            contentWidth: elements.implicitWidth
+                            contentHeight: elements.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            clip: true
+                            ScrollBar.vertical: StyledScrollBar {}
+                            ScrollBar.horizontal: StyledScrollBar {}
+                            CheatsheetPeriodicTable {
+                                id: elements
+                                x: Math.max(0, (tableViewport.width - width) / 2)
+                                y: Math.max(0, (tableViewport.height - height) / 2)
+                            }
+                        }
                     }
                 }
             }

@@ -8,6 +8,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.common.widgets.widgetCanvas
+import qs.services
 
 /*
  * To make an overlay widget:
@@ -40,7 +41,9 @@ AbstractOverlayWidget {
     property real padding: 6
     property real contentRadius: radius - padding
     readonly property bool showTitleBar: GlobalStates.overlayOpen
-    readonly property real effectiveTitleBarHeight: showTitleBar ? (titleBarRow.implicitHeight + root.padding * 2) : 0
+    // Keep the header slot in the layout when the editor closes. Only the
+    // content is in the pinned input region, so the empty slot passes clicks through.
+    readonly property real effectiveTitleBarHeight: titleBarRow.implicitHeight + root.padding * 2
     readonly property string screenName: root.QsWindow.window?.screen?.name ?? "Unknown-1"
     readonly property real screenWidth: (root.parent?.width ?? 0) > 0 ? root.parent.width : 1920
     readonly property real screenHeight: (root.parent?.height ?? 0) > 0 ? root.parent.height : 1080
@@ -67,20 +70,29 @@ AbstractOverlayWidget {
     property real resizeStartMouseY: 0
     property real resizeStartX: 0
     property real resizeStartY: 0
+    property real resizeOuterWidth: 0
+    property real resizeOuterHeight: 0
     property real resizeStartWidth: 0
     property real resizeStartHeight: 0
     property real resizeContentWidth: 0
     property real resizeContentHeight: 0
     preventStealing: resizing
-    property bool draggableWhenPinned: persistentStateEntry.draggableWhenPinned ?? false
+    readonly property bool draggableWhenPinned: persistentStateEntry.draggableWhenPinned === true
+    readonly property bool canEditGeometry: showTitleBar && (!pinned || draggableWhenPinned)
+    readonly property bool canResize: resizable && canEditGeometry
+    acceptedButtons: canResize ? Qt.LeftButton : Qt.NoButton
+    onCanResizeChanged: {
+        if (!canResize && resizing) cancelResize()
+    }
     readonly property bool bodyDragEnabledWhenPinned: draggableWhenPinned && actuallyPinned && !GlobalStates.overlayOpen
-    draggable: GlobalStates.overlayOpen || bodyDragEnabledWhenPinned
-    drag.target: undefined
+    draggable: canEditGeometry || bodyDragEnabledWhenPinned
+    // Use only the two opt-in handlers below, never MouseArea's own drag.
+    drag.target: null
     animateXPos: !(resizing || titleBarDragHandler.active || bodyDragHandler.active)
     animateYPos: !(resizing || titleBarDragHandler.active || bodyDragHandler.active)
     z: (resizing || titleBarDragHandler.active || bodyDragHandler.active) ? 2 : 1
     cursorShape: {
-        if (!root.resizable || titleBarDragHandler.active || bodyDragHandler.active)
+        if (!root.canResize || titleBarDragHandler.active || bodyDragHandler.active)
             return Qt.ArrowCursor;
         const horizontal = root.resizing ? root.resizeXDirection : getXResizeDirection(mouseX);
         const vertical = root.resizing ? root.resizeYDirection : getYResizeDirection(mouseY);
@@ -106,24 +118,25 @@ AbstractOverlayWidget {
         return resolveMetric(storedMetric(field), screenDim);
     }
 
+    readonly property real maxX: Math.max(0, screenWidth - width)
+    readonly property real maxY: Math.max(0, screenHeight - height)
+
+    function resolvedX() {
+        return Math.max(0, Math.min(maxX, Math.round(resolveStoredMetric("x", screenWidth))))
+    }
+
     function resolvedY() {
-        const restoredY = Math.round(resolveStoredMetric("y", root.screenHeight) - root.effectiveTitleBarHeight);
-        if (storedMetric("y") > 0)
-            return restoredY;
-        return Math.max(restoredY, root.minimumSpawnY);
+        const y = storedMetric("y") > 0
+            ? Math.round(resolveStoredMetric("y", screenHeight) - effectiveTitleBarHeight)
+            : minimumSpawnY
+        return Math.max(0, Math.min(maxY, y))
     }
 
     // Positioning & sizing
-    x: Math.round(resolveStoredMetric("x", root.screenWidth))
+    x: root.resolvedX()
     y: root.resolvedY()
     pinned: persistentStateEntry.pinned
     clickthrough: persistentStateEntry.clickthrough
-    drag {
-        minimumX: 0
-        minimumY: -root.effectiveTitleBarHeight
-        maximumX: root.parent?.width - root.width
-        maximumY: root.parent?.height - root.height
-    }
     opacity: (GlobalStates.overlayOpen || !clickthrough) ? 1.0 : Config.options.overlay.clickthroughOpacity
 
     // Guarded states & registration funcs
@@ -165,7 +178,7 @@ AbstractOverlayWidget {
     onPressed: (event) => {
         // We're only interested in handling resize here
         // Early returns
-        if (!root.resizable) {
+        if (!root.canResize || event.button !== Qt.LeftButton) {
             event.accepted = false;
             return;
         }
@@ -181,6 +194,8 @@ AbstractOverlayWidget {
         root.resizeStartMouseY = pointer.y;
         root.resizeStartX = root.x;
         root.resizeStartY = root.y;
+        root.resizeOuterWidth = root.width;
+        root.resizeOuterHeight = root.height;
         root.resizeStartWidth = contentContainer.width;
         root.resizeStartHeight = contentContainer.height;
         root.resizeContentWidth = root.resizeStartWidth;
@@ -194,20 +209,29 @@ AbstractOverlayWidget {
         const pointer = root.mapToItem(root.parent, event.x, event.y);
         const dx = pointer.x - root.resizeStartMouseX;
         const dy = pointer.y - root.resizeStartMouseY;
-        root.resizeContentWidth = Math.max(root.minimumWidth,
-            root.resizeStartWidth + dx * root.resizeXDirection);
-        root.resizeContentHeight = Math.max(root.minimumHeight,
-            root.resizeStartHeight + dy * root.resizeYDirection);
+        const dw = root.resizeXDirection < 0 ? Math.min(-dx, root.resizeStartX)
+            : root.resizeXDirection > 0 ? Math.min(dx, root.screenWidth - root.resizeStartX - root.resizeOuterWidth) : 0
+        const dh = root.resizeYDirection < 0 ? Math.min(-dy, root.resizeStartY)
+            : root.resizeYDirection > 0 ? Math.min(dy, root.screenHeight - root.resizeStartY - root.resizeOuterHeight) : 0
+        root.resizeContentWidth = Math.max(root.minimumWidth, root.resizeStartWidth + dw)
+        root.resizeContentHeight = Math.max(root.minimumHeight, root.resizeStartHeight + dh)
         root.x = root.resizeStartX + (root.resizeXDirection === -1
             ? root.resizeStartWidth - root.resizeContentWidth : 0);
         root.y = root.resizeStartY + (root.resizeYDirection === -1
             ? root.resizeStartHeight - root.resizeContentHeight : 0);
     }
     onReleased: root.finishResize()
-    onCanceled: root.finishResize()
+    onCanceled: root.cancelResize()
+
+    function cancelResize() {
+        if (!root.resizing) return
+        root.restorePositionBindings()
+        root.resizing = false
+    }
 
     function finishResize() {
         if (!root.resizing) return;
+        if (!root.canResize) return root.cancelResize()
         root.savePosition(root.x, root.y, root.resizeContentWidth, root.resizeContentHeight);
         root.resizing = false;
     }
@@ -231,16 +255,22 @@ AbstractOverlayWidget {
         persistentStateEntry.draggableWhenPinned = !persistentStateEntry.draggableWhenPinned;
     }
 
+    property bool rememberSize: true
+
     function savePosition(xPos = root.x, yPos = root.y, width = contentContainer.width, height = contentContainer.height) {
         const sw = root.screenWidth
         const sh = root.screenHeight
         persistentStateEntry.x = xPos / sw
         persistentStateEntry.y = (yPos + root.effectiveTitleBarHeight) / sh
-        persistentStateEntry.width = width / sw
-        persistentStateEntry.height = height / sh
-        // Drag handlers and resizing assign x/y directly. Restore the bindings
-        // so monitor size changes and title-bar visibility still reposition us.
-        root.x = Qt.binding(() => Math.round(root.resolveStoredMetric("x", root.screenWidth)))
+        if (rememberSize && resizing) {
+            persistentStateEntry.width = width / sw
+            persistentStateEntry.height = height / sh
+        }
+        root.restorePositionBindings()
+    }
+
+    function restorePositionBindings() {
+        root.x = Qt.binding(() => root.resolvedX())
         root.y = Qt.binding(() => root.resolvedY())
     }
 
@@ -296,11 +326,13 @@ AbstractOverlayWidget {
             // Title bar
             Rectangle {
                 id: titleBar
-                visible: root.showTitleBar
+                enabled: root.showTitleBar
                 opacity: root.showTitleBar ? 1 : 0
                 Layout.fillWidth: true
+                // Reserve the pin-only controls even before pinning a narrow widget.
                 implicitWidth: titleBarRow.implicitWidth + root.padding * 2
-                implicitHeight: root.showTitleBar ? titleBarRow.implicitHeight + root.padding * 2 : 0
+                    + (root.pinned ? 0 : (root.showClickabilityButton ? 2 : 1) * (30 + titleBarRow.spacing))
+                implicitHeight: root.effectiveTitleBarHeight
                 color: root.fancyBorders ? "transparent" : Appearance.colors.colLayer1Base
                 // border.color: Appearance.colors.colOutlineVariant
                 // border.width: 1
@@ -309,11 +341,12 @@ AbstractOverlayWidget {
                     id: titleBarDragHandler
                     property bool activated: false
                     acceptedButtons: Qt.LeftButton
-                    target: (root.draggable && !root.resizing) ? root : null
+                    enabled: root.canEditGeometry && !root.resizing
+                    target: root
                     xAxis.minimum: 0
-                    xAxis.maximum: root.parent?.width - root.width
-                    yAxis.minimum: -root.effectiveTitleBarHeight
-                    yAxis.maximum: root.parent?.height - root.height
+                    xAxis.maximum: root.maxX
+                    yAxis.minimum: 0
+                    yAxis.maximum: root.maxY
                     onActiveChanged: {
                         if (active) {
                             activated = true
@@ -322,7 +355,8 @@ AbstractOverlayWidget {
                         if (!activated)
                             return
                         activated = false
-                        root.savePosition()
+                        if (root.canEditGeometry) root.savePosition()
+                        else root.restorePositionBindings()
                     }
                 }
 
@@ -357,17 +391,17 @@ AbstractOverlayWidget {
                         materialSymbol: "recenter"
                         onClicked: root.center()
                         StyledToolTip {
-                            text: "Center"
+                            text: Translation.tr("Center")
                         }
                     }
 
                     TitlebarButton {
                         visible: root.pinned
-                        materialSymbol: "drag_pan"
+                        materialSymbol: root.draggableWhenPinned ? "drag_pan" : "lock"
                         toggled: root.draggableWhenPinned
                         onClicked: root.toggleDraggableWhenPinned()
                         StyledToolTip {
-                            text: "Draggable when pinned"
+                            text: root.draggableWhenPinned ? Translation.tr("Lock pinned position") : Translation.tr("Allow moving while pinned")
                         }
                     }
 
@@ -377,7 +411,7 @@ AbstractOverlayWidget {
                         toggled: !root.clickthrough
                         onClicked: root.toggleClickthrough()
                         StyledToolTip {
-                            text: "Clickable when pinned"
+                            text: Translation.tr("Clickable when pinned")
                         }
                     }
 
@@ -386,7 +420,7 @@ AbstractOverlayWidget {
                         toggled: root.pinned
                         onClicked: root.togglePinned()
                         StyledToolTip {
-                            text: "Pin"
+                            text: root.pinned ? Translation.tr("Unpin") : Translation.tr("Pin")
                         }
                     }
 
@@ -394,7 +428,7 @@ AbstractOverlayWidget {
                         materialSymbol: "close"
                         onClicked: root.close()
                         StyledToolTip {
-                            text: "Close"
+                            text: Translation.tr("Close")
                         }
                     }
                 }
@@ -418,11 +452,12 @@ AbstractOverlayWidget {
                     id: bodyDragHandler
                     property bool activated: false
                     acceptedButtons: Qt.LeftButton
-                    target: (root.bodyDragEnabledWhenPinned && !root.resizing) ? root : null
+                    enabled: root.bodyDragEnabledWhenPinned && !root.resizing
+                    target: root
                     xAxis.minimum: 0
-                    xAxis.maximum: root.parent?.width - root.width
+                    xAxis.maximum: root.maxX
                     yAxis.minimum: 0
-                    yAxis.maximum: root.parent?.height - root.height
+                    yAxis.maximum: root.maxY
                     onActiveChanged: {
                         if (active) {
                             activated = true
@@ -431,7 +466,8 @@ AbstractOverlayWidget {
                         if (!activated)
                             return
                         activated = false
-                        root.savePosition()
+                        if (root.bodyDragEnabledWhenPinned) root.savePosition()
+                        else root.restorePositionBindings()
                     }
                 }
             }

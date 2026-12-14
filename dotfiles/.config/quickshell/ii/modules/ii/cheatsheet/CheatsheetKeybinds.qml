@@ -5,6 +5,8 @@ import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
+import "ShortcutLabels.js" as Labels
 
 Item {
     id: root
@@ -12,8 +14,72 @@ Item {
     property real spacing: 20
     property real titleSpacing: 7
     property real padding: 4
-    implicitWidth: row.implicitWidth + padding * 2
-    implicitHeight: row.implicitHeight + padding * 2
+    // Filtering must not move the text field or shrink the panel under the pointer.
+    property real fullWidth: 360
+    property real fullHeight: 0
+    implicitWidth: Math.max(fullWidth, row.implicitWidth + padding * 2)
+    implicitHeight: filter.height + spacing + Math.max(fullHeight, row.implicitHeight) + padding * 2
+
+    function focusSearch() {
+        filter.forceActiveFocus();
+        filter.selectAll();
+    }
+
+    function clearSearch() {
+        if (!filter.text.length) return false;
+        filter.clear();
+        return true;
+    }
+
+    readonly property var columns: {
+        const terms = Labels.words(filter.text);
+        const columns = [];
+        for (const column of root.keybinds.children) {
+            const sections = [];
+            for (const section of column.children) {
+                const title = Translation.tr(section.name);
+                const bindings = section.keybinds.filter(binding => Labels.matches(binding, section.name, terms,
+                    root.keySubstitutions, title + " " + Translation.tr(binding.comment)));
+                if (bindings.length)
+                    sections.push({ name: title, keybinds: bindings });
+            }
+            if (sections.length)
+                columns.push(sections);
+        }
+        return columns;
+    }
+
+    MaterialTextField {
+        id: filter
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width, 400)
+        height: 44
+        wrapMode: TextInput.NoWrap
+        placeholderText: Translation.tr("Search shortcuts") + "  ·  Ctrl+F"
+        Accessible.name: Translation.tr("Search shortcuts")
+        Keys.onEscapePressed: event => event.accepted = root.clearSearch()
+        onTextChanged: {
+            if (!text.length) {
+                root.fullWidth = 360;
+                root.fullHeight = 0;
+            } else if (!root.fullHeight) {
+                root.fullWidth = Math.max(360, row.implicitWidth + root.padding * 2);
+                root.fullHeight = row.implicitHeight;
+            }
+            viewport.contentX = 0;
+            viewport.contentY = 0;
+        }
+    }
+
+    StyledText {
+        visible: !root.columns.length
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: filter.bottom
+        anchors.topMargin: root.spacing
+        text: Translation.tr("No matching shortcuts")
+    }
+
     // Excellent symbol explaination and source :
     // http://xahlee.info/comp/unicode_computing_symbols.html
     // https://www.nerdfonts.com/cheat-sheet
@@ -56,7 +122,6 @@ Item {
         "Page_↑/↓": "⇞/⇟",
     })
 
-    property var keyBlacklist: ["Super_L"]
     property var keySubstitutions: Object.assign({
         "Super": "",
         "mouse_up": "Scroll ↓",    // ikr, weird
@@ -66,6 +131,9 @@ Item {
         "mouse:275": "MouseBack",
         "Slash": "/",
         "Hash": "#",
+        "code:119": "Delete",
+        "code:62": "Right Shift",
+        "backspace": "BackSpace",
         "Return": "Enter",
         // "Shift": "",
       },
@@ -77,139 +145,109 @@ Item {
       Config.options.cheatsheet.useMouseSymbol ? mouseSymbolMap : {},
     )
 
-    Row { // Keybind columns
-        id: row
-        spacing: root.spacing
-        
-        Repeater {
-            model: keybinds.children
-            
-            delegate: Column { // Keybind sections
-                spacing: root.spacing
-                required property var modelData
-                anchors.top: row.top
+    Flickable {
+        id: viewport
+        anchors.top: filter.bottom
+        anchors.topMargin: root.spacing
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        contentWidth: row.implicitWidth + root.padding * 2
+        contentHeight: row.implicitHeight + root.padding * 2
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.vertical: StyledScrollBar {}
+        ScrollBar.horizontal: StyledScrollBar {}
 
-                Repeater {
-                    model: modelData.children
+        Row { // Keybind columns
+            id: row
+            x: Math.max(root.padding, (viewport.width - implicitWidth) / 2)
+            y: root.padding
+            spacing: root.spacing
 
-                    delegate: Item { // Section with real keybinds
-                        id: keybindSection
-                        required property var modelData
-                        implicitWidth: sectionColumn.implicitWidth
-                        implicitHeight: sectionColumn.implicitHeight
+            Repeater {
+                model: root.columns
 
-                        Column {
-                            id: sectionColumn
-                            anchors.centerIn: parent
-                            spacing: root.titleSpacing
-                            
-                            StyledText {
-                                id: sectionTitle
-                                font {
-                                    family: Appearance.font.family.title
-                                    pixelSize: Appearance.font.pixelSize.title
-                                    variableAxes: Appearance.font.variableAxes.title
-                                }
-                                color: Appearance.colors.colOnLayer0
-                                text: keybindSection.modelData.name
-                            }
+                delegate: Column { // Keybind sections
+                    spacing: root.spacing
+                    id: group
+                    required property var modelData
+                    anchors.top: row.top
 
-                            GridLayout {
-                                id: keybindGrid
-                                columns: 2
-                                columnSpacing: 4
-                                rowSpacing: 4
+                    Repeater {
+                        model: group.modelData
 
-                                Repeater {
-                                    model: {
-                                        var result = [];
-                                        for (var i = 0; i < keybindSection.modelData.keybinds.length; i++) {
-                                            const keybind = keybindSection.modelData.keybinds[i];
+                        delegate: Item { // Section with real keybinds
+                            id: keybindSection
+                            required property var modelData
+                            implicitWidth: sectionColumn.implicitWidth
+                            implicitHeight: sectionColumn.implicitHeight
 
-                                            if (!Config.options.cheatsheet.splitButtons) {
-                                                for (var j = 0; j < keybind.mods.length; j++) {
-                                                    keybind.mods[j] = keySubstitutions[keybind.mods[j]] || keybind.mods[j];
-                                                }
-                                                keybind.mods = [keybind.mods.join(' ') ]
-                                                keybind.mods[0] += !keyBlacklist.includes(keybind.key) && keybind.mods[0].length ? ' ' : ''
-                                                keybind.mods[0] += !keyBlacklist.includes(keybind.key) ? (keySubstitutions[keybind.key] || keybind.key) : ''
-                                            } 
+                            Column {
+                                id: sectionColumn
+                                anchors.centerIn: parent
+                                spacing: root.titleSpacing
 
-                                            result.push({
-                                                "type": "keys",
-                                                "mods": keybind.mods,
-                                                "key": keybind.key,
-                                            });
-                                            result.push({
-                                                "type": "comment",
-                                                "comment": keybind.comment,
-                                            });
-                                        }
-                                        return result;
+                                StyledText {
+                                    id: sectionTitle
+                                    font {
+                                        family: Appearance.font.family.title
+                                        pixelSize: Appearance.font.pixelSize.title
+                                        variableAxes: Appearance.font.variableAxes.title
                                     }
-                                    delegate: Item {
-                                        required property var modelData
-                                        implicitWidth: keybindLoader.implicitWidth
-                                        implicitHeight: keybindLoader.implicitHeight
+                                    color: Appearance.colors.colOnLayer0
+                                    text: keybindSection.modelData.name
+                                }
 
-                                        Loader {
-                                            id: keybindLoader
-                                            sourceComponent: (modelData.type === "keys") ? keysComponent : commentComponent
-                                        }
+                                GridLayout {
+                                    id: keybindGrid
+                                    columns: 2
+                                    columnSpacing: 4
+                                    rowSpacing: 4
 
-                                        Component {
-                                            id: keysComponent
-                                            Row {
-                                                spacing: 4
-                                                Repeater {
-                                                    model: modelData.mods
-                                                    delegate: KeyboardKey {
-                                                        required property var modelData
-                                                        key: keySubstitutions[modelData] || modelData
-                                                        pixelSize: Config.options.cheatsheet.fontSize.key
+                                    Repeater {
+                                        model: keybindSection.modelData.keybinds.length * 2
+                                        delegate: Loader {
+                                            id: cell
+                                            required property int index
+                                            readonly property var binding: keybindSection.modelData.keybinds[Math.floor(index / 2)]
+                                            sourceComponent: index % 2 === 0 ? keysComponent : commentComponent
+
+                                            Component {
+                                                id: keysComponent
+                                                Row {
+                                                    spacing: 4
+                                                    Repeater {
+                                                        model: Labels.keyLabels(cell.binding, root.keySubstitutions, Config.options.cheatsheet.splitButtons)
+                                                        delegate: KeyboardKey {
+                                                            required property var modelData
+                                                            key: modelData
+                                                            pixelSize: Config.options.cheatsheet.fontSize.key
+                                                        }
                                                     }
                                                 }
-                                                StyledText {
-                                                    id: keybindPlus
-                                                    visible: Config.options.cheatsheet.splitButtons && !keyBlacklist.includes(modelData.key) && modelData.mods.length > 0
-                                                    text: "+"
-                                                }
-                                                KeyboardKey {
-                                                    id: keybindKey
-                                                    visible: Config.options.cheatsheet.splitButtons && !keyBlacklist.includes(modelData.key)
-                                                    key: keySubstitutions[modelData.key] || modelData.key
-                                                    pixelSize: Config.options.cheatsheet.fontSize.key
-                                                    color: Appearance.colors.colOnLayer0
-                                                }
                                             }
-                                        }
 
-                                        Component {
-                                            id: commentComponent
-                                            Item {
-                                                id: commentItem
-                                                implicitWidth: commentText.implicitWidth + 8 * 2
-                                                implicitHeight: commentText.implicitHeight
-
+                                            Component {
+                                                id: commentComponent
                                                 StyledText {
-                                                    id: commentText
-                                                    anchors.centerIn: parent
+                                                    leftPadding: 8
+                                                    rightPadding: 8
                                                     font.pixelSize: Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.smaller
-                                                    text: modelData.comment
+                                                    text: Translation.tr(cell.binding.comment)
+                                                    textFormat: Text.PlainText
                                                 }
                                             }
                                         }
                                     }
-
                                 }
                             }
                         }
-                    }
 
+                    }
                 }
+
             }
-            
         }
     }
-    
 }

@@ -1,23 +1,15 @@
-#!/usr/bin/env -S\_/bin/sh\_-c\_"source\_\$(eval\_echo\_\$ILLOGICAL_IMPULSE_VIRTUAL_ENV)/bin/activate&&exec\_python\_-E\_"\$0"\_"\$@""
+#!/usr/bin/python -E
 import argparse
 import re
 import os
-from os.path import expandvars as os_expandvars
-from typing import Dict, List
+from pathlib import Path
+from typing import List
 
 TITLE_REGEX = "#+!"
 HIDE_COMMENT = "[hidden]"
-MOD_SEPARATORS = ['+', ' ']
 COMMENT_BIND_PATTERN = "#/#"
-
-parser = argparse.ArgumentParser(description='Hyprland keybind reader')
-parser.add_argument('--path', type=str, default="$HOME/.config/hypr/hyprland/keybinds.lua", help='path to keybind file (sourcing isn\'t supported)')
-args = parser.parse_args()
-content_lines = []
-reading_line = 0
-
-# Little Parser made for hyprland keybindings conf file
-Variables: Dict[str, str] = {}
+LUA_BIND = re.compile(r"^\s*(bind|raw_bind|h\.bind)\s*\(")
+LEGACY_BIND = re.compile(r"^\s*bind[a-z]*\s*=")
 
 
 class KeyBinding(dict):
@@ -27,6 +19,7 @@ class KeyBinding(dict):
         self["dispatcher"] = dispatcher
         self["params"] = params
         self["comment"] = comment
+
 
 class Section(dict):
     def __init__(self, children, keybinds, name) -> None:
@@ -152,7 +145,8 @@ def decode_lua_string(value: str) -> str:
     if long_match:
         return long_match.group(2)
     if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-        return bytes(value[1:-1], "utf-8").decode("unicode_escape")
+        # Preserve UTF-8 text, including non-ASCII shortcut descriptions.
+        return re.sub(r"""\\([\\"'])""", r"\1", value[1:-1])
     if value == "nil":
         return ""
     return value
@@ -165,7 +159,7 @@ def get_lua_option_description(options: str) -> str:
     return decode_lua_string(match.group(1))
 
 
-def parse_mods(modstring: str) -> List[str]:
+def parse_mods(modstring: str, swap: bool = False) -> List[str]:
     if not modstring:
         return []
     modstring = modstring.replace("+", " ")
@@ -176,6 +170,12 @@ def parse_mods(modstring: str) -> List[str]:
         "ALT": "Alt",
         "SHIFT": "Shift",
     }
+    # Mirror keybinds.lua's local wrapper. raw_bind and user files bypass it.
+    if swap and "Super" in modstring:
+        has_alt = "Alt" in modstring or "ALT" in modstring
+        has_ctrl = "Ctrl" in modstring or "CTRL" in modstring
+        if has_alt != has_ctrl:
+            display_names.update(ALT="Ctrl", CTRL="Alt")
     return [display_names.get(part.upper(), part) for part in modstring.split() if part]
 
 
@@ -261,7 +261,7 @@ def autogenerate_comment(dispatcher: str, params: str = "") -> str:
             if params == "+1":
                 return "Window: move to right workspace"
             elif params == "-1":
-                return "Window: move to right workspace"
+                return "Window: move to left workspace"
             return "Window: move to workspace {}".format(params)
 
         case "togglespecialworkspace":
@@ -273,14 +273,17 @@ def autogenerate_comment(dispatcher: str, params: str = "") -> str:
         case _:
             return ""
 
-def get_keybind_at_line(line_number, line_start = 0, line_override = None):
-    global content_lines
-    line = logical_comment_line(line_override if line_override is not None else content_lines[line_number])
+def get_keybind_at_line(line: str, swap: bool = False):
+    if "=" not in line:
+        return None
     _, keys = line.split("=", 1)
     keys, *comment = keys.split("#", 1)
 
-    mods, key, dispatcher, *params = list(map(str.strip, keys.split(",", 4)))
-    params = "".join(map(str.strip, params))
+    parts = [item.strip() for item in keys.split(",", 3)]
+    if len(parts) < 3:
+        return None
+    mods, key, dispatcher, *params = parts
+    params = "".join(params)
 
     # Remove empty spaces
     comment = list(map(str.strip, comment))
@@ -292,14 +295,15 @@ def get_keybind_at_line(line_number, line_start = 0, line_override = None):
     else:
         comment = autogenerate_comment(dispatcher, params)
 
-    mods = parse_mods(mods)
+    mods = parse_mods(mods, swap)
 
     return KeyBinding(mods, key, dispatcher, params, comment)
 
 
-def get_lua_keybind(line: str):
+def get_lua_keybind(line: str, swap: bool = False):
     stripped = line.strip()
-    if not stripped.startswith("bind("):
+    match = LUA_BIND.match(stripped)
+    if not match:
         return None
     open_paren = stripped.find("(")
     close_paren = find_lua_call_end(stripped, open_paren)
@@ -314,6 +318,10 @@ def get_lua_keybind(line: str):
         return None
 
     args = split_lua_args(call)
+    # Loop variables such as "key" are implementation details. Their
+    # shortcuts are documented with grouped #/# rows next to the loops.
+    if len(args) < 3 or not all(arg.startswith(("[", "'", '"')) for arg in args[:2]):
+        return None
     while len(args) < 5:
         args.append("")
     mods = decode_lua_string(args[0])
@@ -327,62 +335,62 @@ def get_lua_keybind(line: str):
     if not comment:
         comment = autogenerate_comment(dispatcher, params)
 
-    return KeyBinding(parse_mods(mods), key, dispatcher, params, comment)
+    if not comment or comment.startswith(HIDE_COMMENT):
+        return None
+    return KeyBinding(parse_mods(mods, swap and match[1] == "bind"), key, dispatcher, params, comment)
 
-def get_binds_recursive(current_content, scope):
-    global content_lines
-    global reading_line
-    # print("get_binds_recursive({0}, {1}) [@L{2}]".format(current_content, scope, reading_line + 1))
-    while reading_line < len(content_lines): # TODO: Adjust condition
-        line = content_lines[reading_line]
-        logical_line = logical_comment_line(line)
-        heading_search_result = re.search(TITLE_REGEX, logical_line)
-        # print("Read line {0}: {1}\tisHeading: {2}".format(reading_line + 1, content_lines[reading_line], "[{0}, {1}, {2}]".format(heading_search_result.start(), heading_search_result.start() == 0, ((heading_search_result != None) and (heading_search_result.start() == 0))) if heading_search_result != None else "No"))
-        if ((heading_search_result != None) and (heading_search_result.start() == 0)): # Found title
-            # Determine scope
-            heading_scope = logical_line.find('!')
-            # Lower? Return
-            if(heading_scope <= scope):
-                reading_line -= 1
-                return current_content
-
-            section_name = logical_line[(heading_scope+1):].strip()
-            # print("[[ Found h{0} at line {1} ]] {2}".format(heading_scope, reading_line+1, content_lines[reading_line]))
-            reading_line += 1
-            current_content["children"].append(get_binds_recursive(Section([], [], section_name), heading_scope))
-
-        elif logical_line.startswith(COMMENT_BIND_PATTERN):
-            keybind = get_keybind_at_line(reading_line, line_start=len(COMMENT_BIND_PATTERN), line_override=logical_line)
-            if(keybind != None):
-                current_content["keybinds"].append(keybind)
-
-        elif line.strip().startswith("bind("):
-            keybind = get_lua_keybind(line)
-            if(keybind != None):
-                current_content["keybinds"].append(keybind)
-
-        elif line == "" or not line.lstrip().startswith("bind"): # Comment, ignore
-            pass
-
-        else: # Normal keybind
-            keybind = get_keybind_at_line(reading_line)
-            if(keybind != None):
-                current_content["keybinds"].append(keybind)
-
-        reading_line += 1
-
-    return current_content;
-
-def parse_keys(path: str) -> Dict[str, List[KeyBinding]]:
-    global content_lines
-    content_lines = read_content(path).splitlines()
-    if not content_lines or content_lines[0] == "error":
+def parse_keys(path: str):
+    content = read_content(path)
+    if not content or content == "error":
         return "error"
-    return get_binds_recursive(Section([], [], ""), 0)
+    swap = bool(re.search(r"(?m)^\s*if has_super and has_alt ~= has_ctrl then", content))
+    result = Section([], [], "")
+    stack = [(0, result)]
+    for line in content.splitlines():
+        logical = logical_comment_line(line)
+        heading = re.match(TITLE_REGEX, logical)
+        if heading:
+            depth = heading.end() - 1
+            while stack[-1][0] >= depth:
+                stack.pop()
+            section = Section([], [], logical[heading.end():].strip())
+            stack[-1][1]["children"].append(section)
+            stack.append((depth, section))
+            continue
+        if logical.startswith(COMMENT_BIND_PATTERN):
+            binding = get_keybind_at_line(logical, swap)
+        elif LUA_BIND.match(line):
+            binding = get_lua_keybind(line, swap)
+        elif LEGACY_BIND.match(line):
+            binding = get_keybind_at_line(line)
+        else:
+            continue
+        if binding:
+            stack[-1][1]["keybinds"].append(binding)
+    return result
+
+
+def active_keys(path: Path):
+    # Never evaluate Lua or spawn commands from shortcuts. The optional
+    # legacy file is installed even when its dofile line is commented out.
+    root = parse_keys(str(path))
+    if root == "error":
+        return Section([], [], "")
+    entrypoint = read_content(str(path.parent.parent / "hyprland.lua"))
+    if re.search(r"""(?m)^\s*dofile\s*\([^\n]*keybinds\.user\.lua["']\s*\)""", entrypoint):
+        user = parse_keys(str(path.with_name("keybinds.user.lua")))
+        if user != "error":
+            root["children"].extend(user["children"])
+    return root
 
 
 if __name__ == "__main__":
     import json
 
-    ParsedKeys = parse_keys(args.path)
-    print(json.dumps(ParsedKeys))
+    parser = argparse.ArgumentParser(description="Hyprland keybind reader")
+    parser.add_argument("--path", default="$HOME/.config/hypr/hyprland/keybinds.lua")
+    parser.add_argument("--active", action="store_true",
+                        help="Include optional user shortcuts only when loaded by hyprland.lua")
+    args = parser.parse_args()
+    path = Path(os.path.expandvars(args.path)).expanduser()
+    print(json.dumps(active_keys(path) if args.active else parse_keys(str(path))))

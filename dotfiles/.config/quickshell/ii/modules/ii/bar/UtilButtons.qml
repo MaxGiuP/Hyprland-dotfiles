@@ -246,9 +246,18 @@ Item {
             visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
-                onClicked: Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", "next"])
+                id: layoutButton
+                Accessible.name: HyprlandXkb.label
+                Accessible.description: HyprlandXkb.hint
+                onClicked: HyprlandXkb.switchLayout()
+                altAction: () => Quickshell.execDetached(["input-remapper-gtk"])
 
                 Item {
+                    StyledToolTip {
+                        parent: layoutButton
+                        text: HyprlandXkb.switchFailed ? Translation.tr("Could not switch keyboard layout") : HyprlandXkb.hint
+                    }
+
                     implicitWidth: layoutLabel.implicitWidth + 14
                     implicitHeight: layoutLabel.implicitHeight + 8
 
@@ -264,12 +273,13 @@ Item {
                         id: layoutLabel
                         anchors.centerIn: parent
                         horizontalAlignment: Text.AlignHCenter
-                        text: HyprlandXkb.currentLayoutCode.split(':')[0].slice(0, 2).toUpperCase()
+                        text: HyprlandXkb.switchFailed ? "!" : HyprlandXkb.currentLayoutCode.split(':')[0].slice(0, 2).toUpperCase()
                         font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.Bold
                         color: Appearance.colors.colOnLayer2
 
                         Behavior on text {
+                            enabled: !Appearance.reduceMotion
                             SequentialAnimation {
                                 NumberAnimation { target: layoutLabel; property: "opacity"; to: 0; duration: 80 }
                                 PropertyAction {}

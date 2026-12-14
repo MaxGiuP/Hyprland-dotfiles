@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import qs.modules.common
+import qs.modules.common.functions
 
 Singleton {
     id: root
@@ -348,7 +349,7 @@ Singleton {
 
     Process {
         id: pointerRepair
-        command: ["/usr/bin/bash", Directories.config + "/hypr/hyprland/scripts/load_relative_pointer_speed.sh"]
+        command: ["/usr/bin/bash", FileUtils.trimFileProtocol(Directories.config) + "/hypr/hyprland/scripts/load_relative_pointer_speed.sh"]
         onExited: (code, status) => {
             root.gamePointerRepairFailed = code !== 0 || status !== 0;
             Qt.callLater(root.checkGamePointer);
