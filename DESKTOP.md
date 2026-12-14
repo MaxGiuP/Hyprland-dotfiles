@@ -29,6 +29,14 @@ Moves and resizes skip pinned or fullscreen application windows. The directional
 
 Open the overlay with **Super+G**. Position a widget with its title bar and resize it from the edges. Pin it to keep it visible after closing the overlay. The lock icon switches between a fixed position and dragging. When movement is enabled, use the title bar while the editor is open or drag the body after closing it. The mouse button controls whether the widget receives clicks. To pass all input through, turn off both movement and clicks.
 
+## Notifications and authentication
+
+Open the notification centre with **Super+N**. Up to three banners appear on one display. Hover to pause a banner or use **×** to hide it and keep the message in the centre. Apps that supply progress show a percentage. While you use a fullscreen app, regular notifications go to the centre silently. Pinned widgets pass mouse and keyboard input through to the fullscreen app until you open the editor with **Super+G**.
+
+**Copy code** copies a recognised one-time code from a desktop or phone notification. Expand the message to read it. Recognised codes stay out of saved notification history and leave the centre after ten minutes at most. Hidden phone messages stay hidden. The button uses `wl-copy --sensitive` with a 60-second timeout. A later copy replaces the code normally. Clipboard managers decide whether to honour the sensitive flag.
+
+When a system authentication request is pending, select **Authentication** or press **Super+Ctrl+P** to open the Polkit dialog. Check the action, type the password and press **Enter**. **Esc** cancels. When every display is fullscreen, a short passive hint shows the shortcut. The dialog only takes keyboard focus after you open it.
+
 ## Tasks and tools
 
 The left sidebar opens on the last page used. New profiles start on Today. Use the arrow keys in the navigation rail, Ctrl+Page Up or Ctrl+Page Down to switch pages, and Alt+Left to return from a tool. The rail moves above the content at narrow widths.

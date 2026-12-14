@@ -108,6 +108,7 @@ for _, navigation in ipairs({
     }) -- [hidden]
 end
 bind([[Super]], [[Slash]], [[global]], [[quickshell:cheatsheetToggle]], { description = [[Toggle cheatsheet]] }) -- [hidden] Toggle cheatsheet
+raw_bind([[Super+Ctrl]], [[P]], [[exec]], [[qs -c $qsConfig ipc call polkit activate]], { description = [[Review pending authentication]] }) -- Review pending authentication
 raw_bind([[Super]], [[F1]], [[global]], [[quickshell:cheatsheetToggle]], { description = [[Search shortcuts]] }) -- Search shortcuts
 bind([[Super]], [[K]], [[global]], [[quickshell:oskToggle]], { description = [[Toggle on-screen keyboard]] }) -- Toggle on-screen keyboard
 

@@ -9,6 +9,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Hyprland
+import "../modules/common/functions/NotificationCode.js" as NotificationCode
 import Quickshell.Services.Notifications
 import Linmax.NotificationActivation 1.0
 
@@ -33,7 +35,30 @@ Singleton {
                 "text": action.text,
             })) ?? []
         property bool popup: false
-        property bool isTransient: notification?.hints.transient ?? false
+        property bool isTransient: notification?.transient ?? false
+        property bool unread: false
+        readonly property string verificationCode: NotificationCode.extract(summary, body)
+        readonly property string codeSender: verificationCode && !/\d/.test(summary)
+            && summary.length < 80 ? NotificationCode.plain(summary) : ""
+        readonly property int transferProgress: {
+            const value = notification?.hints?.value;
+            return typeof value === "number" && value >= 0 && value <= 100 ? Math.round(value) : -1;
+        }
+        // Replacements update the underlying notification in place. Re-evaluate
+        // storage after the sender has updated both summary and body.
+        onVerificationCodeChanged: {
+            if (root.historyLoaded)
+                Qt.callLater(root.persistNotifications);
+            if (codeExpiry) {
+                if (verificationCode.length) codeExpiry.restart();
+                else codeExpiry.stop();
+            }
+        }
+        property Timer codeExpiry: Timer {
+            interval: 10 * 60 * 1000
+            running: !!wrapper.verificationCode
+            onTriggered: if (wrapper.verificationCode) root.discardNotification(wrapper.notificationId, true)
+        }
         property string desktopEntry: notification?.desktopEntry
             ?? notification?.hints?.desktopEntry
             ?? ((notification && notification.hints) ? (notification.hints["desktop-entry"] ?? "") : "")
@@ -63,7 +88,7 @@ Singleton {
         property string deviceName: ""
 
         onNotificationChanged: {
-            if (notification === null) {
+            if (notification === null && root.getNotificationById(notificationId) === wrapper) {
                 root.discardNotification(notificationId);
             }
         }
@@ -90,19 +115,13 @@ Singleton {
     function phoneNotifSummary(notif) {
         const title = String(notif?.title ?? "").trim();
         const ticker = String(notif?.ticker ?? "").trim();
-        const smsFallbackSummary = String(notif?.smsFallbackSummary ?? "").trim();
         if (title.length > 0)
             return title;
-        if (smsFallbackSummary.length > 0)
-            return smsFallbackSummary;
         return ticker;
     }
 
     function phoneNotifBody(notif) {
         const text = String(notif?.text ?? "").trim();
-        const smsFallbackBody = String(notif?.smsFallbackBody ?? "").trim();
-        if (smsFallbackBody.length > 0)
-            return smsFallbackBody;
         if (text.length > 0)
             return text;
 
@@ -161,10 +180,6 @@ Singleton {
 
     function trimListToHistory(items) {
         const max = root.maxHistory();
-        if (max <= 0) {
-            items.forEach(notif => root.disposeNotificationWrapper(notif));
-            return [];
-        }
         if (items.length <= max)
             return items;
 
@@ -173,13 +188,21 @@ Singleton {
         const retainedNonPopup = nonPopupItems.slice(Math.max(0, nonPopupItems.length - Math.max(0, max - popupItems.length)));
         const retainedSet = new Set(popupItems.concat(retainedNonPopup));
         const dropped = items.filter(notif => !retainedSet.has(notif));
-        dropped.forEach(notif => root.disposeNotificationWrapper(notif));
+        for (const notif of dropped) {
+            // The trimmed wrapper no longer owns any live sender actions.
+            // Wait until list assignment to avoid re-entering mutation.
+            const tracked = notif.notification;
+            root.disposeNotificationWrapper(notif);
+            if (tracked) Qt.callLater(() => {
+                if (tracked?.tracked) tracked.expire();
+            });
+        }
         return items.filter(notif => retainedSet.has(notif));
     }
 
     function persistableListFor(items) {
         const max = root.maxHistory();
-        const filtered = items.filter(notif => !notif.isPhoneNotif);
+        const filtered = items.filter(notif => !notif.isPhoneNotif && !notif.isTransient && !notif.verificationCode);
         return max <= 0 ? [] : filtered.slice(Math.max(0, filtered.length - max));
     }
 
@@ -193,21 +216,57 @@ Singleton {
     }
 
     property bool silent: Config.options?.notifications?.doNotDisturb ?? false
+    readonly property bool effectiveSilent: silent
     onSilentChanged: {
         if (Config.ready && Config.options.notifications.doNotDisturb !== root.silent)
-            Config.options.notifications.doNotDisturb = root.silent
+            Config.options.notifications.doNotDisturb = root.silent;
     }
-    property int unread: 0
+    readonly property int unread: list.filter(notif => notif.unread).length
     property double timeoutNow: Date.now()
     property var filePath: Directories.notificationsPath
     property list<Notif> list: []
     property var popupList: list.filter((notif) => notif.popup);
-    // Wine's mouse capture can break when notification layers change, even
-    // without a keyboard focus change. Keep these notifications in history.
-    readonly property bool oblivionActive: ToplevelManager.activeToplevel?.appId === "steam_app_22330"
-        && ToplevelManager.activeToplevel?.title === "Oblivion"
-    property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || silent || root.oblivionActive
-    property var latestTimeForApp: ({})
+    // Never create a fresh interactive layer over a fullscreen client.
+    // Hyprland reports true fullscreen separately from a maximised tile.
+    readonly property string focusedScreen: Hyprland.focusedMonitor?.name ?? Quickshell.screens[0]?.name ?? ""
+    readonly property bool suppressGamePopups: {
+        const active = ToplevelManager.activeToplevel;
+        return (active?.appId === "steam_app_22330" && active.title === "Oblivion")
+            || active?.fullscreen === true
+            || HyprlandData.monitorShouldSuppressShell(root.focusedScreen);
+    }
+    readonly property bool popupInhibited: GlobalStates.sidebarRightOpen || GlobalStates.screenLocked
+        || root.effectiveSilent || root.suppressGamePopups
+        || HyprlandData.monitorShowsTvModeWorkspace(root.focusedScreen)
+    // Keep a stack on its original screen when the pointer moves.
+    property string popupScreen: ""
+    readonly property bool popupScreenBlocked: !!popupScreen && (
+        !Quickshell.screens.some(s => s.name === popupScreen)
+        || HyprlandData.monitorShouldSuppressShell(popupScreen)
+        || HyprlandData.monitorShowsTvModeWorkspace(popupScreen))
+    onPopupInhibitedChanged: { if (popupInhibited) root.timeoutAll(); }
+    onPopupScreenBlockedChanged: { if (popupScreenBlocked) root.timeoutAll(); }
+
+    function present(notif, requested, interval) {
+        notif.unread = requested && !GlobalStates.sidebarRightOpen;
+        if (requested && !root.popupInhibited) {
+            if (!root.popupList.length)
+                root.popupScreen = root.focusedScreen;
+            notif.popup = true;
+            // Let bursts settle in the notification centre instead of
+            // covering the entire screen. Keep at most three banners.
+            for (const older of root.popupList.slice(0, -2))
+                root.timeoutNotification(older.notificationId);
+        }
+        // Transient messages still need to expire when suppressed.
+        if (notif.popup || notif.isTransient)
+            root.configurePopupTimeout(notif, interval);
+        root.list = root.trimListToHistory([...root.list, notif]);
+        if (root.list.includes(notif))
+            root.notify(notif);
+        root.persistNotifications();
+    }
+
     property int _phoneNotifId: 0
     property var phoneNotifList: list.filter((notif) => notif.isPhoneNotif)
     property var phoneNotifGroupsByAppName: groupsForList(root.phoneNotifList)
@@ -281,7 +340,7 @@ Singleton {
     }
 
     function resumeTimeoutForNotif(notif) {
-        if (!notif || !notif.popup || notif.timeoutDurationMs <= 0 || notif.timeoutRemainingMs <= 0 || notif.timer == null)
+        if (!notif || !notif.popup || !notif.timeoutPaused || notif.timeoutDurationMs <= 0 || notif.timer == null)
             return;
 
         notif.timeoutStartedAt = Date.now();
@@ -301,26 +360,11 @@ Singleton {
         notifObject.timer = null;
 
         if (notifObject.isTransient)
-            root.discardNotification(notificationId);
+            root.discardNotification(notificationId, true);
         else
             root.timeoutNotification(notificationId, false);
     }
     
-    onListChanged: {
-        // Update latest time for each app
-        root.list.forEach((notif) => {
-            if (!root.latestTimeForApp[notif.appName] || notif.time > root.latestTimeForApp[notif.appName]) {
-                root.latestTimeForApp[notif.appName] = Math.max(root.latestTimeForApp[notif.appName] || 0, notif.time);
-            }
-        });
-        // Remove apps that no longer have notifications
-        Object.keys(root.latestTimeForApp).forEach((appName) => {
-            if (!root.list.some((notif) => notif.appName === appName)) {
-                delete root.latestTimeForApp[appName];
-            }
-        });
-    }
-
     function appNameListForGroups(groups) {
         return Object.keys(groups).sort((a, b) => {
             // Sort by time, descending
@@ -329,7 +373,7 @@ Singleton {
     }
 
     function groupsForList(list) {
-        const groups = {};
+        const groups = Object.create(null);
         list.forEach((notif) => {
             if (!groups[notif.appName]) {
                 groups[notif.appName] = {
@@ -341,7 +385,7 @@ Singleton {
             }
             groups[notif.appName].notifications.push(notif);
             // Always set to the latest time in the group
-            groups[notif.appName].time = latestTimeForApp[notif.appName] || notif.time;
+            groups[notif.appName].time = Math.max(groups[notif.appName].time, notif.time);
         });
         return groups;
     }
@@ -380,20 +424,7 @@ Singleton {
                 "notification": notification,
                 "time": Date.now(),
             });
-			root.list = root.trimListToHistory([...root.list, newNotifObject]);
-
-            // Popup
-            if (!root.popupInhibited) {
-                newNotifObject.popup = true;
-                const timeoutInterval = root.effectiveTimeoutInterval(notification.expireTimeout);
-                root.configurePopupTimeout(newNotifObject, timeoutInterval);
-                root.unread++;
-            } else if (root.oblivionActive) {
-                root.unread++;
-            }
-            root.notify(newNotifObject);
-            // console.log(notifToString(newNotifObject));
-            root.persistNotifications();
+            root.present(newNotifObject, true, root.effectiveTimeoutInterval(notification.expireTimeout));
         }
     }
 
@@ -417,27 +448,55 @@ Singleton {
                 "deviceId": notif.deviceId,
                 "deviceName": notif.deviceName,
             });
-            root.list = root.trimListToHistory([...root.list, newNotifObject]);
-            if (showPopup && !root.popupInhibited) {
-                newNotifObject.popup = true;
-                root.configurePopupTimeout(newNotifObject, Config?.options.notifications.timeout ?? 12000);
-                root.unread++;
-            } else if (showPopup && root.oblivionActive) {
-                root.unread++;
-            }
-            root.notify(newNotifObject);
-            root.persistNotifications();
+            root.present(newNotifObject, showPopup, Config?.options.notifications.timeout ?? 12000);
         }
     }
 
-    function markAllRead() {
-        root.unread = 0;
+    // Feed only the selected code through stdin. wl-copy owns this selection
+    // until replaced or timed out, so expiry never clears a later copy.
+    signal codeCopyResult(int id, bool ok)
+    Component {
+        id: copyProcess
+        Process {
+            id: job
+            required property int sourceId
+            required property string payload
+            command: ["timeout", "60s", "wl-copy", "--foreground", "--sensitive", "--type", "text/plain"]
+            stdinEnabled: true
+            onStarted: {
+                job.write(job.payload);
+                job.payload = "";
+                job.stdinEnabled = false;
+                confirmCopy.start();
+            }
+            property Timer confirmCopy: Timer {
+                interval: 150
+                onTriggered: root.codeCopyResult(job.sourceId, true)
+            }
+            onExited: (code, status) => {
+                if (confirmCopy.running || job.payload.length)
+                    root.codeCopyResult(job.sourceId, code === 0);
+                job.destroy();
+            }
+        }
     }
 
-    function discardNotification(id) {
+    function copyCode(id) {
+        const code = root.getNotificationById(id)?.verificationCode;
+        if (!code || GlobalStates.screenLocked)
+            return;
+        const job = copyProcess.createObject(root, {sourceId: id, payload: code});
+        job.running = true;
+    }
+
+    function markAllRead() {
+        root.list.forEach(notif => { notif.unread = false; });
+    }
+
+    function discardNotification(id, expired = false) {
         console.log("[Notifications] Discarding notification with ID: " + id);
         const index = root.list.findIndex((notif) => notif.notificationId === id);
-        const notifServerIndex = notifServer.trackedNotifications.values.findIndex((notif) => notif.id + root.idOffset === id);
+        const tracked = root.trackedNotificationById(id);
         if (index !== -1) {
             const removedNotif = root.list[index];
             root.list.splice(index, 1);
@@ -445,8 +504,9 @@ Singleton {
             root.persistNotifications();
             triggerListChange()
         }
-        if (notifServerIndex !== -1) {
-            notifServer.trackedNotifications.values[notifServerIndex].dismiss()
+        if (tracked) {
+            if (expired) tracked.expire();
+            else tracked.dismiss();
         }
         root.discard(id); // Emit signal
     }
@@ -456,7 +516,7 @@ Singleton {
         root.list = []
         triggerListChange()
         root.persistNotifications();
-        notifServer.trackedNotifications.values.forEach((notif) => {
+        notifServer.trackedNotifications.values.slice().forEach((notif) => {
             notif.dismiss()
         })
         root.discardAll();
@@ -485,18 +545,21 @@ Singleton {
             root.list[index].timeoutRemainingMs = 0;
             root.list[index].timeoutPaused = true;
             root.list[index].popup = false;
+            if (root.list[index].isTransient) {
+                root.discardNotification(id, true);
+            } else if (root.list.length > root.maxHistory()) {
+                root.list = root.trimListToHistory(root.list);
+                root.persistNotifications();
+            }
             root.timeoutNow = Date.now();
         }
         root.timeout(id);
     }
 
     function timeoutAll() {
-        root.popupList.forEach((notif) => {
-            root.timeout(notif.notificationId);
-        })
-        root.popupList.forEach((notif) => {
-            notif.popup = false;
-        });
+        // Take a snapshot. Removing a popup updates the live filtered list.
+        for (const notif of root.popupList.slice())
+            root.timeoutNotification(notif.notificationId);
     }
 
     function trackedNotificationById(id) {
@@ -614,8 +677,22 @@ Singleton {
         notifFileView.reload()
     }
 
+    function finishHistoryLoad() {
+        root.historyLoaded = true;
+        root.persistNotifications();
+        root.initDone();
+    }
+
     Component.onCompleted: {
         refresh()
+    }
+
+    FileView {
+        id: historyBackupView
+        onSaved: root.finishHistoryLoad()
+        onSaveFailed: (error) => {
+            console.warn("[Notifications] Could not back up damaged history: " + error);
+        }
     }
 
     FileView {
@@ -623,24 +700,37 @@ Singleton {
         path: Qt.resolvedUrl(filePath)
         onLoaded: {
             const fileContents = notifFileView.text()
-            const storedNotifications = JSON.parse(fileContents || "[]")
+            let storedNotifications = [];
+            let historyDamaged = false;
+            try {
+                const stored = JSON.parse(fileContents || "[]");
+                if (!Array.isArray(stored))
+                    throw new Error("Expected a notification array");
+                storedNotifications = stored.filter(notif => Number.isInteger(notif?.notificationId)
+                    && notif.notificationId > 0 && notif.notificationId < 2147483647);
+                historyDamaged = storedNotifications.length !== stored.length;
+            } catch (error) {
+                historyDamaged = true;
+                console.warn("[Notifications] Could not read notification history: " + error.message);
+            }
             // Notifications can arrive while FileView is loading. Keep those
             // live wrappers and move their public IDs above the saved range.
             const arrivedNotifications = root.list.slice()
             let maxId = 0
-            const loadedNotifications = storedNotifications.map((notif) => {
+            const loadedNotifications = storedNotifications.filter(notif =>
+                !NotificationCode.extract(notif.summary, notif.body)).map((notif) => {
                 maxId = Math.max(maxId, notif.notificationId)
                 return notifComponent.createObject(root, {
                     "notificationId": notif.notificationId,
                     "actions": [], // Notification actions are meaningless if they're not tracked by the server or the sender is dead
                     "desktopEntry": notif.desktopEntry ?? "",
-                    "appIcon": notif.appIcon,
-                    "appName": notif.appName,
-                    "body": notif.body,
+                    "appIcon": notif.appIcon ?? "",
+                    "appName": notif.appName ?? "",
+                    "body": notif.body ?? "",
                     "image": root.persistedImage(notif.image),
-                    "summary": notif.summary,
-                    "time": notif.time,
-                    "urgency": notif.urgency,
+                    "summary": notif.summary ?? "",
+                    "time": Number.isFinite(notif.time) ? notif.time : 0,
+                    "urgency": notif.urgency ?? "normal",
                 });
             });
 
@@ -654,10 +744,14 @@ Singleton {
                     notif.timer.notificationId = notif.notificationId;
             });
             root.list = root.trimListToHistory(loadedNotifications.concat(arrivedNotifications))
-            root.historyLoaded = true
-            root.persistNotifications()
-            console.log("[Notifications] File loaded")
-            root.initDone()
+            if (historyDamaged) {
+                root.historyLoaded = false;
+                historyBackupView.path = Qt.resolvedUrl(root.filePath + ".corrupt-" + Date.now());
+                historyBackupView.setText(fileContents);
+            } else {
+                root.finishHistoryLoad();
+                console.log("[Notifications] File loaded");
+            }
         }
         onLoadFailed: (error) => {
             if(error == FileViewError.FileNotFound) {

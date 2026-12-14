@@ -8,23 +8,35 @@ import qs.modules.common.widgets
 
 Item {
     id: root
-    readonly property bool usePasswordChars: !PolkitService.flow?.responseVisible ?? true
+    readonly property bool usePasswordChars: PolkitService.flow?.responseVisible !== true
+    readonly property bool canSubmit: PolkitService.interactionAvailable && inputField.length > 0
 
-    Keys.onPressed: event => { // Esc to close
-        if (event.key === Qt.Key_Escape) {
-            PolkitService.cancel();
-        }
+    function cancel() {
+        inputField.clear();
+        PolkitService.cancel();
     }
 
     function submit() {
+        if (!canSubmit) return;
         PolkitService.submit(inputField.text);
+        inputField.clear();
     }
+
+    function focusInput() {
+        if (PolkitService.interactionAvailable) inputField.forceActiveFocus();
+        else root.forceActiveFocus();
+    }
+
+    Keys.onEscapePressed: event => {
+        event.accepted = true;
+        root.cancel();
+    }
+    Component.onCompleted: focusInput()
     Connections {
         target: PolkitService
         function onInteractionAvailableChanged() {
-            if (!PolkitService.interactionAvailable) return;
-            inputField.text = "";
-            inputField.forceActiveFocus();
+            inputField.clear();
+            root.focusInput();
         }
     }
 
@@ -43,7 +55,8 @@ Item {
 
     WindowDialog {
         anchors.centerIn: parent
-        backgroundWidth: 450
+        backgroundWidth: Math.max(0, Math.min(450, root.width - 24))
+        onDismiss: root.cancel()
         show: false
         Component.onCompleted: {
             show = true
@@ -66,23 +79,30 @@ Item {
         WindowDialogParagraph {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignLeft
+            textFormat: Text.PlainText
             text: PolkitService.cleanMessage
+        }
+
+        WindowDialogParagraph {
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            text: PolkitService.flow?.actionId ?? ""
+            visible: text.length > 0
+            font.pixelSize: Appearance.font.pixelSize.smaller
         }
 
         MaterialTextField {
             id: inputField
+            objectName: "polkitInput"
+            inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                | (root.usePasswordChars ? Qt.ImhHiddenText : Qt.ImhNone)
+            passwordMaskDelay: 0
             Layout.fillWidth: true
             focus: true
             enabled: PolkitService.interactionAvailable
             placeholderText: PolkitService.cleanPrompt
             echoMode: root.usePasswordChars ? TextInput.Password : TextInput.Normal
-            onAccepted: root.submit();
-
-            Keys.onPressed: event => { // Esc to close
-                if (event.key === Qt.Key_Escape) {
-                    PolkitService.cancel();
-                }
-            }
+            onAccepted: root.submit()
         }
 
         WindowDialogParagraph {
@@ -94,16 +114,17 @@ Item {
         }
 
         WindowDialogButtonRow {
-            Layout.bottomMargin: 10 // I honestly don't know why this is necessary
+            Layout.bottomMargin: 10
             Item {
                 Layout.fillWidth: true
             }
             DialogButton {
+                objectName: "polkitCancel"
                 buttonText: Translation.tr("Cancel")
-                onClicked: PolkitService.cancel();
+                onClicked: root.cancel()
             }
             DialogButton {
-                enabled: PolkitService.interactionAvailable
+                enabled: root.canSubmit
                 buttonText: Translation.tr("OK")
                 onClicked: root.submit();
             }

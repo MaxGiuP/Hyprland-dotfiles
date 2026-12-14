@@ -1810,5 +1810,8 @@
   "Clickable when pinned": "Angeheftet anklickbar",
   "Lock pinned position": "Angeheftete Position sperren",
   "Allow moving while pinned": "Verschieben im angehefteten Zustand erlauben",
-  "Center": "Zentrieren"
+  "Center": "Zentrieren",
+  "Verification code": "Bestätigungscode",
+  "Hide banner": "Banner ausblenden",
+  "Review pending authentication": "Ausstehende Authentifizierung prüfen"
 }

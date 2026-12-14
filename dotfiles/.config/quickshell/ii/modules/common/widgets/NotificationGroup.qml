@@ -18,6 +18,9 @@ MouseArea { // Notification group area
     property var notifications: notificationGroup?.notifications ?? []
     property int notificationCount: notifications.length
     property bool multipleNotifications: notificationCount > 1
+    readonly property var latest: root.notifications[root.notificationCount - 1] ?? null
+    readonly property bool compactCode: !expanded && !!latest?.verificationCode
+    readonly property bool progressVisible: (latest?.transferProgress ?? -1) >= 0
     property bool expanded: false
     property bool popup: false
     property real padding: 10
@@ -32,7 +35,7 @@ MouseArea { // Notification group area
         const notifRemaining = Number(notif?.timeoutProgress ?? 0) * Number(notif?.timeoutDurationMs ?? 0);
         return notifRemaining < candidateRemaining ? notif : candidate;
     }, null)
-    readonly property real timeoutBarReservedSpace: countdownNotification != null ? 8 : 0
+    readonly property real timeoutBarReservedSpace: progressVisible || countdownNotification != null ? 8 : 0
     implicitHeight: background.implicitHeight
 
     property real dragConfirmThreshold: 70 // Drag further to discard notification
@@ -70,6 +73,11 @@ MouseArea { // Notification group area
         }
     }
 
+    // A new message can arrive under a pointer already in this group.
+    onNotificationsChanged: {
+        if (popup && containsMouse)
+            notifications.forEach(notif => Notifications.cancelTimeout(notif.notificationId));
+    }
     hoverEnabled: true
     onContainsMouseChanged: {
         if (!root.popup) return;
@@ -169,7 +177,7 @@ MouseArea { // Notification group area
         clip: true
         implicitHeight: root.expanded ? 
             row.implicitHeight + padding * 2 + root.timeoutBarReservedSpace :
-            Math.min(80, row.implicitHeight + padding * 2) + root.timeoutBarReservedSpace
+            Math.min(100, row.implicitHeight + padding * 2) + root.timeoutBarReservedSpace
 
         Behavior on implicitHeight {
             id: implicitHeightAnim
@@ -187,9 +195,9 @@ MouseArea { // Notification group area
             NotificationAppIcon { // Icons
                 Layout.alignment: Qt.AlignTop
                 Layout.fillWidth: false
-                image: root?.multipleNotifications ? "" : notificationGroup?.notifications[0]?.image ?? ""
-                appIcon: root.notificationGroup?.appIcon
-                summary: root.notificationGroup?.notifications[root.notificationCount - 1]?.summary
+                image: root.multipleNotifications || root.compactCode ? "" : root.latest?.image ?? ""
+                appIcon: root.compactCode ? "material:password" : root.notificationGroup?.appIcon ?? ""
+                summary: root.latest?.summary ?? ""
                 urgency: root.notifications.some(n => n.urgency === NotificationUrgency.Critical.toString()) ? 
                     NotificationUrgency.Critical : NotificationUrgency.Normal
             }
@@ -209,7 +217,7 @@ MouseArea { // Notification group area
                     // spacing: 0
                     Layout.fillWidth: true
                     property real fontSize: Appearance.font.pixelSize.smaller
-                    property bool showAppName: root.multipleNotifications
+                    property bool showAppName: root.multipleNotifications || root.compactCode || !root.latest?.summary
                     implicitHeight: Math.max(topTextRow.implicitHeight, expandButton.implicitHeight)
 
                     RowLayout {
@@ -222,9 +230,11 @@ MouseArea { // Notification group area
                             id: appName
                             elide: Text.ElideRight
                             Layout.fillWidth: true
-                            text: (topRow.showAppName ?
-                                notificationGroup?.appName :
-                                notificationGroup?.notifications[0]?.summary) || ""
+                            textFormat: Text.PlainText
+                            maximumLineCount: 1
+                            font.weight: Font.Medium
+                            text: (root.compactCode && !root.multipleNotifications && root.latest?.codeSender)
+                                || (topRow.showAppName ? notificationGroup?.appName : root.latest?.summary) || ""
                             font.pixelSize: topRow.showAppName ?
                                 topRow.fontSize :
                                 Appearance.font.pixelSize.small
@@ -237,14 +247,38 @@ MouseArea { // Notification group area
                             // Layout.fillWidth: true
                             Layout.rightMargin: 10
                             horizontalAlignment: Text.AlignLeft
-                            text: NotificationUtils.getFriendlyNotifTimeString(notificationGroup?.time)
+                            visible: !root.compactCode
+                            text: root.progressVisible ? root.latest.transferProgress + "%"
+                                : NotificationUtils.getFriendlyNotifTimeString(notificationGroup?.time)
                             font.pixelSize: topRow.fontSize
                             color: Appearance.colors.colSubtext
                         }
                     }
+                    RippleButton {
+                        id: hideButton
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root.popup
+                        width: visible ? 28 : 0
+                        height: 28
+                        buttonRadius: 14
+                        buttonText: Translation.tr("Hide banner")
+                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        onClicked: {
+                            for (const notif of root.notifications.slice())
+                                Notifications.timeoutNotification(notif.notificationId);
+                        }
+                        contentItem: MaterialSymbol {
+                            horizontalAlignment: Text.AlignHCenter
+                            iconSize: 17
+                            color: Appearance.colors.colSubtext
+                            text: "close"
+                        }
+                    }
                     NotificationGroupExpandButton {
                         id: expandButton
-                        anchors.right: parent.right
+                        anchors.right: hideButton.left
+                        anchors.rightMargin: hideButton.visible ? 4 : 0
                         anchors.verticalCenter: parent.verticalCenter
                         count: root.notificationCount
                         expanded: root.expanded
@@ -290,6 +324,7 @@ MouseArea { // Notification group area
 
         NotificationTimeoutBar {
             notification: root.countdownNotification
+            transferProgress: root.latest?.transferProgress ?? -1
             fillColor: Appearance.colors.colPrimary
             outerRadius: parent.radius + 2
             anchors {

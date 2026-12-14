@@ -30,6 +30,7 @@ Item { // Notification item area
             notificationObject = root.emptyNotificationObject;
     }
     property bool expanded: false
+    readonly property bool hasCode: !!notificationObject?.verificationCode
     property bool onlyNotification: false
     property real fontSize: Appearance.font.pixelSize.small
     property real padding: onlyNotification ? 0 : 8
@@ -176,11 +177,13 @@ Item { // Notification item area
                 id: summaryRow
                 visible: !root.onlyNotification || !root.expanded
                 Layout.fillWidth: true
-                implicitHeight: Math.max(summaryText.implicitHeight, collapsedBodyText.implicitHeight)
+                implicitHeight: Math.max(summaryText.implicitHeight, collapsedBodyText.implicitHeight, codeButton.visible ? codeButton.implicitHeight : 0)
                 StyledText {
                     id: summaryText
                     Layout.fillWidth: summaryTextMetrics.width >= root.contentWidth * root.summaryElideRatio
-                    visible: !root.onlyNotification
+                    visible: !root.onlyNotification && (!root.hasCode || root.expanded)
+                    textFormat: Text.PlainText
+                    maximumLineCount: 1
                     font.pixelSize: root.fontSize
                     color: Appearance.colors.colOnLayer3
                     elide: Text.ElideRight
@@ -199,10 +202,18 @@ Item { // Notification item area
                     elide: Text.ElideRight
                     wrapMode: Text.NoWrap
                     maximumLineCount: 1
-                    textFormat: Text.StyledText
+                    textFormat: root.hasCode ? Text.PlainText : Text.StyledText
                     text: {
+                        if (root.hasCode)
+                            return (!root.onlyNotification && root.notificationObject.codeSender)
+                                || Translation.tr("Verification code");
                         return NotificationUtils.processNotificationBody(notificationObject.body, notificationObject.appName || notificationObject.summary).replace(/\n/g, "<br/>")
                     }
+                }
+                NotificationCodeButton {
+                    id: codeButton
+                    visible: root.hasCode && !root.expanded
+                    notification: root.notificationObject
                 }
             }
 
@@ -224,6 +235,7 @@ Item { // Notification item area
                     elide: Text.ElideRight
                     textFormat: Text.RichText
                     text: {
+                        if (!root.expanded) return "";
                         return `<style>img{max-width:${expandedContentColumn.width}px;}</style>` + 
                             `${NotificationUtils.processNotificationBody(notificationObject.body, notificationObject.appName || notificationObject.summary).replace(/\n/g, "<br/>")}`
                     }
@@ -275,6 +287,11 @@ Item { // Notification item area
                             id: actionRowLayout
                             Layout.alignment: Qt.AlignBottom
                             property int utilityButtonCount: openAppButton.visible ? 3 : 2
+                            readonly property bool compactActions: !root.hasCode && !notificationObject.actions.length
+                            NotificationCodeButton {
+                                visible: root.hasCode && root.expanded
+                                notification: root.notificationObject
+                            }
 
                             NotificationActionButton {
                                 id: openAppButton
@@ -282,7 +299,7 @@ Item { // Notification item area
                                 Layout.fillWidth: true
                                 buttonText: Translation.tr("Open App")
                                 urgency: notificationObject.urgency
-                                implicitWidth: (notificationObject.actions.length == 0)
+                                implicitWidth: actionRowLayout.compactActions
                                     ? ((actionsFlickable.width - (actionRowLayout.spacing * (actionRowLayout.utilityButtonCount - 1))) / actionRowLayout.utilityButtonCount)
                                     : (contentItem.implicitWidth + leftPadding + rightPadding)
 
@@ -312,7 +329,7 @@ Item { // Notification item area
                                 Layout.fillWidth: true
                                 buttonText: Translation.tr("Close")
                                 urgency: notificationObject.urgency
-                                implicitWidth: (notificationObject.actions.length == 0)
+                                implicitWidth: actionRowLayout.compactActions
                                     ? ((actionsFlickable.width - (actionRowLayout.spacing * (actionRowLayout.utilityButtonCount - 1))) / actionRowLayout.utilityButtonCount)
                                     :
                                     (contentItem.implicitWidth + leftPadding + rightPadding)
@@ -346,9 +363,11 @@ Item { // Notification item area
                             }
 
                             NotificationActionButton {
+                                visible: !root.hasCode
+                                buttonText: Translation.tr("Copy")
                                 Layout.fillWidth: true
                                 urgency: notificationObject.urgency
-                                implicitWidth: (notificationObject.actions.length == 0)
+                                implicitWidth: actionRowLayout.compactActions
                                     ? ((actionsFlickable.width - (actionRowLayout.spacing * (actionRowLayout.utilityButtonCount - 1))) / actionRowLayout.utilityButtonCount)
                                     :
                                     (contentItem.implicitWidth + leftPadding + rightPadding)

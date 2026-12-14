@@ -36,20 +36,25 @@ Scope {
                     exclusionMode: ExclusionMode.Ignore
                     WlrLayershell.namespace: "quickshell:overlay"
                     WlrLayershell.layer: WlrLayer.Overlay
-                    WlrLayershell.keyboardFocus: GlobalStates.overlayOpen
-                        ? WlrKeyboardFocus.OnDemand
-                        : (OverlayContext.clickableWidgets.length > 0 ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
+                    WlrLayershell.keyboardFocus: overlayInput.acceptsKeyboard ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
                     visible: true
                     color: "transparent"
 
+                    OverlayInput {
+                        id: overlayInput
+                        editorOpen: GlobalStates.overlayOpen
+                        suppressPinnedInput: HyprlandData.monitorShouldSuppressShell(screenScope.screenName)
+                        clickableWidgets: OverlayContext.clickableWidgets
+                    }
+
                     mask: Region {
-                        item: GlobalStates.overlayOpen ? overlayContent : null
+                        item: overlayInput.editorOpen ? overlayContent : null
                         regions: inputRegions.instances
                     }
 
                     Variants {
                         id: inputRegions
-                        model: OverlayContext.clickableWidgets
+                        model: overlayInput.pinnedTargets
                         Region {
                             required property var modelData
                             item: modelData

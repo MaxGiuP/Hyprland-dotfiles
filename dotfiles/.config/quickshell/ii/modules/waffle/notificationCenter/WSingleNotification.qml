@@ -13,7 +13,8 @@ MouseArea {
     id: root
 
     required property var notification
-    property bool expanded: notification.actions.length > 0
+    property bool expanded: !notification.verificationCode && notification.actions.length > 0
+    readonly property bool compactCode: !!notification?.verificationCode && !root.expanded
     property string groupExpandControlMessage: ""
     readonly property real timeoutBarReservedSpace: root.isPopup && ((notification?.timeoutDurationMs ?? 0) > 0) ? 8 : 0
 
@@ -126,7 +127,7 @@ MouseArea {
                         top: parent.top
                         left: parent.left
                     }
-                    active: root.notification.image != ""
+                    active: !root.compactCode && root.notification.image != ""
                     sourceComponent: StyledImage {
                         readonly property int size: 48
                         width: size
@@ -164,6 +165,10 @@ MouseArea {
                         // }
                     }
                 }
+            }
+
+            NotificationCodeButton {
+                notification: root.notification
             }
 
             // Actions
@@ -241,7 +246,8 @@ MouseArea {
     component SummaryText: WText {
         Layout.fillWidth: true
         elide: Text.ElideRight
-        text: root.notification?.summary
+        textFormat: Text.PlainText
+        text: root.compactCode ? root.notification.appName : root.notification?.summary
         font.pixelSize: Looks.font.pixelSize.large
     }
 
@@ -253,6 +259,7 @@ MouseArea {
         wrapMode: Text.Wrap
         maximumLineCount: root.expanded ? 100 : 1
         text: {
+            if (root.compactCode) return Translation.tr("Verification code");
             if (root.expanded)
                 return `<style>img{max-width:${summaryText.width}px; align: right}</style>` + `${NotificationUtils.processNotificationBody(root.notification.body, root.notification.appName || root.notification.summary).replace(/\n/g, "<br/>")}`;
             return NotificationUtils.processNotificationBody(root.notification.body, root.notification.appName || root.notification.summary).replace(/\n/g, "<br/>");
