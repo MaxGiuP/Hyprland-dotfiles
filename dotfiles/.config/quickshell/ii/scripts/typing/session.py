@@ -7,7 +7,8 @@ import words
 TOKEN = re.compile(r"(?:^|[\s“‘«])([A-Za-zÄÖÜẞäöüßÀ-ÖØ-öø-ÿ'’]{2,32})$")
 LITERAL = re.compile(
     r"[`{}<>\\=/\[\]@#$|_;~()]|://|^\s*[-:!>]|"
-    r"^\s*(?:git|python\d*|sudo|cd|ssh|pacman|npm|curl|rm|export|var|let|function|def|class|import)\b|"
+    r"^\s*(?:git|python\d*|sudo|cd|ssh|pacman|npm|curl|rm|export|var|let|const|"
+    r"function|def|class|import|from \w+ import|return|public static|async def|SELECT .+ FROM|#include)\b|"
     r"\b(?:pass(?:word|phrase|wort|code)|otp|2fa|token|secret|pin|api[ _-]?key|password|kennwort)\b", re.I)
 
 
@@ -17,6 +18,7 @@ class Span:
     pos: int
     size: int
     text: str
+    context: tuple
 
 
 class Writing:
@@ -40,7 +42,7 @@ class Writing:
         self.clear()
         if self.replace(span.source, span.pos, span.size, span.text, new):
             diff = len(new) - len(span.text)
-            self.span = Span(span.source, span.pos + diff, span.size + diff, new)
+            self.span = Span(span.source, span.pos + diff, span.size + diff, new, span.context)
             self.original = original
             if not original:
                 # Do not correct the same spelling a second time after undo.
@@ -56,24 +58,27 @@ class Writing:
 
     def update(self, source, pos, size, before, after):
         line = before.rsplit('\n', 1)[-1]
-        if (after and not after.isspace()) or LITERAL.search(line):
+        previous = before[:len(before)-len(line)].rstrip()
+        if ((after and not after.isspace()) or LITERAL.search(line)
+                or before.count('\x60\x60\x60') % 2 or previous.endswith(('{', '}', ';'))):
             self.clear()
             return
-        space = line.endswith(' ')
+        space = line.endswith((' ', '\xa0'))
         current = line[:-1] if space else line
         match = TOKEN.search(current)
         if not match or (match.start() == 0 and len(line) == 140 and pos > 140 and not current[0].isspace()):
             self.clear()
             return
         word = match.group(1)
-        span = Span(source, pos, size, word + (' ' if space else ''))
+        context = (current[:match.start(1)][-48:], after)
+        span = Span(source, pos, size, word + (' ' if space else ''), context)
         if span == self.span:
             return
-        if self.original and not space and self.span == Span(source, pos+1, size+1, word+' '):
+        if self.original and not space and self.span == Span(source, pos+1, size+1, word+' ', context):
             self._apply(span, self.original)
             return
         if space:
-            prior = Span(source, pos-1, size-1, word)
+            prior = Span(source, pos-1, size-1, word, context)
             if self.automatic and self.correction and prior == self.span and prior != self.keep:
                 self._apply(span, self.correction + ' ', word)
             else:

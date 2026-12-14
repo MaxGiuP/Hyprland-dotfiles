@@ -9,6 +9,7 @@ import Quickshell.Hyprland
 import qs
 import qs.modules.common
 import qs.services
+import "../scripts/typing/scope.js" as TypingScope
 
 Singleton {
     id: root
@@ -20,21 +21,18 @@ Singleton {
         || GlobalStates.sidebarRightOpen || top?.fullscreen === true
         || HyprlandData.monitorShouldSuppressShell(Hyprland.focusedMonitor?.name ?? Quickshell.screens[0]?.name ?? "")
     property var field: null
-    // Restrict external connections to the active window's exact process.
-    // The adapter checks the actual text field again before reading or editing.
+    // Never send window titles or app text to the helper for classification.
+    // Require a native window and a second, field-level check at the seat.
     readonly property string destination: {
         if (blocked) return "";
         if (field?.eligible) return "shell:0";
-        if (GlobalStates.sidebarLeftOpen || !top) return "";
-        const id = String(top.appId ?? "").toLowerCase();
-        if (!/^(org\.xfce\.mousepad|mousepad|gedit|org\.gnome\.gedit)$/.test(id))
-            return "";
-        // Unknown extensions and application dialogs are intentionally excluded.
-        if (!/^(?:\*?\s*)(?:[^/]+\.txt|(?:untitled document|untitled|documento \d+ senza nome|unsaved document|ungespeichertes dokument|unbenannt|senza titolo|documento non salvato)(?:\s+\d+)?)(?:\s+[-–—(]|$)/i.test(top.title ?? ""))
-            return "";
+        if (GlobalStates.sidebarLeftOpen || GlobalStates.searchOpen || !top) return "";
+        const id = top.appId;
         const win = HyprlandData.clientForToplevel(top);
-        if (!win?.pid || win.fullscreen >= 2) return "";
-        return "gtk:" + win.pid;
+        if (!id || !win?.pid || win.fullscreen >= 2 || win.xwayland) return "";
+        const title = String(top.title ?? "");
+        const mode = TypingScope.classify(id, title);
+        return mode ? mode + ":" + win.pid : "";
     }
 
     property var suggestions: []
@@ -43,6 +41,16 @@ Singleton {
     property int revision: 0
     property int serial: 0
     property bool ready: false
+    property bool nativeReady: false
+
+    IpcHandler {
+        target: "typing"
+        function status(): string {
+            if (!root.enabled) return "off";
+            if (!root.ready) return "starting";
+            return root.nativeReady ? "wayland" : "shell-only";
+        }
+    }
 
     function attach(target) { field = target; }
     function detach(target) { if (field === target) field = null; }
@@ -57,25 +65,32 @@ Singleton {
         payload.serial = serial;
         worker.write(JSON.stringify(payload) + "\n");
     }
-    function sync() {
+    function changeFocus() {
         scope++;
         revision = 0;
         hide();
-        if (destination) {
-            retire.stop();
+        Qt.callLater(root.sync);
+    }
+    function sync() {
+        // Register before an app focuses its first text control. A late
+        // connection can miss the compositor's initial activation event.
+        if (enabled) {
             if (!worker.running) {
                 worker.stdinEnabled = true;
                 worker.running = true;
             }
         } else if (worker.running) {
-            retire.restart();
+            worker.running = false;
         }
         const parts = destination.split(":");
         send({op:"focus", kind:parts[0], pid:Number(parts[1] ?? 0), automatic:automatic});
     }
-    onFieldChanged: Qt.callLater(root.sync)
-    onDestinationChanged: Qt.callLater(root.sync)
-    onAutomaticChanged: Qt.callLater(root.sync)
+    Component.onCompleted: root.changeFocus()
+    onEnabledChanged: root.changeFocus()
+    onTopChanged: root.changeFocus()
+    onFieldChanged: root.changeFocus()
+    onDestinationChanged: root.changeFocus()
+    onAutomaticChanged: root.changeFocus()
 
     function input(target, pos, size, before, after) {
         if (target !== field || destination !== "shell:0") return;
@@ -101,7 +116,9 @@ Singleton {
     function response(line) {
         let result;
         try { result = JSON.parse(line); } catch (_) { hide(); return; }
-        if (result.scope !== scope || !destination || (field && result.revision !== revision)) return;
+        if (result.scope !== scope) return;
+        if (result.native !== undefined) nativeReady = result.native;
+        if (!destination || (field && result.revision !== revision)) return;
         if (result.edit) {
             if (!field || !field.replace(result)) dismiss();
             return;
@@ -114,17 +131,11 @@ Singleton {
     }
 
     Timer { id: idle; interval: 6000; onTriggered: root.dismiss() }
-    Timer {
-        id: retire
-        interval: 10000
-        onTriggered: if (!root.destination) worker.running = false
-    }
-
     Process {
         id: worker
         command: ["python3", "-B", Quickshell.shellPath("scripts/typing/assistant.py")]
         onStarted: { root.ready = true; root.sync(); }
-        onExited: { root.ready = false; root.hide(); }
+        onExited: { root.ready = false; root.nativeReady = false; root.hide(); }
         stdout: SplitParser { onRead: data => root.response(data) }
     }
 }

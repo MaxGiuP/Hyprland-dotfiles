@@ -15,13 +15,26 @@ class Assistant:
         self.scope = None
         self.revision = 0
         self.serial = 0
+        self.kind = ''
+        self.ime = None
+        if os.getenv('WAYLAND_DISPLAY'):
+            try:
+                from wayland_ime import Wayland
+                self.ime = Wayland(self.changed, self.native_reset)
+            except (ImportError, OSError, RuntimeError):
+                print('Native text input unavailable', file=sys.stderr)
+
+    def native_reset(self):
+        if self.kind not in ('shell', 'gtk', '') and self.writer.span:
+            self.reset()
 
     def send(self, **payload):
         print(json.dumps(dict(payload, scope=self.scope, revision=self.revision)), flush=True)
 
     def show(self):
         self.serial += 1
-        self.send(suggestions=self.writer.options, undo=self.writer.can_undo, serial=self.serial)
+        self.send(suggestions=self.writer.options, undo=self.writer.can_undo, serial=self.serial,
+                  native=bool(self.ime and self.ime.method))
 
     def reset(self):
         self.writer.clear()
@@ -30,6 +43,8 @@ class Assistant:
     def replace(self, source, pos, size, old, new):
         if self.watcher:
             return self.watcher.replace(source, pos, size, old, new)
+        if self.ime and source is self.ime.state:
+            return self.ime.replace(source, pos, size, old, new)
         if source != 'shell':
             return False
         self.send(edit=True, pos=pos, size=size, old=old, new=new)
@@ -45,7 +60,10 @@ class Assistant:
             if self.watcher:
                 self.watcher.close()
                 self.watcher = None
+            self.kind = request['kind']
             self.scope = request['scope']
+            if self.ime:
+                self.ime.focus(self.kind)
             self.revision = 0
             self.writer.automatic = request.get('automatic', False)
             self.reset()
@@ -55,10 +73,12 @@ class Assistant:
             return
         if self.scope != request['scope']:
             return
-        if op == 'input' and not self.watcher:
+        if op == 'input' and self.kind == 'shell':
             self.revision = request['revision']
             self.changed('shell', request['pos'], request['size'], request['before'][-140:], request['after'][:1])
         elif op == 'clear':
+            if self.ime:
+                self.ime.state.invalidate()
             self.reset()
         elif request.get('serial') == self.serial:
             if op == 'choose':
@@ -91,7 +111,7 @@ def main():
             assistant.reset()
         return True
 
-    GLib.io_add_watch(sys.stdin.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, read_input)
+    GLib.io_add_watch(sys.stdin.fileno(), GLib.PRIORITY_HIGH, GLib.IO_IN | GLib.IO_HUP, read_input)
     loop.run()
 
 
