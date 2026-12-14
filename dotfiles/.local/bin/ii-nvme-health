@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Read UDisks2's cached NVMe health metrics and alert only on new problems."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+CONTROLLER = "org.freedesktop.UDisks2.NVMe.Controller"
+
+
+def query(path, interface, method, *arguments):
+    data = subprocess.check_output(
+        ["busctl", "--system", "--json=short", "call", "org.freedesktop.UDisks2",
+         path, interface, method, *arguments],
+        stderr=subprocess.DEVNULL, timeout=10,
+    )
+    return json.loads(data)["data"][0]
+
+
+def health():
+    objects = query("/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager",
+                    "GetManagedObjects")
+    for path, interfaces in objects.items():
+        if CONTROLLER not in interfaces:
+            continue
+        critical = interfaces[CONTROLLER]["SmartCriticalWarning"]["data"]
+        stats = query(path, CONTROLLER, "SmartGetAttributes", "a{sv}", "0")
+        values = {key: value["data"] for key, value in stats.items()}
+        # UDisks object paths can contain hardware serial numbers.
+        yield hashlib.sha256(path.encode()).hexdigest(), {
+            "warnings": sorted(critical),
+            "errors": values["media_errors"],
+            "spare": values["avail_spare"] < values["spare_thresh"],
+            "wear": values["percent_used"] >= 100,
+        }
+
+
+def run(state, check):
+    current = dict(health())
+    if check:
+        affected = sum(any(stats.values()) for stats in current.values())
+        print(f"NVMe controllers checked: {len(current)}, with warnings: {affected}")
+        return int(affected > 0)
+    previous = json.loads(state.read_text()) if state.exists() else {}
+    alerts = set()
+    for key, stats in current.items():
+        old = previous.get(key, {})
+        if set(stats["warnings"]).difference(old.get("warnings", [])):
+            alerts.add("Controller critical warning")
+        if stats["errors"] > old.get("errors", 0):
+            alerts.add("New media errors")
+        if stats["spare"] and not old.get("spare"):
+            alerts.add("Spare capacity below threshold")
+        if stats["wear"] and not old.get("wear"):
+            alerts.add("Estimated write endurance reached")
+    if alerts:
+        subprocess.run(["notify-send", "--app-name=Drive health", "--urgency=critical",
+                        "Check NVMe drive health", "\n".join(sorted(alerts))],
+                       check=True, timeout=10)
+    if current != previous:
+        state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temp = state.with_suffix(".tmp")
+        temp.write_text(json.dumps(current))
+        temp.replace(state)
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Print counts without saving or notifying")
+    args = parser.parse_args()
+    os.umask(0o077)
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    try:
+        sys.exit(run(base / "ii-nvme-health/status.json", args.check))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        # Avoid including DBus paths or raw SMART data in the journal.
+        sys.exit(f"NVMe health check failed ({type(exc).__name__})")

@@ -31,6 +31,27 @@ Item {
     property bool showIdleLockDialog: false
     property bool editMode: false
 
+    function showDialog(kind) {
+        const names = { outputs: "showAudioOutputDialog", inputs: "showAudioInputDialog", bluetooth: "showBluetoothDialog", nightlight: "showNightLightDialog", wifi: "showWifiDialog", idle: "showIdleLockDialog" };
+        const selected = names[kind];
+        if (!selected) return false;
+        Object.values(names).forEach(name => { root[name] = name === selected; });
+        return true;
+    }
+
+    function interactionState() {
+        const dialogs = root.children.filter(child => child.shownPropertyString !== undefined && child.item?.geometryState);
+        return { width: width, height: height,
+            dialogs: dialogs.map(child => ({ kind: child.shownPropertyString, geometry: child.item.geometryState() })) };
+    }
+
+    function scrollDialogToEnd() {
+        root.children.forEach(child => {
+            if (child.shownPropertyString !== undefined && child.item?.show && child.item?.scrollToEnd)
+                child.item.scrollToEnd();
+        });
+    }
+
     function focusSidebarControl(forward) {
         const next = root.nextItemInFocusChain(forward);
         if (next && next !== root)
@@ -187,13 +208,23 @@ Item {
         readonly property bool shown: root[shownPropertyString]
         anchors.fill: parent
 
-        onShownChanged: if (shown) toggleDialogLoader.active = true;
-        active: shown
-        onActiveChanged: {
-            if (active) {
-                item.show = true;
-                item.forceActiveFocus();
+        // Load on demand, but retain the item until its exit transition finishes.
+        active: false
+        onShownChanged: {
+            if (shown) {
+                if (active && item) {
+                    item.show = true;
+                    item.forceActiveFocus();
+                } else {
+                    active = true;
+                }
+            } else if (item) {
+                item.show = false;
             }
+        }
+        onLoaded: {
+            item.show = shown;
+            if (shown) item.forceActiveFocus();
         }
         Connections {
             target: toggleDialogLoader.item
@@ -207,7 +238,7 @@ Item {
         }
     }
 
-    component IdleLockDialogComponent: WindowDialog {
+    component IdleLockDialogComponent: SidebarDialog {
         id: idleLockDialog
         backgroundHeight: 340
         readonly property bool timeoutSettingsEnabled: !Idle.inhibit

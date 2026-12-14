@@ -27,6 +27,7 @@ ShellRoot {
 
     Component.onCompleted: {
         MaterialThemeLoader.reapplyTheme()
+        SmartGameMode.load()
         Hyprsunset.load()
         IdleLockConfig.load()
         FirstRunExperience.load()

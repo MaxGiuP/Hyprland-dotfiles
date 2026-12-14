@@ -1,257 +1,329 @@
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
-import Qt.labs.synchronizer
 
 Item {
     id: root
     required property var scopeRoot
-    property int sidebarPadding: 10
+    readonly property bool panelActive: (scopeRoot?.panelActive ?? false) && visible
+    Material.theme: Appearance.m3colors.darkmode ? Material.Dark : Material.Light
+    Material.accent: Appearance.colors.colPrimary
+    Material.background: Appearance.colors.colLayer0
+    Material.foreground: Appearance.m3colors.m3onSurface
     anchors.fill: parent
-    property bool aiEnabled: (Config.options?.policies?.ai ?? 1) !== 0
-    property bool translatorEnabled: Config.options?.sidebar?.translator?.enable ?? false
-    property var tabButtonList: [
-        {"id": "agents", "icon": "robot_2", "name": "", "title": Translation.tr("Agent desk")},
-        ...(root.aiEnabled ? [{"id": "ai", "icon": "hub", "name": "", "title": Translation.tr("AI")}] : []),
-        ...(root.translatorEnabled ? [{"id": "translator", "icon": "translate", "name": "", "title": Translation.tr("Translator")}] : []),
-        {"id": "calculator", "icon": "calculate", "name": "", "title": Translation.tr("Calculator")},
-        {"id": "kde-connect", "icon": "smartphone", "name": "", "title": Translation.tr("KDE Connect")},
+    readonly property bool aiEnabled: (Config.options?.policies?.ai ?? 1) !== 0
+    readonly property bool translatorEnabled: Config.options?.sidebar?.translator?.enable ?? false
+    readonly property string currentSurface: navigation.surface
+    readonly property string currentSubpage: navigation.subpage
+    readonly property bool compact: width < 420 || height < 306
+    property bool restoring: false
+    readonly property var tools: [
+        {id:"calculator", title:Translation.tr("Calculator"), icon:"calculate", inline:true},
+        ...(translatorEnabled ? [{id:"translator", title:Translation.tr("Translator"), icon:"translate", inline:true}] : []),
+        {id:"kde-connect", title:Translation.tr("KDE Connect"), icon:"devices", inline:true},
+        {id:"clipboard", title:Translation.tr("Clipboard"), icon:"content_paste"},
+        {id:"audio-scenes", title:Translation.tr("Audio scenes"), icon:"speaker_group"},
+        {id:"processes", title:Translation.tr("Processes"), icon:"monitoring", page:"system-tools", sub:0},
+        {id:"vpn", title:Translation.tr("VPN"), icon:"vpn_key", page:"system-tools", sub:1},
+        {id:"drives", title:Translation.tr("Drives"), icon:"hard_drive", page:"system-tools", sub:2},
+        {id:"presets", title:Translation.tr("Desktop presets"), icon:"palette"},
+        {id:"file-search", title:Translation.tr("File search"), icon:"folder_open"},
+        {id:"focus-tools", title:Translation.tr("Focus tools"), icon:"timer"},
+        {id:"bar-layout", title:Translation.tr("Bar layout"), icon:"view_quilt"},
+        {id:"settings", title:Translation.tr("Settings"), icon:"settings", page:"home"}
+    ].filter(tool => tool.inline || tool.id === "settings" || SettingsCatalog.pages.some(page => page.id === (tool.page || tool.id)))
+    readonly property var sections: [
+        {id:"today", title:Translation.tr("Today"), icon:"today"},
+        {id:"tasks", title:Translation.tr("Tasks"), icon:"checklist"},
+        {id:"tools", title:Translation.tr("Tools"), icon:"grid_view"},
+        {id:"assist", title:Translation.tr("Assist"), icon:"assistant"}
     ]
-    property var tabPageComponents: [
-        agentDesk,
-        ...(root.aiEnabled ? [aiHarness] : []),
-        ...(root.translatorEnabled ? [translator] : []),
-        calculatorTab,
-        kdeConnectTab,
-        ...(root.tabButtonList.length === 0 ? [placeholder] : []),
-    ]
-    property int tabCount: tabPageComponents.length
-    property bool tabStateRestored: false
-
+    readonly property string pageTitle: {
+        if (currentSubpage === "agents") return Translation.tr("Agent desk");
+        if (currentSubpage === "ai") return Translation.tr("AI workspace");
+        const page = currentSubpage ? tools.find(tool => tool.id === currentSubpage) : sections.find(s => s.id === currentSurface);
+        return page?.title ?? "";
+    }
+    SidebarNavigation { id: navigation; sidebarState: Persistent.states.sidebar }
     function restorePersistedTab() {
-        if (root.tabButtonList.length === 0)
-            return;
-
-        // A newly-created SwipeView briefly selects index 0. Do not let that
-        // initialization overwrite the tab saved before the sidebar closed.
-        root.tabStateRestored = false;
-        const savedTabId = Persistent.states.sidebar.leftTab;
-        const savedIndex = root.tabButtonList.findIndex(tab => tab.id === savedTabId);
-        tabBar.setCurrentIndex(savedIndex >= 0 ? savedIndex : 0);
-        root.tabStateRestored = true;
-        root.persistTab(tabBar.currentIndex);
+        if (!Persistent.ready || restoring) return;
+        restoring = true;
+        navigation.restore();
+        if (navigation.subpage === "translator" && !translatorEnabled) navigation.back();
+        if (navigation.subpage === "ai" && !aiEnabled) navigation.back();
+        restoring = false;
     }
-
-    function persistTab(index) {
-        if (!root.tabStateRestored || !Persistent.ready
-                || index < 0 || index >= root.tabButtonList.length)
-            return;
-
-        Persistent.states.sidebar.leftTab = root.tabButtonList[index].id;
+    function selectSurface(id) {
+        if (!navigation.surfaces.includes(id)) return false;
+        railFocusIndex = -1;
+        navigation.select(id);
+        Qt.callLater(root.focusActiveItem);
+        return true;
     }
-
+    function step(delta) { navigation.step(delta); }
     function focusActiveItem() {
-        const currentPage = swipeView.currentItem;
-        const target = currentPage?.loadedItem ?? currentPage;
-        if (target?.focusActiveItem) {
-            target.focusActiveItem();
-        } else if (target?.forceActiveFocus) {
-            target.forceActiveFocus();
+        const item = pageLoader.item;
+        if (item?.focusActiveItem) item.focusActiveItem();
+        else if (item?.forceActiveFocus) item.forceActiveFocus();
+    }
+    function openTool(id) {
+        railFocusIndex = -1;
+        if (id === "tasks") { navigation.select("tasks"); return; }
+        const tool = tools.find(item => item.id === id);
+        if (!tool) return;
+        if (tool.inline) navigation.open("tools", id);
+        else GlobalStates.openSettingsPage(tool.page || id, tool.sub ?? -1);
+    }
+    Component.onCompleted: Qt.callLater(restorePersistedTab)
+    Connections { target: Persistent; function onReadyChanged() { root.restorePersistedTab(); } }
+    Connections { target: Persistent.states.sidebar; function onLeftTabChanged() { root.restorePersistedTab(); } }
+    onAiEnabledChanged: if (!aiEnabled && navigation.subpage === "ai") navigation.back()
+    onTranslatorEnabledChanged: if (!translatorEnabled && navigation.subpage === "translator") navigation.back()
+    Keys.onPressed: event => {
+        if (event.modifiers === Qt.ControlModifier && [Qt.Key_PageUp, Qt.Key_PageDown].includes(event.key)) {
+            root.step(event.key === Qt.Key_PageDown ? 1 : -1);
+            event.accepted = true;
+        } else if (event.modifiers === Qt.AltModifier && event.key === Qt.Key_Left && root.currentSubpage) {
+            root.railFocusIndex = -1;
+            navigation.back();
+            event.accepted = true;
         }
     }
-
-    function introduceAgentDesk() {
-        if (!Persistent.ready || Persistent.states.sidebar.agentDeskIntroduced)
-            return;
-        Persistent.states.sidebar.agentDeskIntroduced = true;
-        Persistent.states.sidebar.leftTab = "agents";
+    readonly property bool railFocused: sections.some((s, i) => destinations.itemAt(i)?.activeFocus ?? false)
+    property int railFocusIndex: -1
+    Rectangle {
+        anchors.fill: parent
+        color: Appearance.colors.colLayer0
+        radius: Appearance.rounding.normal
     }
-
-    Component.onCompleted: {
-        root.introduceAgentDesk();
-        Qt.callLater(root.restorePersistedTab);
-    }
-    onTabButtonListChanged: Qt.callLater(root.restorePersistedTab)
-
-    Connections {
-        target: Persistent
-        function onReadyChanged() {
-            if (Persistent.ready) {
-                root.introduceAgentDesk();
-                root.restorePersistedTab();
-            }
-        }
-    }
-
-    Connections {
-        target: Persistent.states.sidebar
-        function onLeftTabChanged() {
-            if (Persistent.ready)
-                root.restorePersistedTab();
-        }
-    }
-
-    Keys.onPressed: (event) => {
-        if (event.modifiers === Qt.ControlModifier) {
-            if (event.key === Qt.Key_PageDown) {
-                swipeView.incrementCurrentIndex()
-                event.accepted = true;
-            }
-            else if (event.key === Qt.Key_PageUp) {
-                swipeView.decrementCurrentIndex()
-                event.accepted = true;
-            }
-        }
-    }
-
-    ColumnLayout {
-        anchors {
-            fill: parent
-            margins: sidebarPadding
-        }
-        spacing: sidebarPadding
-
-        Toolbar {
-            visible: tabButtonList.length > 0
-            Layout.alignment: Qt.AlignHCenter
-            enableShadow: false
-            ToolbarTabBar {
-                id: tabBar
-                Layout.alignment: Qt.AlignHCenter
-                tabButtonList: root.tabButtonList
-                Synchronizer on currentIndex {
-                    property alias source: swipeView.currentIndex
-                }
-                delegate: ToolbarTabButton {
-                    required property int index
+    GridLayout {
+        anchors.fill: parent
+        anchors.margins: 8
+        columns: root.compact ? 1 : 2
+        columnSpacing: 8
+        rowSpacing: 6
+        GridLayout {
+            objectName: "sidebarNavigationRail"
+            columns: root.compact ? root.sections.length : 1
+            Layout.alignment: Qt.AlignTop
+            Layout.fillWidth: root.compact
+            Layout.preferredWidth: root.compact ? root.width - 16 : 68
+            uniformCellWidths: true
+            rowSpacing: 4
+            columnSpacing: 2
+            Repeater {
+                id: destinations
+                model: root.sections
+                delegate: SidebarRailDestination {
                     required property var modelData
-                    current: index == tabBar.currentIndex
-                    text: modelData.name
-                    materialSymbol: modelData.icon
-                    horizontalPadding: 7
-                    onClicked: {
-                        tabBar.setCurrentIndex(index);
-                        root.focusActiveItem();
-                    }
-                    StyledToolTip {
-                        text: modelData.title
+                    required property int index
+                    objectName: "nav_" + modelData.id
+                    Layout.fillWidth: true
+                    buttonText: modelData.title
+                    iconName: modelData.icon
+                    selected: root.currentSurface === modelData.id
+                    onClicked: root.selectSurface(modelData.id)
+                    onStepRequested: delta => {
+                        const next = Math.max(0, Math.min(destinations.count - 1, index + delta));
+                        root.railFocusIndex = next;
+                        navigation.select(destinations.model[next].id);
+                        destinations.itemAt(next).forceActiveFocus(Qt.TabFocusReason);
                     }
                 }
             }
         }
-
-        Rectangle {
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitWidth: swipeView.implicitWidth
-            implicitHeight: swipeView.implicitHeight
-            radius: Appearance.rounding.normal
-            color: Appearance.colors.colLayer1
-
-            SwipeView { // Content pages
-                id: swipeView
-                anchors.fill: parent
-                spacing: 10
-                currentIndex: tabBar.currentIndex
-                onCurrentIndexChanged: root.persistTab(currentIndex)
-
-                clip: true
-                layer.enabled: true
-                layer.effect: OpacityMask {
-                    maskSource: Rectangle {
-                        width: swipeView.width
-                        height: swipeView.height
-                        radius: Appearance.rounding.small
+            Layout.minimumWidth: 0
+            Layout.minimumHeight: 0
+            spacing: 6
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: root.currentSubpage ? 0 : 10
+                spacing: 2
+                SidebarActionButton {
+                    objectName: "sidebarBack"
+                    visible: root.currentSubpage !== ""
+                    actionStyle: "text"
+                    iconOnly: true
+                    iconName: "arrow_back"
+                    buttonText: Translation.tr("Back") + " (Alt+←)"
+                    onClicked: {
+                        root.railFocusIndex = -1;
+                        navigation.back();
                     }
                 }
-
-                Repeater {
-                    model: root.tabPageComponents
-                    delegate: SidebarLeftPageHost {
-                        required property var modelData
-                        pageComponent: modelData
-                    }
-                }
-            }
-        }
-
-        component SidebarLeftPageHost: Item {
-            id: pageHost
-            required property int index
-            required property Component pageComponent
-            readonly property var loadedItem: pageLoader.item
-            readonly property bool current: SwipeView.view?.currentIndex === index
-            property bool activated: current
-            width: SwipeView.view ? SwipeView.view.width : 0
-            height: SwipeView.view ? SwipeView.view.height : 0
-
-            onCurrentChanged: {
-                if (current)
-                    activated = true;
-            }
-
-            Loader {
-                id: pageLoader
-                anchors.fill: parent
-                active: pageHost.activated
-                visible: pageHost.current
-                asynchronous: true
-                sourceComponent: pageHost.pageComponent
-                onLoaded: if (pageHost.current) Qt.callLater(root.focusActiveItem)
-            }
-        }
-
-        Component {
-            id: agentDesk
-            AgentDesk { scopeRoot: root.scopeRoot }
-        }
-        Component {
-            id: aiHarness
-            AiHarness {}
-        }
-        Component {
-            id: translator
-            Translator {}
-        }
-        Component {
-            id: consoleTab
-            ShellConsole {}
-        }
-        Component {
-            id: kdeConnectTab
-            KdeConnect {}
-        }
-        Component {
-            id: calculatorTab
-            Calculator {}
-        }
-        Component {
-            id: placeholder
-            Item {
                 StyledText {
-                    anchors.centerIn: parent
-                    text: Translation.tr("Enjoy your empty sidebar...")
-                    color: Appearance.colors.colSubtext
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: root.pageTitle
+                    font.pixelSize: 20
+                    font.weight: Font.DemiBold
+                    color: Appearance.m3colors.m3onSurface
+                    elide: Text.ElideRight
+                }
+                SidebarActionButton {
+                    objectName: "sidebarPin"
+                    iconOnly: true
+                    actionStyle: "row"
+                    iconName: "push_pin"
+                    toggled: root.scopeRoot.pin
+                    buttonText: (toggled ? Translation.tr("Unpin") : Translation.tr("Pin")) + " (Ctrl+P)"
+                    onClicked: root.scopeRoot.togglePin()
+                }
+                SidebarActionButton {
+                    objectName: "sidebarExtend"
+                    iconOnly: true
+                    actionStyle: "row"
+                    iconName: root.scopeRoot.extend ? "close_fullscreen" : "open_in_full"
+                    buttonText: (root.scopeRoot.extend ? Translation.tr("Collapse") : Translation.tr("Expand")) + " (Ctrl+O)"
+                    onClicked: root.scopeRoot.toggleExtend()
+                }
+                SidebarActionButton {
+                    objectName: "sidebarDetach"
+                    iconOnly: true
+                    actionStyle: "row"
+                    iconName: "open_in_new"
+                    toggled: root.scopeRoot.detach
+                    buttonText: (toggled ? Translation.tr("Dock") : Translation.tr("Detach")) + " (Ctrl+D)"
+                    onClicked: root.scopeRoot.toggleDetach()
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                radius: Appearance.rounding.normal
+                color: Appearance.colors.colLayer1
+                clip: true
+                Loader {
+                    id: pageLoader
+                    objectName: "sidebarPageLoader"
+                    anchors.fill: parent
+                    asynchronous: true
+                    sourceComponent: {
+                        if (root.currentSubpage === "calculator") return calculatorPage;
+                        if (root.currentSubpage === "translator" && root.translatorEnabled) return translatorPage;
+                        if (root.currentSubpage === "kde-connect") return kdePage;
+                        if (root.currentSubpage === "agents") return agentsPage;
+                        if (root.currentSubpage === "ai" && root.aiEnabled) return aiPage;
+                        if (root.currentSurface === "today") return todayPage;
+                        if (root.currentSurface === "tasks") return tasksPage;
+                        if (root.currentSurface === "tools") return toolsPage;
+                        return assistPage;
+                    }
+                    onLoaded: {
+                        pageEnter.restart();
+                        const requestedRailFocus = root.railFocusIndex;
+                        root.railFocusIndex = -1;
+                        if (root.panelActive) Qt.callLater(() => {
+                            if (requestedRailFocus >= 0) destinations.itemAt(requestedRailFocus)?.forceActiveFocus(Qt.TabFocusReason);
+                            else root.focusActiveItem();
+                        });
+                    }
+                    transform: Translate { id: pageOffset }
+                    ParallelAnimation {
+                        id: pageEnter
+                        NumberAnimation {
+                            target: pageLoader
+                            property: "opacity"
+                            from: 0
+                            to: 1
+                            duration: Appearance.reduceMotion ? 0 : 130
+                            easing.type: Easing.OutQuad
+                        }
+                        NumberAnimation {
+                            target: pageOffset
+                            property: "y"
+                            from: 6
+                            to: 0
+                            duration: Appearance.reduceMotion ? 0 : 170
+                            easing.type: Easing.OutCubic
+                        }
+                    }
                 }
             }
         }
     }
 
-    MaterialSymbol {
-        visible: root.scopeRoot?.pin ?? false
-        anchors {
-            left: parent.left
-            top: parent.top
-            leftMargin: root.sidebarPadding + 4
-            topMargin: root.sidebarPadding + 4
+    Component { id: todayPage; TodayPage { panelActive: root.panelActive; onOpenTool: id => root.openTool(id) } }
+    Component { id: tasksPage; TaskBoardPage {} }
+    Component { id: calculatorPage; Calculator {} }
+    Component { id: translatorPage; Translator {} }
+    Component { id: kdePage; KdeConnect {} }
+    Component { id: agentsPage; AgentDesk { scopeRoot: root.scopeRoot } }
+    Component { id: aiPage; AiHarness {} }
+
+    Component {
+        id: toolsPage
+        ScrollView {
+            id: toolsView
+            contentWidth: availableWidth
+            clip: true
+            padding: 12
+            function focusActiveItem() {
+                toolButtons.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason);
+            }
+            GridLayout {
+                width: toolsView.availableWidth
+                columns: width >= 530 ? 2 : 1
+                uniformCellWidths: true
+                rowSpacing: 5
+                columnSpacing: 6
+                Repeater {
+                    id: toolButtons
+                    model: root.tools
+                    delegate: SidebarLaunchRow {
+                        required property var modelData
+                        objectName: "tool_" + modelData.id
+                        buttonText: modelData.title
+                        iconName: modelData.icon
+                        external: !modelData.inline
+                        onClicked: root.openTool(modelData.id)
+                    }
+                }
+            }
         }
-        z: 10
-        text: "keep"
-        iconSize: Appearance.font.pixelSize.large
-        color: Appearance.colors.colPrimary
+    }
+    Component {
+        id: assistPage
+        ScrollView {
+            id: assistView
+            contentWidth: availableWidth
+            clip: true
+            padding: 12
+            function focusActiveItem() { agents.forceActiveFocus(Qt.TabFocusReason); }
+            ColumnLayout {
+                width: assistView.availableWidth
+                spacing: 8
+                SidebarLaunchRow {
+                    id: agents
+                    iconName: "smart_toy"
+                    buttonText: Translation.tr("Agent desk")
+                    subtitle: Translation.tr("Review active sessions and resume work")
+                    onClicked: navigation.open("assist", "agents")
+                }
+                SidebarLaunchRow {
+                    objectName: "assistantAi"
+                    iconName: "chat"
+                    visible: root.aiEnabled
+                    buttonText: Translation.tr("AI workspace")
+                    subtitle: Translation.tr("Start a chat or continue a conversation")
+                    onClicked: navigation.open("assist", "ai")
+                }
+                StyledText {
+                    visible: !root.aiEnabled
+                    text: Translation.tr("AI is disabled by policy. Agent desk remains available.")
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Appearance.m3colors.m3onSurfaceVariant
+                }
+            }
+        }
     }
 }

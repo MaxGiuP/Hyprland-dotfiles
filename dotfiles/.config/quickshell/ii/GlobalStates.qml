@@ -356,12 +356,16 @@ Singleton {
     }
 
     function resolvedSidebarLeftScreen(preferredScreen = "") {
-        return preferredScreen
-            || root.sidebarLeftScreen
-            || HyprlandData.monitors.find(m => m.focused)?.name
-            || Hyprland.focusedMonitor?.name
-            || Quickshell.screens[0]?.name
-            || ""
+        const screens = Quickshell.screens
+        const candidates = [
+            preferredScreen,
+            root.sidebarLeftScreen,
+            HyprlandData.monitors.find(m => m.focused)?.name,
+            Hyprland.focusedMonitor?.name,
+        ]
+        return candidates.find(name => screens.some(screen => screen.name === name))
+            ?? screens[0]?.name
+            ?? ""
     }
 
     function openSidebarLeft(preferredScreen = "") {

@@ -345,6 +345,33 @@ ContentPage {
 
     ContentSection {
         visible: root.currentTab === 0
+        icon: "gamepad"
+        title: Translation.tr("Automatic game mode")
+        description: Translation.tr("Game mode can request extra performance while a game is open. Power Saver takes priority.")
+
+        ConfigSwitch {
+            id: automaticEffectsSwitch
+            buttonIcon: "gamepad"
+            text: Translation.tr("Automatically reduce effects while games are open")
+            onClicked: Config.options.gaming.automaticGameMode = automaticEffectsSwitch.checked
+
+            Binding on checked {
+                value: Config.options.gaming.automaticGameMode
+            }
+        }
+
+        ConfigSwitch {
+            id: gamePowerSwitch
+            buttonIcon: "speed"
+            enabled: PowerProfiles.hasPerformanceProfile
+            text: Translation.tr("Request the Performance profile in game mode")
+            onClicked: Config.options.gaming.requestPerformance = gamePowerSwitch.checked
+            Binding on checked { value: Config.options.gaming.requestPerformance }
+        }
+    }
+
+    ContentSection {
+        visible: root.currentTab === 0
         icon: "handyman"
         title: Translation.tr("Manual controls")
 

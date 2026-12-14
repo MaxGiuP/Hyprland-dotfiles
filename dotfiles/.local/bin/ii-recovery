@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Keep five local restore points. These share a disk with the originals."""
+from datetime import datetime, timezone
+import fcntl
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+os.umask(0o077)
+home = Path.home()
+storage = Path(os.environ.get('XDG_STATE_HOME') or home / '.local/state') / 'ii-recovery'
+storage.mkdir(mode=0o700, parents=True, exist_ok=True)
+lock = (storage / '.lock').open('a')
+fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+patterns = [
+    '.config/hypr/*.lua', '.config/hypr/hyprland/*.lua',
+    '.config/illogical-impulse/config.json',
+    'Games/mo2-lint/*/profiles', 'Games/mod-organizer-2-oblivion/modorganizer2/profiles',
+    '.local/share/Steam/steamapps/compatdata/489830/pfx/drive_c/users/steamuser/Documents/My Games/Skyrim Special Edition/Saves',
+    '.local/share/Steam/steamapps/compatdata/22330/pfx/drive_c/users/steamuser/Documents/My Games/Oblivion/Saves',
+]
+sources = [p for pattern in patterns for p in home.glob(pattern) if not p.is_symlink()]
+if not sources:
+    raise SystemExit("No matching data to protect")
+# A failed or incomplete copy never replaces an existing restore point.
+with tempfile.TemporaryDirectory(dir=storage) as scratch:
+    stage = Path(scratch) / 'files'
+    stage.mkdir()
+    for src in sources:
+        target = stage / src.relative_to(home)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(['cp', '--archive', '--reflink=always', '--', src, target], check=True)
+    (stage / '.ii-recovery-complete').touch()
+    stage.rename(storage / datetime.now(timezone.utc).strftime('restore-%Y%m%dT%H%M%S%fZ'))
+
+previous = sorted(p for p in storage.iterdir()
+                  if re.fullmatch(r'restore-\d{8}T\d{12}Z', p.name)
+                  and not p.is_symlink() and (p / '.ii-recovery-complete').is_file())
+for old in previous[:-5]:
+    shutil.rmtree(old)

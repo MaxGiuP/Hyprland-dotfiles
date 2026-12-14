@@ -3,65 +3,183 @@ import qs.modules.common.widgets
 import qs.services
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Bluetooth
 
-DialogListItem {
+// Commit each row's geometry in one pass. Only paint inside the row animates,
+// so the next device can never move through a partially expanded action strip.
+RippleButton {
     id: root
     required property var device
     property bool expanded: false
     property bool showExpansionIndicator: true
-    pointingHandCursor: !expanded
-
-    onClicked: expanded = !expanded
-    altAction: () => expanded = !expanded
-    
-    component ActionButton: DialogButton {
-        colBackground: Appearance.colors.colPrimary
-        colBackgroundHover: Appearance.colors.colPrimaryHover
-        colRipple: Appearance.colors.colPrimaryActive
-        colText: Appearance.colors.colOnPrimary
+    readonly property bool connected: device?.connected ?? false
+    readonly property bool paired: device?.paired ?? false
+    readonly property string nativeAction: {
+        if (!device || !BluetoothStatus.enabled) return "";
+        if (device.pairing) return "pair";
+        if (device.state === BluetoothDeviceState.Connecting) return "connect";
+        if (device.state === BluetoothDeviceState.Disconnecting) return "disconnect";
+        return "";
+    }
+    property string pendingAction: ""
+    property string failedAction: ""
+    property bool transitionSeen: false
+    property bool overdue: false
+    readonly property string currentAction: nativeAction || pendingAction
+    readonly property bool busy: currentAction !== ""
+    readonly property string statusText: {
+        switch (currentAction) {
+        case "pair": return overdue ? Translation.tr("Still pairing…") : Translation.tr("Pairing…");
+        case "connect": return overdue ? Translation.tr("Still connecting…") : Translation.tr("Connecting…");
+        case "disconnect": return overdue ? Translation.tr("Still disconnecting…") : Translation.tr("Disconnecting…");
+        case "forget": return Translation.tr("Forgetting…");
+        }
+        switch (failedAction) {
+        case "pair": return Translation.tr("Couldn’t pair");
+        case "connect": return Translation.tr("Couldn’t connect");
+        case "disconnect": return Translation.tr("Couldn’t disconnect");
+        case "forget": return Translation.tr("Couldn’t forget device");
+        }
+        const label = connected ? Translation.tr("Connected") :
+            paired ? Translation.tr("Paired") : Translation.tr("Available");
+        return device?.batteryAvailable ? label + "  ·  " + Math.round(device.battery * 100) + "%" : label;
     }
 
-    contentItem: ColumnLayout {
-        anchors {
-            fill: parent
-            topMargin: root.verticalPadding
-            leftMargin: root.horizontalPadding
-            rightMargin: root.horizontalPadding
+    function finish(failed = false) {
+        failedAction = failed ? pendingAction : "";
+        pendingAction = "";
+        transitionSeen = false;
+        overdue = false;
+    }
+
+    function request(action) {
+        if (!device || busy || !BluetoothStatus.enabled) return;
+        failedAction = "";
+        pendingAction = action;
+        try {
+            if (action === "connect") device.connect();
+            else if (action === "disconnect") device.disconnect();
+            else if (action === "pair") device.pair();
+            else if (action === "forget") device.forget();
+        } catch (error) {
+            finish(true);
         }
-        spacing: 0
+    }
+
+    // BlueZ can acknowledge the call after the click, or return directly to
+    // the original state on failure. Allow all related signals to settle.
+    function reconcile() {
+        const action = pendingAction || failedAction;
+        if (!device || nativeAction) return;
+        if (!action) {
+            overdue = false;
+            return;
+        }
+        if ((action === "connect" && connected) || (action === "disconnect" && !connected)
+                || (action === "pair" && paired) || (action === "forget" && !paired))
+            finish();
+        else if (pendingAction && (transitionSeen || overdue))
+            finish(true);
+    }
+
+    onNativeActionChanged: {
+        if (nativeAction) {
+            failedAction = "";
+            if (nativeAction === pendingAction) transitionSeen = true;
+        }
+        Qt.callLater(root.reconcile);
+    }
+    onConnectedChanged: Qt.callLater(root.reconcile)
+    onPairedChanged: Qt.callLater(root.reconcile)
+    onDeviceChanged: finish()
+    Connections {
+        target: BluetoothStatus
+        function onActiveAdapterChanged() { root.finish(); }
+        function onEnabledChanged() { if (!BluetoothStatus.enabled) root.finish(); }
+    }
+    Timer {
+        id: deadline
+        objectName: "actionDeadline"
+        interval: root.currentAction === "pair" ? 60000 : 25000
+        running: root.busy && !root.overdue
+        onTriggered: {
+            // Stop animating long-running operations. A retry only becomes
+            // available once BlueZ has released its native action.
+            if (root.nativeAction) root.overdue = true;
+            else root.finish(true);
+        }
+    }
+
+    horizontalPadding: Math.min(18, width / 16)
+    verticalPadding: 10
+    implicitHeight: contentItem.implicitHeight + verticalPadding * 2
+    clip: true
+    buttonRadius: 14
+    colBackground: root.expanded ? Appearance.colors.colLayer3Hover : "transparent"
+    colBackgroundHover: Appearance.colors.colLayer3Hover
+    colRipple: Appearance.colors.colLayer3Active
+    Accessible.name: deviceName.text + ", " + root.statusText
+    Accessible.expandable: true
+    Accessible.expanded: root.expanded
+    onClicked: expanded = !expanded
+    altAction: () => expanded = !expanded
+
+    contentItem: Item {
+        implicitHeight: summary.implicitHeight + (root.expanded ? deviceActions.implicitHeight + 8 : 0)
 
         RowLayout {
-            // Name
+            id: summary
+            width: parent.width
             spacing: 10
 
-            MaterialSymbol {
-                iconSize: Appearance.font.pixelSize.larger
-                text: Icons.getBluetoothDeviceMaterialSymbol(root.device?.icon || "")
-                color: Appearance.colors.colOnSurfaceVariant
+            Rectangle {
+                Layout.preferredWidth: Math.max(36, Appearance.font.pixelSize.larger + 12)
+                Layout.preferredHeight: Layout.preferredWidth
+                radius: width / 2
+                color: root.connected || root.busy ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSecondaryContainer
+
+                MaterialSymbol {
+                    id: indicator
+                    objectName: "pendingIndicator"
+                    anchors.centerIn: parent
+                    iconSize: Appearance.font.pixelSize.larger
+                    text: root.overdue ? "schedule" : root.busy ? "sync" : Icons.getBluetoothDeviceMaterialSymbol(root.device?.icon || "")
+                    color: root.connected || root.busy ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSecondaryContainer
+                    RotationAnimation on rotation {
+                        running: root.busy && !root.overdue && indicator.visible && !Appearance.reduceMotion
+                        from: 0
+                        to: 360
+                        duration: 1000
+                        loops: Animation.Infinite
+                        onStopped: indicator.rotation = 0
+                    }
+                }
             }
 
             ColumnLayout {
                 spacing: 2
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 StyledText {
+                    id: deviceName
+                    objectName: "deviceName"
                     Layout.fillWidth: true
-                    color: Appearance.colors.colOnSurfaceVariant
+                    Layout.minimumWidth: 0
+                    color: Appearance.colors.colOnSurface
+                    font.weight: Font.Medium
+                    textFormat: Text.PlainText
+                    maximumLineCount: 1
                     elide: Text.ElideRight
                     text: root.device?.name || Translation.tr("Unknown device")
                 }
                 StyledText {
-                    visible: (root.device?.connected || root.device?.paired) ?? false
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
+                    color: root.failedAction && !root.busy ? Appearance.colors.colError
+                        : root.busy || root.connected ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
                     elide: Text.ElideRight
-                    text: {
-                        if (!root.device?.paired) return "";
-                        let statusText = root.device?.connected ? Translation.tr("Connected") : Translation.tr("Paired");
-                        if (!root.device?.batteryAvailable) return statusText;
-                        statusText += ` • ${Math.round(root.device?.battery * 100)}%`;
-                        return statusText;
-                    }
+                    text: root.statusText
                 }
             }
 
@@ -69,46 +187,52 @@ DialogListItem {
                 visible: root.showExpansionIndicator
                 text: "keyboard_arrow_down"
                 iconSize: Appearance.font.pixelSize.larger
-                color: Appearance.colors.colOnLayer3
+                color: Appearance.colors.colOnSurfaceVariant
                 rotation: root.expanded ? 180 : 0
                 Behavior on rotation {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                    NumberAnimation { duration: Appearance.animation.elementMoveFast.duration }
                 }
             }
         }
 
-        RowLayout {
-            visible: root.expanded
-            Layout.topMargin: 8
-            Item {
-                Layout.fillWidth: true
+        Loader {
+            id: deviceActions
+            y: summary.height + 8
+            width: parent.width
+            active: root.expanded
+            opacity: root.expanded ? 1 : 0
+            Behavior on opacity {
+                NumberAnimation { duration: Appearance.animation.elementMoveFast.duration }
             }
-            ActionButton {
-                buttonText: root.device?.connected ? Translation.tr("Disconnect") : Translation.tr("Connect")
 
-                onClicked: {
-                    if (root.device?.connected) {
-                        root.device.disconnect();
-                    } else {
-                        root.device.connect();
-                    }
+            sourceComponent: Flow {
+                spacing: 6
+                layoutDirection: Qt.RightToLeft
+
+                DialogButton {
+                    objectName: "connectionAction"
+                    enabled: !!root.device && BluetoothStatus.enabled && !root.busy
+                    clip: true
+                    width: Math.min(implicitWidth, parent.width)
+                    colBackground: Appearance.colors.colPrimary
+                    colBackgroundHover: Appearance.colors.colPrimaryHover
+                    colRipple: Appearance.colors.colPrimaryActive
+                    colText: enabled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
+                    buttonText: !root.busy && (root.failedAction === "connect" || root.failedAction === "disconnect")
+                        ? Translation.tr("Retry") : root.connected ? Translation.tr("Disconnect") : Translation.tr("Connect")
+                    onClicked: root.request(root.connected ? "disconnect" : "connect")
+                }
+
+                DialogButton {
+                    visible: root.paired || !root.connected
+                    enabled: !!root.device && BluetoothStatus.enabled && !root.busy
+                    clip: true
+                    width: Math.min(implicitWidth, parent.width)
+                    colText: root.paired ? Appearance.colors.colError : Appearance.colors.colPrimary
+                    buttonText: root.paired ? Translation.tr("Forget") : Translation.tr("Pair")
+                    onClicked: root.request(root.paired ? "forget" : "pair")
                 }
             }
-            ActionButton {
-                visible: root.device?.paired ?? false
-                colBackground: Appearance.colors.colError
-                colBackgroundHover: Appearance.colors.colErrorHover
-                colRipple: Appearance.colors.colErrorActive
-                colText: Appearance.colors.colOnError
-
-                buttonText: Translation.tr("Forget")
-                onClicked: {
-                    root.device?.forget();
-                }
-            }
-        }
-        Item {
-            Layout.fillHeight: true
         }
     }
 }

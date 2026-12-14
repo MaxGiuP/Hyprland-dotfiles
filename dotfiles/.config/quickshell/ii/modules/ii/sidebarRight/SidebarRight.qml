@@ -10,6 +10,28 @@ import Quickshell.Hyprland
 Scope {
     id: root
     property int sidebarWidth: Appearance.sizes.sidebarWidth
+    property var contentsByScreen: ({})
+    property string pendingDialog: ""
+    property string pendingScreen: ""
+
+    function registerContent(screenName, content) {
+        const next = Object.assign({}, contentsByScreen);
+        if (content) next[screenName] = content;
+        else delete next[screenName];
+        contentsByScreen = next;
+        if (content && pendingScreen === screenName && pendingDialog) {
+            content.showDialog(pendingDialog);
+            pendingDialog = "";
+        }
+    }
+
+    function requestDialog(screenName, kind) {
+        pendingScreen = screenName;
+        pendingDialog = kind;
+        GlobalStates.openSidebarRight(screenName);
+        const content = contentsByScreen[screenName];
+        if (content) { content.showDialog(kind); pendingDialog = ""; }
+    }
 
     Variants {
         model: Quickshell.screens
@@ -23,7 +45,7 @@ Scope {
 
             Timer {
                 id: panelUnmapTimer
-                interval: 160
+                interval: Appearance.reduceMotion ? 0 : 160
                 repeat: false
                 onTriggered: {
                     if (!screenScope.sidebarOpen)
@@ -104,7 +126,7 @@ Scope {
                             to: "open"
                             NumberAnimation {
                                 property: "x"
-                                duration: 160
+                                duration: Appearance.reduceMotion ? 0 : 160
                                 easing.type: Easing.OutCubic
                             }
                         },
@@ -113,7 +135,7 @@ Scope {
                             to: ""
                             NumberAnimation {
                                 property: "x"
-                                duration: 140
+                                duration: Appearance.reduceMotion ? 0 : 140
                                 easing.type: Easing.InCubic
                             }
                         }
@@ -137,6 +159,9 @@ Scope {
                     }
 
                     sourceComponent: SidebarRightContent {}
+                    onLoaded: root.registerContent(screenScope.modelData.name, item)
+                    onActiveChanged: if (!active) root.registerContent(screenScope.modelData.name, null)
+                    Component.onDestruction: root.registerContent(screenScope.modelData.name, null)
                 }
             }
         }
@@ -144,6 +169,24 @@ Scope {
 
     IpcHandler {
         target: "sidebarRight"
+
+        function openOn(screenName: string): void {
+            GlobalStates.openSidebarRight(screenName);
+        }
+
+        function showDialogOn(screenName: string, kind: string): void {
+            root.requestDialog(screenName, kind);
+        }
+
+        function scrollDialogToEnd(): void {
+            root.contentsByScreen[GlobalStates.sidebarRightScreen]?.scrollDialogToEnd();
+        }
+
+        function state(): string {
+            const content = root.contentsByScreen[GlobalStates.sidebarRightScreen];
+            return JSON.stringify({ open: GlobalStates.sidebarRightOpen, screen: GlobalStates.sidebarRightScreen,
+                content: content?.interactionState() ?? null });
+        }
 
         function toggle(): void {
             GlobalStates.toggleSidebarRight();
@@ -176,7 +219,7 @@ Scope {
 
     GlobalShortcut {
         name: "sidebarRightToggle"
-        description: "Toggles right sidebar on press"
+        description: Translation.tr("Toggles right sidebar on press")
 
         onPressed: {
             GlobalStates.toggleSidebarRight();
@@ -184,7 +227,7 @@ Scope {
     }
     GlobalShortcut {
         name: "sidebarRightOpen"
-        description: "Opens right sidebar on press"
+        description: Translation.tr("Opens right sidebar on press")
 
         onPressed: {
             GlobalStates.openSidebarRight();
@@ -192,7 +235,7 @@ Scope {
     }
     GlobalShortcut {
         name: "sidebarRightClose"
-        description: "Closes right sidebar on press"
+        description: Translation.tr("Closes right sidebar on press")
 
         onPressed: {
             GlobalStates.closeSidebarRight();

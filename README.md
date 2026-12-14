@@ -1,5 +1,7 @@
 # Hyprland-dotfiles
 
+[Desktop controls, gaming settings and recovery](DESKTOP.md)
+
 Personal Hyprland desktop config — Quickshell bar, Illogical-Impulse theming, and all supporting tools.
 
 ## What's included

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check cached NVMe health and report new warnings
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ii-nvme-health
+Nice=15
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=90

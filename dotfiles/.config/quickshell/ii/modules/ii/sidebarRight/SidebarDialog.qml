@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import qs.modules.common
+import qs.modules.common.functions
 
 // Sidebar-local shared dialog: its viewport, not its preferred size, owns fit.
 Rectangle {
@@ -13,6 +14,17 @@ Rectangle {
     property real backgroundAnimationMovementDistance: 24
     readonly property real fittedHeight: Math.max(0, Math.min(backgroundHeight, height - 16))
     signal dismiss()
+
+    function geometryState() {
+        return { visible: visible, show: show, width: width, height: height,
+            surface: { x: surface.x, y: surface.y, width: surface.width, height: surface.height },
+            viewport: { height: viewport.height, contentHeight: viewport.contentHeight, contentY: viewport.contentY },
+            fits: surface.x >= 0 && surface.y >= 0 && surface.x + surface.width <= width + 1 && surface.y + surface.height <= height + 1 };
+    }
+
+    function scrollToEnd() {
+        viewport.contentY = Math.max(0, viewport.contentHeight - viewport.height);
+    }
 
     focus: show
     visible: show || surface.opacity > 0

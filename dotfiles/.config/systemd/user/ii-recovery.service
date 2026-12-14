@@ -1,0 +1,11 @@
+[Unit]
+Description=Save local copy-on-write restore points for desktop settings and game saves
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ii-recovery
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=10min

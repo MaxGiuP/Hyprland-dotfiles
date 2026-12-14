@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily local restore points
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=45min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

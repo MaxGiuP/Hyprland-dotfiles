@@ -1,62 +1,89 @@
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.ii.sidebarRight
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
-import Quickshell.Io
 import Quickshell.Bluetooth
 import Quickshell
-import Quickshell.Wayland
-import Quickshell.Hyprland
 
-WindowDialog {
+SidebarDialog {
     id: root
-    backgroundHeight: 600
+    backgroundHeight: devices.count > 3 || scanning ? 600 : 392
 
-    WindowDialogTitle {
-        text: Translation.tr("Bluetooth devices")
+    readonly property bool scanning: BluetoothStatus.activeAdapter?.discovering ?? false
+
+    RowLayout {
+        Layout.fillWidth: true
+        WindowDialogTitle {
+            Layout.fillWidth: true
+            text: Translation.tr("Bluetooth")
+        }
+        DialogButton {
+            visible: BluetoothStatus.enabled
+            buttonText: root.scanning ? Translation.tr("Stop") : Translation.tr("Scan")
+            onClicked: BluetoothStatus.toggleDiscovering()
+        }
     }
     WindowDialogSeparator {
-        visible: !(BluetoothStatus.activeAdapter?.discovering ?? false)
+        visible: !root.scanning || Appearance.reduceMotion
     }
     StyledIndeterminateProgressBar {
-        visible: BluetoothStatus.activeAdapter?.discovering ?? false
+        visible: root.scanning && !Appearance.reduceMotion
+        indeterminate: visible
         Layout.fillWidth: true
         Layout.topMargin: -8
         Layout.bottomMargin: -8
-        Layout.leftMargin: -Appearance.rounding.large
-        Layout.rightMargin: -Appearance.rounding.large
     }
-    StyledListView {
+    // A single positioner owns row placement, including across reorders.
+    // Retain pending requests when scrolling a device out of the viewport.
+    StyledFlickable {
+        id: deviceViewport
+        objectName: "bluetoothViewport"
         Layout.fillHeight: true
         Layout.fillWidth: true
-        Layout.topMargin: -15
-        Layout.bottomMargin: -16
-        Layout.leftMargin: -Appearance.rounding.large
-        Layout.rightMargin: -Appearance.rounding.large
-
+        Layout.topMargin: -8
+        Layout.bottomMargin: -8
+        contentWidth: width
+        contentHeight: deviceColumn.height
         clip: true
-        spacing: 0
-        animateAppearance: false
+        boundsBehavior: Flickable.StopAtBounds
 
-        model: ScriptModel {
-            values: BluetoothStatus.friendlyDeviceList
-        }
-        delegate: BluetoothDeviceItem {
-            required property BluetoothDevice modelData
-            device: modelData
-            anchors {
-                left: parent?.left
-                right: parent?.right
+        Column {
+            id: deviceColumn
+            width: deviceViewport.width
+            spacing: 2
+
+            Repeater {
+                id: devices
+                objectName: "bluetoothRows"
+                model: ScriptModel {
+                    values: BluetoothStatus.enabled ? BluetoothStatus.friendlyDeviceList : []
+                }
+                delegate: BluetoothDeviceItem {
+                    required property BluetoothDevice modelData
+                    device: modelData
+                    width: deviceColumn.width
+                }
             }
+        }
+        StyledText {
+            visible: devices.count === 0
+            y: 24
+            width: deviceViewport.width
+            horizontalAlignment: Text.AlignHCenter
+            color: Appearance.colors.colOnSurfaceVariant
+            wrapMode: Text.Wrap
+            text: !BluetoothStatus.enabled ? Translation.tr("Bluetooth off")
+                : root.scanning ? Translation.tr("Scanning…") : Translation.tr("No devices")
         }
     }
     WindowDialogSeparator {}
     WindowDialogButtonRow {
+        Layout.margins: 0
         DialogButton {
             buttonText: Translation.tr("Details")
             onClicked: {

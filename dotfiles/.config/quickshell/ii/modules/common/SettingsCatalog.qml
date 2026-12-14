@@ -21,7 +21,8 @@ QtObject {
         { id: "system", displayName: Translation.tr("System"), description: Translation.tr("About, storage, updates and diagnostics"), icon: "computer", component: "modules/settings/SystemInfoUpdateConfig.qml" },
         { id: "gaming", displayName: Translation.tr("Gaming"), description: Translation.tr("Performance, overlays and controllers"), icon: "sports_esports", component: "modules/settings/GamingConfig.qml" },
         { id: "services", displayName: Translation.tr("Services"), description: Translation.tr("Search, integrations and data paths"), icon: "widgets", component: "modules/settings/ServicesConfig.qml" },
-        { id: "hyprland", displayName: Translation.tr("Hyprland"), description: Translation.tr("Keybinds, rules and configuration"), icon: "deployed_code", component: "modules/settings/HyprConfig.qml" }
+        { id: "hyprland", displayName: Translation.tr("Hyprland"), description: Translation.tr("Keybinds, rules and configuration"), icon: "deployed_code", component: "modules/settings/HyprConfig.qml" },
+        { id: "sidebar-widgets", displayName: Translation.tr("Sidebar dashboard"), description: Translation.tr("Weather, headlines, watchlist and card order"), icon: "dashboard_customize", component: "modules/settings/SidebarWidgetsConfig.qml" }
     ]
 
     function indexOf(pageId) {

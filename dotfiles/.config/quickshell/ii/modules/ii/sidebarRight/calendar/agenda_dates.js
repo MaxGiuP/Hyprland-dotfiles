@@ -15,6 +15,37 @@ function startOfDay(value) {
     return new Date(instant.getFullYear(), instant.getMonth(), instant.getDate()).getTime();
 }
 
+// Count local calendar days so the window still ends at midnight across DST.
+function dayWindow(value, days) {
+    const start = startOfDay(value);
+    const end = new Date(start);
+    end.setDate(end.getDate() + days);
+    return { start: start, end: end.getTime() };
+}
+
+function taskIntersectsRange(task, from, to, includeUndated) {
+    const due = Number(task.timestamp ?? task.dueAt ?? 0);
+    if (!Number.isFinite(due)) return false;
+    if (due <= 0) return includeUndated === true;
+    if (task.dateOnly === true) {
+        const day = utcCalendarDay(due);
+        return day >= localCalendarDay(from) && day <= localCalendarDay(to - 1);
+    }
+    return due >= from && due < to;
+}
+
+function displayDate(value, dateOnly) {
+    const date = new Date(value);
+    if (!dateOnly) return date;
+    return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 12);
+}
+
+function sortTime(value, dateOnly) {
+    const time = Number(value);
+    if (!Number.isFinite(time) || time <= 0) return Number.MAX_SAFE_INTEGER;
+    return dateOnly ? startOfDay(displayDate(time, true)) : time;
+}
+
 function utcCalendarDay(value) {
     const instant = value instanceof Date ? value : new Date(value);
     if (isNaN(instant.getTime())) return NaN;
@@ -41,7 +72,8 @@ function isAllDayEvent(event) {
 
 function eventStart(event) {
     const direct = value(event, "startAt", "start_at");
-    return timestamp(direct !== undefined ? direct : event && event.dueAt);
+    const start = timestamp(direct ?? event?.timestamp ?? event?.dueAt);
+    return start > 0 ? start : NaN;
 }
 
 function eventEnd(event) {

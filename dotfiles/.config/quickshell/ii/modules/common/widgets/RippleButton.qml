@@ -17,7 +17,10 @@ Button {
     property real buttonRadiusPressed: buttonRadius
     property real buttonEffectiveRadius: root.down ? root.buttonRadiusPressed : root.buttonRadius
     property int rippleDuration: 1200
-    property bool rippleEnabled: true
+    property bool rippleEnabled: !Appearance.reduceMotion
+    focusPolicy: Qt.StrongFocus
+    Accessible.role: Accessible.Button
+    Accessible.name: root.buttonText || root.text
     property var downAction // When left clicking (down)
     property var releaseAction // When left clicking (release)
     property var altAction // When right clicking
@@ -40,6 +43,7 @@ Button {
     readonly property color colForegroundToggled: ColorUtils.bestTextColor(root.buttonColor)
 
     function startRipple(x, y) {
+        if (!root.rippleEnabled || Appearance.reduceMotion) return;
         const stateY = buttonBackground.y;
         rippleAnim.x = x;
         rippleAnim.y = y - stateY;
@@ -53,7 +57,7 @@ Button {
     }
 
     component RippleAnim: NumberAnimation {
-        duration: rippleDuration
+        duration: Appearance.reduceMotion ? 0 : root.rippleDuration
         easing.type: Appearance?.animation.elementMoveEnter.type
         easing.bezierCurve: Appearance?.animationCurves.standardDecel
     }
@@ -71,6 +75,7 @@ Button {
                 if (root.middleClickAction) root.middleClickAction();
                 return;
             }
+            root.forceActiveFocus(Qt.MouseFocusReason);
             root.down = true
             if (root.downAction) root.downAction();
             if (!root.rippleEnabled) return;
@@ -94,7 +99,7 @@ Button {
 
     RippleAnim {
         id: rippleFadeAnim
-        duration: rippleDuration * 2
+        duration: Appearance.reduceMotion ? 0 : root.rippleDuration * 2
         target: ripple
         property: "opacity"
         to: 0
@@ -161,9 +166,6 @@ Button {
             property real rippleWidth: 0
             property real rippleHeight: 0
 
-            Behavior on opacity {
-                animation: Appearance?.animation.elementMoveFast.colorAnimation.createObject(this)
-            }
 
             Rectangle {
                 anchors.fill: parent
@@ -176,6 +178,18 @@ Button {
                 y: -ripple.height / 2
             }
         }
+    }
+
+    // Outside the masked background: ripples cannot obscure keyboard focus.
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 1
+        z: 100
+        radius: root.buttonEffectiveRadius
+        color: "transparent"
+        border.width: root.visualFocus ? 2 : 0
+        border.color: Appearance.colors.colPrimary
+        visible: root.enabled && root.visualFocus
     }
 
     contentItem: StyledText {

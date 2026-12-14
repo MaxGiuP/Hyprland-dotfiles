@@ -70,13 +70,13 @@ Singleton {
         return a.name.localeCompare(b.name);
     }
     property list<var> connectedDevices: root.devices.filter(d => d.connected).sort(sortFunction)
-    property list<var> pairedButNotConnectedDevices: root.devices.filter(d => d.paired && !d.connected).sort(sortFunction)
-    property list<var> unpairedDevices: root.devices.filter(d => !d.paired && !d.connected).sort(sortFunction)
-    property list<var> friendlyDeviceList: [
-        ...connectedDevices,
-        ...pairedButNotConnectedDevices,
-        ...unpairedDevices
-    ]
+    // Publish a single ordered snapshot. Combining independently updated
+    // groups can insert the same device twice while its connection changes.
+    readonly property list<var> friendlyDeviceList: root.devices.slice().sort((a, b) => {
+        if (a.connected !== b.connected) return a.connected ? -1 : 1;
+        if (!a.connected && a.paired !== b.paired) return a.paired ? -1 : 1;
+        return root.sortFunction(a, b);
+    })
 
     IpcHandler {
         target: "bluetooth"

@@ -17,6 +17,9 @@ Scope {
     property bool extend: false
     property real sidebarWidth: root.extend ? Appearance.sizes.sidebarWidthExtended : Appearance.sizes.sidebarWidth
     property Item sidebarContent: null
+    // Read the window/screen scope of the reparented content, not the global
+    // flyout flag or the delayed unmap/animation lifetime.
+    readonly property bool panelActive: sidebarContent?.parent?.panelActive ?? false
     readonly property bool sidebarContentRequired: GlobalStates.sidebarLeftOpen || root.detach || root.pin
     property var panelWindowsByScreen: ({})
     property var pinnedWindowsByScreen: ({})
@@ -90,10 +93,8 @@ Scope {
             ? root.detachedContentParent()
             : root.attachedContentParent();
 
-        if (!targetParent) {
-            Qt.callLater(root.relocateSidebarContent);
+        if (!targetParent)
             return;
-        }
 
         if (root.sidebarContent.parent !== targetParent)
             root.sidebarContent.parent = targetParent;
@@ -166,6 +167,7 @@ Scope {
     }
 
     function pinToScreen(screenName) {
+        screenName = GlobalStates.resolvedSidebarLeftScreen(screenName);
         if (!screenName)
             return;
 
@@ -176,6 +178,21 @@ Scope {
         root.pinnedScreenName = screenName;
         root.pin = true;
         GlobalStates.openSidebarLeft(screenName);
+    }
+
+    function restoreSidebarScreen() {
+        if (!GlobalStates.sidebarLeftOpen)
+            return;
+
+        const previous = root.pin ? root.pinnedScreenName : GlobalStates.sidebarLeftScreen;
+        const available = GlobalStates.resolvedSidebarLeftScreen(previous);
+        if (!available || available === previous)
+            return;
+
+        if (root.pin)
+            root.pinToScreen(available);
+        else
+            GlobalStates.openSidebarLeft(available);
     }
 
     function toggleDetach() {
@@ -285,6 +302,13 @@ Scope {
     }
     onExtendChanged: root.syncPinnedReservation()
     onSidebarWidthChanged: root.syncPinnedReservation()
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() {
+            Qt.callLater(root.restoreSidebarScreen);
+        }
+    }
 
     Connections {
         target: GlobalStates
@@ -497,6 +521,8 @@ Scope {
 
                 Rectangle {
                     id: sidebarLeftBackground
+                    readonly property bool panelActive: panelWindow.visible
+                        && (screenScope.flyoutOpen || screenScope.pinnedWindowOpen)
                     focus: true
                     x: screenScope.pinnedWindowOpen ? screenScope.outerGap : -root.sidebarWidth
                     y: screenScope.pinnedWindowOpen ? screenScope.pinnedTopClearance : screenScope.flyoutTopClearance
@@ -522,7 +548,7 @@ Scope {
                             to: "open"
                             NumberAnimation {
                                 property: "x"
-                                duration: 300
+                                duration: Appearance.reduceMotion ? 0 : 300
                                 easing.type: Easing.OutCubic
                             }
                         },
@@ -531,7 +557,7 @@ Scope {
                             to: ""
                             NumberAnimation {
                                 property: "x"
-                                duration: 200
+                                duration: Appearance.reduceMotion ? 0 : 200
                                 easing.type: Easing.InCubic
                             }
                         }
@@ -568,7 +594,7 @@ Scope {
         height: Math.max(600, (root.targetShellScreen?.height ?? 900) - Appearance.sizes.barHeight - Appearance.sizes.hyprlandGapsOut * 2)
         minimumWidth: Appearance.sizes.sidebarWidth
         minimumHeight: 500
-        title: "Detached Sidebar"
+        title: Translation.tr("Detached Sidebar")
         property var contentParent: detachedSidebarBackground
 
         x: (root.targetShellScreen?.x ?? 0) + Math.round(((root.targetShellScreen?.width ?? width) - width) / 2)
@@ -611,6 +637,7 @@ Scope {
 
         Rectangle {
             id: detachedSidebarBackground
+            readonly property bool panelActive: detachedSidebarWindow.visible
             anchors.fill: parent
             color: Appearance.colors.colLayer0
             border.width: 1
@@ -665,6 +692,12 @@ Scope {
             root.pinToScreen(screenName);
         }
 
+        function surface(name: string): bool {
+            if (!["today", "tasks", "tools", "assist"].includes(name)) return false;
+            root.ensureSidebarContent();
+            return root.sidebarContent.selectSurface(name);
+        }
+
         function state(): string {
             return JSON.stringify({
                 pin: root.pin,
@@ -674,13 +707,14 @@ Scope {
                 attachedScreenName: root.attachedScreenName,
                 sidebarLeftOpen: GlobalStates.sidebarLeftOpen,
                 sidebarLeftScreen: GlobalStates.sidebarLeftScreen,
+                surface: root.sidebarContent?.currentSurface ?? "",
             });
         }
     }
 
     GlobalShortcut {
         name: "sidebarLeftToggle"
-        description: "Toggles left sidebar on press"
+        description: Translation.tr("Toggles left sidebar on press")
 
         onPressed: {
             GlobalStates.toggleSidebarLeft();
@@ -689,7 +723,7 @@ Scope {
 
     GlobalShortcut {
         name: "sidebarLeftOpen"
-        description: "Opens left sidebar on press"
+        description: Translation.tr("Opens left sidebar on press")
 
         onPressed: {
             GlobalStates.openSidebarLeft();
@@ -698,7 +732,7 @@ Scope {
 
     GlobalShortcut {
         name: "sidebarLeftClose"
-        description: "Closes left sidebar on press"
+        description: Translation.tr("Closes left sidebar on press")
 
         onPressed: {
             GlobalStates.closeSidebarLeft();
@@ -707,7 +741,7 @@ Scope {
 
     GlobalShortcut {
         name: "sidebarLeftToggleDetach"
-        description: "Detach left sidebar into a window/Attach it back"
+        description: Translation.tr("Detach left sidebar into a window/Attach it back")
 
         onPressed: {
             root.toggleDetach();
@@ -716,7 +750,7 @@ Scope {
 
     GlobalShortcut {
         name: "sidebarLeftToggleExtend"
-        description: "Toggle the expanded left sidebar width"
+        description: Translation.tr("Toggle the expanded left sidebar width")
 
         onPressed: {
             root.toggleExtend();
@@ -725,7 +759,7 @@ Scope {
 
     GlobalShortcut {
         name: "sidebarLeftTogglePin"
-        description: "Pin the left sidebar/return it to a flyout"
+        description: Translation.tr("Pin the left sidebar/return it to a flyout")
 
         onPressed: {
             root.togglePin();
