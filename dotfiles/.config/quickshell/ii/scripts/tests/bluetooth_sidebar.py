@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the sidebar and real Qt controls offscreen without touching BlueZ."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,14 +19,15 @@ class BluetoothSidebar(unittest.TestCase):
             for source in [SIDEBAR / 'BluetoothDeviceItem.qml', SIDEBAR / 'BluetoothDialog.qml',
                            SIDEBAR.parent / 'SidebarDialog.qml', *[
                 WIDGETS / f'{name}.qml' for name in ('DialogButton', 'RippleButton', 'WindowDialogButtonRow',
-                                                     'WindowDialogSeparator', 'WindowDialogTitle')
+                                                     'WindowDialogSeparator', 'WindowDialogTitle', 'StyledComboBox')
             ]]:
                 qml = '\n'.join(line for line in source.read_text().splitlines()
                                 if not line.startswith(('import qs', 'import Quickshell')))
                 qml = qml.replace('required property BluetoothDevice modelData', 'required property var modelData')
-                qml = qml.replace('model: ScriptModel {\n                    values: BluetoothStatus.enabled ? BluetoothStatus.friendlyDeviceList : []\n                }',
-                                  'model: BluetoothStatus.enabled ? BluetoothStatus.friendlyDeviceList : []')
+                qml = re.sub(r'model: ScriptModel \{\s*values: ([^\n]+)\s*\}', r'model: \1', qml)
                 (folder / source.name).write_text(qml)
+            (folder / 'StyledRectangularShadow.qml').write_text('import QtQuick\nItem { property Item target }')
+            (folder / 'StyledScrollBar.qml').write_text('import QtQuick.Controls\nScrollBar {}')
             (folder / 'StyledFlickable.qml').write_text('import QtQuick\nFlickable {}')
             (folder / 'StyledIndeterminateProgressBar.qml').write_text(
                 'import QtQuick.Controls\nProgressBar {}')
@@ -42,7 +44,17 @@ class BluetoothSidebar(unittest.TestCase):
  id: root
  property bool enabled: true
  property var activeAdapter: null
+ property var adapters: []
  property var devices: []
+ function selectAdapter(id) {
+    const adapter = adapters.find(a => a.adapterId === id)
+    if (!adapter) return false
+    activeAdapter = adapter
+    enabled = adapter.enabled
+    devices = adapter.devices.values
+    return true
+ }
+ function setDiscovering(value) { if (activeAdapter) activeAdapter.discovering=value }
 ''' + ordering,
                 'Appearance': '''
  property bool reduceMotion: false
@@ -54,15 +66,17 @@ class BluetoothSidebar(unittest.TestCase):
      colLayer3Active:"cyan", colOnLayer3:"black", colOnSurface:"black", colOnSurfaceVariant:"black",
      colPrimary:"blue", colPrimaryHover:"navy", colPrimaryActive:"blue", colOnPrimary:"white",
      colPrimaryContainer:"cyan", colOnPrimaryContainer:"navy", colSecondaryContainer:"grey",
+     colSecondaryContainerHover:"silver", colSecondaryContainerActive:"white",
      colOnSecondaryContainer:"black", colSubtext:"grey", colError:"red", colErrorHover:"red",
      colErrorActive:"red", colOnError:"white"
  })
  property var m3colors: ({m3outline: "grey", m3surfaceContainerHigh: "white"})
- property var rounding: ({screenRounding: 20, large: 24, small: 8, full: 999})
+ property var rounding: ({screenRounding: 20, large: 24, normal: 12, small: 8, full: 999})
  property var animationCurves: ({standardDecel: [0,0,1,1,1,1]})
  property QtObject animation: QtObject {
    property QtObject elementMoveEnter: QtObject { property int type: Easing.Linear }
    property QtObject elementMoveFast: QtObject {
+     property var bezierCurve: [0,0,1,1,1,1]
      property int duration: Appearance.reduceMotion ? 0 : 60
      property Component numberAnimation: Component { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
      property Component colorAnimation: Component { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
@@ -95,6 +109,9 @@ TestCase {
     component Device: QtObject {
         property string name: "A very long device name that must be elided on a narrow sidebar"
         property string icon: ""
+        property string address: ""
+        property var adapter: null
+        property bool bonded: paired
         property bool connected: state === BluetoothDeviceState.Connected
         property bool paired: true
         property bool pairing: false
@@ -108,6 +125,23 @@ TestCase {
     }
     Device { id: headset }
     Device { id: other }
+    Device { id: duplicate; paired: false; address: "AA:BB:CC:DD:EE:FF" }
+    QtObject {
+        id: usb
+        property string name: "USB"
+        property string adapterId: "hci0"
+        property bool discovering: false
+        property bool enabled: true
+        property var devices: ({values:[headset]})
+    }
+    QtObject {
+        id: internal
+        property string name: "Built in"
+        property string adapterId: "hci1"
+        property bool discovering: false
+        property bool enabled: true
+        property var devices: ({values:[other,duplicate]})
+    }
     Column {
         id: rows
         width: parent.width
@@ -117,6 +151,18 @@ TestCase {
     function init() {
         Appearance.reduceMotion = false
         BluetoothStatus.enabled = true
+        BluetoothStatus.devices = []
+        BluetoothStatus.adapters = []
+        BluetoothStatus.activeAdapter = null
+        headset.adapter = usb
+        headset.address = "AA:BB:CC:DD:EE:FF"
+        duplicate.adapter = internal
+        other.adapter = internal
+        duplicate.attempts = 0
+        duplicate.paired = false
+        usb.enabled = true
+        internal.enabled = true
+        internal.discovering = false
         row.device = null
         findChild(row, "actionDeadline").interval = 25000
         headset.state = BluetoothDeviceState.Disconnected
@@ -153,11 +199,161 @@ TestCase {
         headset.state = BluetoothDeviceState.Connected
         wait(60)
         compare(list.count, 2)
+        compare(list.itemAt(0).device, other, "wait for the connection to settle")
+        tryVerify(() => list.itemAt(0).device === headset, 3000)
         compare(list.itemAt(0).device, headset)
         compare(list.itemAt(1).device, other)
         verify(list.itemAt(1).y >= list.itemAt(0).height)
         BluetoothStatus.devices = []
         tryCompare(list, "count", 0)
+    }
+    function test_adapterChoiceAndScan() {
+        BluetoothStatus.adapters = [usb]
+        BluetoothStatus.selectAdapter("hci0")
+        const dialog = createTemporaryObject(panel, this)
+        wait(100)
+        const selector = findChild(dialog, "bluetoothAdapter")
+        verify(!!selector)
+        verify(!selector.visible)
+        BluetoothStatus.adapters = [internal, usb]
+        tryCompare(selector, "visible", true)
+        verify(selector.currentText.includes("hci0"))
+        mouseClick(selector)
+        tryCompare(selector.popup, "opened", true)
+        const second = selector.popup.contentItem.itemAtIndex(1)
+        verify(!!second)
+        mouseClick(second)
+        tryCompare(selector.popup, "opened", false)
+        verify(selector.currentText.includes("hci1"))
+        compare(BluetoothStatus.activeAdapter, internal)
+        compare(findChild(dialog, "bluetoothRows").count, 2)
+        internal.enabled = false
+        verify(selector.currentText.includes("hci1") && selector.currentText.includes("Off"))
+        internal.enabled = true
+        verify(selector.currentText.includes("hci1") && !selector.currentText.includes("Off"))
+        internal.discovering = true
+        usb.enabled = false
+        selector.activated(selector.model.findIndex(a => a.adapterId === "hci0"))
+        verify(!internal.discovering)
+        compare(BluetoothStatus.activeAdapter, usb)
+        verify(!usb.enabled)
+        compare(headset.attempts, 0)
+        compare(duplicate.attempts, 0)
+    }
+    function test_connectWithBondedAdapter() {
+        BluetoothStatus.adapters = [internal, usb]
+        BluetoothStatus.selectAdapter("hci1")
+        const dialog = createTemporaryObject(panel, this)
+        wait(120)
+        const list = findChild(dialog, "bluetoothRows")
+        const stale = list.itemAt(1)
+        compare(stale.device, duplicate)
+        stale.expanded = true
+        const action = findChild(stale, "connectionAction")
+        verify(action.buttonText.includes("hci0"))
+        action.click()
+        tryCompare(headset, "attempts", 1)
+        compare(duplicate.attempts, 0)
+        compare(BluetoothStatus.activeAdapter, usb)
+        tryCompare(list.itemAt(0), "pendingAction", "connect")
+        verify(list.itemAt(0).expanded)
+    }
+    function test_connectedElsewhereOnlySelects() {
+        BluetoothStatus.adapters = [internal, usb]
+        headset.state = BluetoothDeviceState.Connected
+        BluetoothStatus.selectAdapter("hci1")
+        const dialog = createTemporaryObject(panel, this)
+        wait(100)
+        const stale = findChild(dialog, "bluetoothRows").itemAt(1)
+        stale.expanded = true
+        verify(stale.statusText.includes("hci0"))
+        findChild(stale, "connectionAction").click()
+        wait(100)
+        compare(BluetoothStatus.activeAdapter, usb)
+        compare(duplicate.attempts, 0)
+        compare(headset.attempts, 0)
+        const active = findChild(dialog, "bluetoothRows").itemAt(0)
+        compare(active.device, headset)
+        compare(active.statusText, "Connected")
+    }
+    function test_sameNameDifferentAddressStaysLocal() {
+        headset.address = "AA:BB:CC:DD:EE:01"
+        BluetoothStatus.adapters = [internal, usb]
+        BluetoothStatus.selectAdapter("hci1")
+        const dialog = createTemporaryObject(panel, this)
+        const local = findChild(dialog, "bluetoothRows").itemAt(1)
+        compare(local.device.name, headset.name)
+        verify(!local.otherPairing)
+        local.expanded = true
+        findChild(local, "connectionAction").click()
+        compare(duplicate.attempts, 1)
+        compare(headset.attempts, 0)
+        compare(BluetoothStatus.activeAdapter, internal)
+    }
+    function test_disabledAlternateOnlySelects() {
+        usb.enabled = false
+        BluetoothStatus.adapters = [internal, usb]
+        BluetoothStatus.selectAdapter("hci1")
+        const dialog = createTemporaryObject(panel, this)
+        const local = findChild(dialog, "bluetoothRows").itemAt(1)
+        local.expanded = true
+        const action = findChild(local, "connectionAction")
+        compare(action.buttonText, "Use hci0")
+        action.click()
+        wait(80)
+        compare(BluetoothStatus.activeAdapter, usb)
+        verify(!usb.enabled)
+        compare(headset.attempts, 0)
+        compare(duplicate.attempts, 0)
+    }
+    function test_explicitPairingWins() {
+        duplicate.paired = true
+        BluetoothStatus.adapters = [internal, usb]
+        BluetoothStatus.selectAdapter("hci1")
+        const dialog = createTemporaryObject(panel, this)
+        wait(110)
+        const local = findChild(dialog, "bluetoothRows").itemAt(1)
+        compare(local.device, duplicate)
+        local.expanded = true
+        findChild(local, "connectionAction").click()
+        compare(duplicate.attempts, 1)
+        compare(headset.attempts, 0)
+        compare(BluetoothStatus.activeAdapter, internal)
+    }
+    function test_scanDoesNotDelayConfirmedConnection() {
+        BluetoothStatus.devices = [other, headset]
+        const dialog = createTemporaryObject(panel, this)
+        const list = findChild(dialog, "bluetoothRows")
+        headset.state = BluetoothDeviceState.Connected
+        for (let i = 0; i < 4; i++) {
+            wait(480)
+            BluetoothStatus.devices = i % 2 ? [other, headset] : [other, headset, duplicate]
+        }
+        compare(list.itemAt(0).device, headset)
+        verify(list.itemAt(0).connected)
+    }
+    function test_shortConnectionDoesNotMoveOrLoseRetry() {
+        BluetoothStatus.devices = [other, headset]
+        const dialog = createTemporaryObject(panel, this)
+        wait(120)
+        const list = findChild(dialog, "bluetoothRows")
+        const item = list.itemAt(1)
+        item.expanded = true
+        findChild(item,"connectionAction").click()
+        headset.state = BluetoothDeviceState.Connecting
+        headset.state = BluetoothDeviceState.Connected
+        wait(200)
+        compare(list.itemAt(1), item)
+        verify(item.busy)
+        headset.state = BluetoothDeviceState.Disconnected
+        wait(100)
+        compare(list.itemAt(1), item)
+        verify(item.expanded)
+        compare(findChild(item,"connectionAction").buttonText, "Retry")
+        headset.state = BluetoothDeviceState.Connecting
+        BluetoothStatus.devices = []
+        wait(80)
+        compare(list.count, 0)
     }
     function test_clickImmediateAndSuccess() {
         const button = findChild(row, "connectionAction")

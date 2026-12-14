@@ -12,9 +12,96 @@ import Quickshell
 
 SidebarDialog {
     id: root
-    backgroundHeight: devices.count > 3 || scanning ? 600 : 392
+    backgroundHeight: devices.count > 3 || scanning ? 600 : root.cards.length > 1 ? 416 : 392
 
-    readonly property bool scanning: BluetoothStatus.activeAdapter?.discovering ?? false
+    readonly property var activeCard: BluetoothStatus.activeAdapter
+    readonly property bool scanning: activeCard?.discovering ?? false
+    readonly property var cards: BluetoothStatus.adapters.slice()
+        .sort((a, b) => a.adapterId.localeCompare(b.adapterId))
+    function isLinked(device) {
+        return device.connected && device.state === BluetoothDeviceState.Connected;
+    }
+    function sameLinks(a, b) {
+        return a.length === b.length && a.every(device => b.includes(device));
+    }
+    readonly property var linked: BluetoothStatus.devices.filter(isLinked)
+    property var confirmed: []
+
+    // A controller may briefly report a link before authentication fails.
+    // Keep the same delegates and their Retry state until the link settles.
+    readonly property var orderedDevices: BluetoothStatus.enabled ? BluetoothStatus.devices.slice().sort((a, b) => {
+        const aConnected = confirmed.includes(a);
+        const bConnected = confirmed.includes(b);
+        if (aConnected !== bConnected) return aConnected ? -1 : 1;
+        if (!aConnected && a.paired !== b.paired) return a.paired ? -1 : 1;
+        return BluetoothStatus.sortFunction(a, b);
+    }) : []
+
+    readonly property Timer settleLinks: Timer {
+        interval: 1500
+        property var pending: []
+        onTriggered: if (!root.sameLinks(root.linked, root.confirmed)) root.confirmed = root.linked
+    }
+    onLinkedChanged: {
+        // Discovering unrelated devices must not restart the confirmation delay.
+        if (sameLinks(linked, settleLinks.pending)) return;
+        settleLinks.pending = linked;
+        settleLinks.restart();
+    }
+    onActiveCardChanged: confirmed = activeCard?.devices.values.filter(isLinked) ?? []
+    onShowChanged: if (show) confirmed = linked
+    Component.onCompleted: confirmed = linked
+
+    function selectCard(adapterId) {
+        if (adapterId === activeCard?.adapterId) return true;
+        if (!cards.some(card => card.adapterId === adapterId)) return false;
+        if (scanning) BluetoothStatus.setDiscovering(false);
+        return BluetoothStatus.selectAdapter(adapterId);
+    }
+
+    // Match by address, never display name. If both cards have a bond, the
+    // selected card wins. Pair and Forget always act on the selected card.
+    function otherPairing(device) {
+        if (!device?.address || device.connected || device.paired || device.bonded) return null;
+        let paired = null;
+        for (const card of cards) {
+            if (card === activeCard) continue;
+            const match = card.devices.values.find(d => d.address === device.address && (d.paired || d.bonded));
+            if (match?.connected) return match;
+            if (match && (!paired || (card.enabled && !paired.adapter?.enabled))) paired = match;
+        }
+        return paired;
+    }
+
+    function usePairing(target) {
+        const card = target?.adapter;
+        if (!card) return;
+        const connect = card.enabled && !target.connected && target.state === BluetoothDeviceState.Disconnected;
+        if (!selectCard(card.adapterId)) return;
+        // The old row is gone. Let the new adapter's own row handle the request.
+        afterSwitch.targetDevice = target;
+        afterSwitch.shouldConnect = connect;
+        afterSwitch.restart();
+    }
+
+    readonly property Timer afterSwitch: Timer {
+        interval: 0
+        property var targetDevice: null
+        property bool shouldConnect: false
+        onTriggered: {
+            const target = targetDevice;
+            targetDevice = null;
+            if (!target || target.adapter !== root.activeCard || !root.show) return;
+            for (let i = 0; i < devices.count; i++) {
+                const row = devices.itemAt(i);
+                if (row?.device !== target) continue;
+                row.expanded = true;
+                if (shouldConnect && !target.connected && (target.paired || target.bonded))
+                    row.request("connect");
+                break;
+            }
+        }
+    }
 
     RowLayout {
         Layout.fillWidth: true
@@ -27,6 +114,22 @@ SidebarDialog {
             buttonText: root.scanning ? Translation.tr("Stop") : Translation.tr("Scan")
             onClicked: BluetoothStatus.toggleDiscovering()
         }
+    }
+    StyledComboBox {
+        id: adapterPicker
+        objectName: "bluetoothAdapter"
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        visible: root.cards.length > 1
+        Accessible.name: Translation.tr("Bluetooth adapter")
+        buttonIcon: "settings_bluetooth"
+        textRole: "displayName"
+        model: root.cards.map(card => ({
+            adapterId: card.adapterId,
+            displayName: [card.adapterId, card.name, card.enabled ? "" : Translation.tr("Off")].filter(Boolean).join(" · ")
+        }))
+        currentIndex: adapterPicker.model.findIndex(card => card.adapterId === root.activeCard?.adapterId)
+        onActivated: index => root.selectCard(model[index].adapterId)
     }
     WindowDialogSeparator {
         visible: !root.scanning || Appearance.reduceMotion
@@ -61,11 +164,14 @@ SidebarDialog {
                 id: devices
                 objectName: "bluetoothRows"
                 model: ScriptModel {
-                    values: BluetoothStatus.enabled ? BluetoothStatus.friendlyDeviceList : []
+                    values: root.orderedDevices
                 }
                 delegate: BluetoothDeviceItem {
                     required property BluetoothDevice modelData
                     device: modelData
+                    linkConfirmed: root.confirmed.includes(modelData)
+                    otherPairing: root.otherPairing(modelData)
+                    onUsePairing: target => root.usePairing(target)
                     width: deviceColumn.width
                 }
             }

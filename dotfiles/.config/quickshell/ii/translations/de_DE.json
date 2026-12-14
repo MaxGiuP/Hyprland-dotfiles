@@ -1707,5 +1707,10 @@
   "No events in the next %1 days": "Keine Termine in den nächsten %1 Tagen",
   "Use a public HTTPS feed URL (port 443).": "Gib eine öffentliche HTTPS-Feed-Adresse ein (Port 443).",
   "Could not read feed results.": "Die Feed-Daten konnten nicht gelesen werden.",
-  "Choose at most two feeds.": "Wähle höchstens zwei Feeds aus."
+  "Choose at most two feeds.": "Wähle höchstens zwei Feeds aus.",
+  "Bluetooth adapter": "Bluetooth-Adapter",
+  "Connected via %1": "Über %1 verbunden",
+  "Paired on %1": "Mit %1 gekoppelt",
+  "Use %1": "%1 verwenden",
+  "Connect via %1": "Über %1 verbinden"
 }

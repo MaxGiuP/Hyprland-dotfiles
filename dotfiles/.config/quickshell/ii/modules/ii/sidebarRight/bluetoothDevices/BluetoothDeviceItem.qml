@@ -12,13 +12,18 @@ RippleButton {
     required property var device
     property bool expanded: false
     property bool showExpansionIndicator: true
-    readonly property bool connected: device?.connected ?? false
+    property bool linkConfirmed: true
+    property var otherPairing: null
+    signal usePairing(var target)
+    readonly property string pairedCard: otherPairing?.adapter?.adapterId ?? ""
+    readonly property bool connected: !!device?.connected && linkConfirmed
     readonly property bool paired: device?.paired ?? false
     readonly property string nativeAction: {
         if (!device || !BluetoothStatus.enabled) return "";
         if (device.pairing) return "pair";
         if (device.state === BluetoothDeviceState.Connecting) return "connect";
         if (device.state === BluetoothDeviceState.Disconnecting) return "disconnect";
+        if (device.connected && !linkConfirmed) return "connect";
         return "";
     }
     property string pendingAction: ""
@@ -40,6 +45,8 @@ RippleButton {
         case "disconnect": return Translation.tr("Couldn’t disconnect");
         case "forget": return Translation.tr("Couldn’t forget device");
         }
+        if (pairedCard) return (otherPairing.connected ? Translation.tr("Connected via %1")
+            : Translation.tr("Paired on %1")).arg(pairedCard);
         const label = connected ? Translation.tr("Connected") :
             paired ? Translation.tr("Paired") : Translation.tr("Available");
         return device?.batteryAvailable ? label + "  ·  " + Math.round(device.battery * 100) + "%" : label;
@@ -87,10 +94,16 @@ RippleButton {
             failedAction = "";
             if (nativeAction === pendingAction) transitionSeen = true;
         }
-        Qt.callLater(root.reconcile);
+        reconcileTimer.restart();
     }
-    onConnectedChanged: Qt.callLater(root.reconcile)
-    onPairedChanged: Qt.callLater(root.reconcile)
+    // This callback must die with the delegate on removal or adapter changes.
+    Timer {
+        id: reconcileTimer
+        interval: 0
+        onTriggered: root.reconcile()
+    }
+    onConnectedChanged: reconcileTimer.restart()
+    onPairedChanged: reconcileTimer.restart()
     onDeviceChanged: finish()
     Connections {
         target: BluetoothStatus
@@ -218,9 +231,19 @@ RippleButton {
                     colBackgroundHover: Appearance.colors.colPrimaryHover
                     colRipple: Appearance.colors.colPrimaryActive
                     colText: enabled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
-                    buttonText: !root.busy && (root.failedAction === "connect" || root.failedAction === "disconnect")
-                        ? Translation.tr("Retry") : root.connected ? Translation.tr("Disconnect") : Translation.tr("Connect")
-                    onClicked: root.request(root.connected ? "disconnect" : "connect")
+                    buttonText: {
+                        if (root.pairedCard) {
+                            const selectOnly = root.otherPairing.connected || !root.otherPairing.adapter.enabled;
+                            return (selectOnly ? Translation.tr("Use %1") : Translation.tr("Connect via %1")).arg(root.pairedCard);
+                        }
+                        if (!root.busy && (root.failedAction === "connect" || root.failedAction === "disconnect"))
+                            return Translation.tr("Retry");
+                        return root.connected ? Translation.tr("Disconnect") : Translation.tr("Connect");
+                    }
+                    onClicked: {
+                        if (root.pairedCard) root.usePairing(root.otherPairing);
+                        else root.request(root.connected ? "disconnect" : "connect");
+                    }
                 }
 
                 DialogButton {
