@@ -10,11 +10,11 @@
 A personal **Hyprland** desktop built on [end-4’s Illogical Impulse](https://github.com/end-4/dots-hyprland). Quickshell puts your agenda, tasks and tools on the left, with audio, Bluetooth and notifications on the right. Both sidebars open on the monitor under your pointer.
 
 <p align="center">
-  <a href="images/sidebar/today.png"><img src="images/sidebar/today.png" width="32%" alt="Today sidebar with upcoming events, quick tasks and a focus timer"></a>
+  <a href="images/sidebar/today.png"><img src="images/sidebar/today.png" width="32%" alt="Today with market charts, quick tasks, upcoming events and a focus timer"></a>
   <a href="images/sidebar/tasks.png"><img src="images/sidebar/tasks.png" width="32%" alt="Tasks sidebar with a Kanban board, activity and events"></a>
   <a href="images/sidebar/calculator.png"><img src="images/sidebar/calculator.png" width="32%" alt="Scientific calculator in the Tools sidebar"></a>
 </p>
-<p align="center"><sub>Sample tasks and events &nbsp; · &nbsp; <a href="images/sidebar/board.png">Expanded board</a></sub></p>
+<p align="center"><sub>Sample tasks, events and market quotes &nbsp; · &nbsp; <a href="images/sidebar/board.png">Expanded board</a></sub></p>
 
 ## Get started
 
@@ -40,6 +40,7 @@ Run `bash install.sh` as your desktop user, choose which groups to install, then
 | <kbd>Super</kbd> + <kbd>A</kbd> | Toggle the left sidebar on the last page you used |
 | <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd> | Switch between the compact and expanded sidebar |
 | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>A</kbd> | Pin or unpin the left sidebar |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Search the current board, activity, events or tools |
 | <kbd>Super</kbd> + <kbd>N</kbd> | Open quick settings and notifications |
 | <kbd>Super</kbd> + <kbd>I</kbd> | Open desktop settings |
 | <kbd>Super</kbd> + <kbd>/</kbd> | Show the shortcut sheet |

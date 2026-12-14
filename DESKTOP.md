@@ -10,9 +10,19 @@ Use **Super+Shift+A** to change the width and **Super+Alt+A** to pin or unpin th
 
 ## Tasks and tools
 
-The left sidebar opens on the last page used. New profiles start on Today. Use the arrow keys in the navigation rail, Ctrl+Page Up or Ctrl+Page Down to switch pages, and Alt+Left to return from a tool. The rail moves above the content at narrow widths. Today supports quick tasks, notes and three pinned shortcuts. Settings → Sidebar dashboard controls card order and visibility. News and market cards request updates while visible.
+The left sidebar opens on the last page used. New profiles start on Today. Use the arrow keys in the navigation rail, Ctrl+Page Up or Ctrl+Page Down to switch pages, and Alt+Left to return from a tool. The rail moves above the content at narrow widths.
+
+**Today** shows up to four tasks and three calendar events. It includes work in progress, deadlines within a week either side of today, and undated local tasks added or edited today. Use **All tasks** for the full board. You can also capture a quick task, open a note or pin three shortcuts.
+
+**Events** shows calendar appointments for the next 7, 30 or 90 days. Task deadlines stay on the board. In Board, Activity, Events or Tools, press **Ctrl+F** to filter the current view and **Esc** to close search. A task draft stays in place while you search.
 
 The optional Jev task check runs only when you press Check on a draft. That sends the draft to TypeSafe. The helper needs a separate local key and a build with `sh scripts/desktop_expansion/jev/build.sh` from the Quickshell configuration directory. Disable the feature in Sidebar dashboard to hide it.
+
+### Market watchlist
+
+In **Settings → Sidebar dashboard**, enable **Market watchlist** and move it to the top to put it under the date on Today. New profiles start with the watchlist off. The initial list includes the FTSE 100, S&P 500 and Nasdaq Composite. Use the sliders on the card to enter up to eight Yahoo Finance symbols.
+
+Each row shows a month of prices and the percentage change from the previous close. Quotes can be delayed. Check the time beside each symbol, especially outside trading hours. The card requests updates every 15 minutes while visible. Click refresh to check sooner.
 
 ## Bluetooth
 
@@ -49,6 +59,9 @@ Run the sidebar interaction tests with Quickshell, Qt 6 and Python 3. The recove
 ```sh
 python dotfiles/.config/quickshell/ii/scripts/tests/bluetooth_sidebar.py
 python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_left_layout.py
+python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_fields.py
+python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_home.py
+python dotfiles/.config/quickshell/ii/scripts/tests/market_quotes.py
 python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_right_layout.py
 python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_screen.py
 python tests/test_nvme_health.py
