@@ -314,6 +314,9 @@ Scope {
     Connections {
         target: GlobalStates
         function onSidebarLeftOpenChanged() {
+            // Keep the current scroll position and focused editor when pinning.
+            if (GlobalStates.sidebarLeftOpen)
+                Qt.callLater(root.focusSidebarContent);
             if (!GlobalStates.sidebarLeftOpen && root.pin) {
                 root.schedulePinnedReservationClear(root.pinnedScreenName);
                 root.pin = false;
@@ -339,25 +342,9 @@ Scope {
             property HyprlandMonitor monitor: Hyprland.monitorFor(modelData)
             property string screenName: monitor?.name ?? modelData?.name ?? ""
             readonly property real outerGap: Appearance.sizes.hyprlandGapsOut
-            readonly property real fullTopBarHeight: (!Config.options.bar.bottom && GlobalStates.barOpen)
-                ? (Appearance.sizes.barHeight + Appearance.rounding.screenRounding)
-                : 0
-            readonly property real topBarOvershoot: (!Config.options.bar.bottom && GlobalStates.barOpen)
-                ? Math.max(0, (Appearance.sizes.barHeight + Appearance.rounding.screenRounding)
-                    - (Appearance.sizes.baseBarHeight
-                        + (Config.options.bar.cornerStyle === 1 ? Appearance.sizes.hyprlandGapsOut : 0)))
-                : 0
-            readonly property real pinnedWindowTopGap: (!Config.options.bar.bottom && GlobalStates.barOpen)
-                ? Appearance.sizes.barHeight
-                : outerGap
             property bool pinnedOnThisScreen: !root.detach
                 && root.pin
                 && screenName === root.pinnedScreenName
-            readonly property real topClearance: outerGap
-            readonly property real pinnedTopClearance: 0
-            readonly property real pinnedBottomClearance: outerGap
-            readonly property real flyoutTopClearance: topClearance
-            readonly property real flyoutBottomClearance: outerGap
             property bool flyoutOpen: !root.detach
                 && !root.pin
                 && GlobalStates.sidebarLeftOpen
@@ -440,10 +427,6 @@ Scope {
                     bottom: true
                 }
 
-                margins {
-                    top: screenScope.pinnedWindowOpen ? screenScope.pinnedWindowTopGap : 0
-                }
-
                 mask: Region {
                     item: sidebarLeftBackground
                 }
@@ -458,7 +441,6 @@ Scope {
                                 if (!screenScope.flyoutOpen)
                                     return;
                                 panelWindow.syncFocusGrab();
-                                root.focusSidebarContent();
                             });
                         } else
                             panelWindow.syncFocusGrab();
@@ -471,7 +453,6 @@ Scope {
                                 if (!screenScope.pinnedWindowOpen)
                                     return;
                                 panelWindow.syncFocusGrab();
-                                root.focusSidebarContent();
                             });
                         } else
                             panelWindow.syncFocusGrab();
@@ -526,14 +507,11 @@ Scope {
                         && (screenScope.flyoutOpen || screenScope.pinnedWindowOpen)
                     focus: true
                     x: screenScope.pinnedWindowOpen ? screenScope.outerGap : -root.sidebarWidth
-                    y: screenScope.pinnedWindowOpen ? screenScope.pinnedTopClearance : screenScope.flyoutTopClearance
+                    // ExclusionMode.Normal already places us inside the bar's work area.
+                    // Pinning only changes the left reservation, never the vertical inset.
+                    y: screenScope.outerGap
                     width: root.sidebarWidth
-                    height: Math.max(
-                        1,
-                        parent.height - y - (screenScope.pinnedWindowOpen
-                            ? screenScope.pinnedBottomClearance
-                            : screenScope.flyoutBottomClearance)
-                    )
+                    height: Math.max(1, parent.height - 2 * screenScope.outerGap)
                     color: Appearance.colors.colLayer0
                     border.width: 1
                     border.color: Appearance.colors.colLayer0Border
@@ -694,7 +672,7 @@ Scope {
         }
 
         function surface(name: string): bool {
-            if (!["today", "tasks", "tools", "assist"].includes(name)) return false;
+            if (!["today", "tasks", "activity", "events", "news", "tools", "assist"].includes(name)) return false;
             root.ensureSidebarContent();
             return root.sidebarContent.selectSurface(name);
         }

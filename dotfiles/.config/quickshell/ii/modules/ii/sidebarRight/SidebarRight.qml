@@ -208,6 +208,13 @@ Scope {
             GlobalStates.openCalendar();
         }
 
+        function agenda(): void {
+            UnifiedAgenda.clearFocusedDay();
+            Persistent.states.sidebar.bottomGroup.tab = 1;
+            Persistent.states.sidebar.bottomGroup.collapsed = false;
+            GlobalStates.openSidebarRight();
+        }
+
         function todo(): void {
             GlobalStates.openTodo();
         }

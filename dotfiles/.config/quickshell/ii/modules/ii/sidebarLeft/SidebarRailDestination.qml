@@ -9,9 +9,10 @@ T.AbstractButton {
     property string buttonText: ""
     property string iconName: ""
     property bool selected: false
+    property bool horizontal: false
     signal stepRequested(int delta)
     implicitWidth: 68
-    implicitHeight: 64
+    implicitHeight: horizontal ? 54 : 64
     hoverEnabled: true
     activeFocusOnTab: true
     Accessible.role: Accessible.PageTab
@@ -28,23 +29,33 @@ T.AbstractButton {
             event.accepted = true;
         }
     }
+    background: Rectangle {
+        radius: Appearance.rounding.normal
+        color: !root.horizontal ? "transparent"
+             : root.selected ? Appearance.colors.colSecondaryContainer
+             : root.hovered || root.down ? Appearance.colors.colLayer2Hover : "transparent"
+        border.width: root.horizontal && root.visualFocus ? 2 : 0
+        border.color: Appearance.colors.colPrimary
+        Behavior on color { ColorAnimation { duration: Appearance.reduceMotion ? 0 : 125 } }
+    }
     contentItem: ColumnLayout {
-        spacing: 3
+        spacing: root.horizontal ? 1 : 3
         Item { Layout.fillHeight: true }
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
             implicitWidth: Math.min(56, root.width)
-            implicitHeight: 32
+            implicitHeight: root.horizontal ? 24 : 32
             radius: 16
-            border.width: root.visualFocus ? 2 : 0
+            border.width: !root.horizontal && root.visualFocus ? 2 : 0
             border.color: Appearance.colors.colPrimary
-            color: root.selected ? Appearance.colors.colSecondaryContainer
+            color: root.horizontal ? "transparent"
+                 : root.selected ? Appearance.colors.colSecondaryContainer
                  : root.hovered || root.down ? Appearance.colors.colLayer2Hover : "transparent"
             Behavior on color { ColorAnimation { duration: Appearance.reduceMotion ? 0 : 125 } }
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: root.iconName
-                iconSize: 23
+                iconSize: root.horizontal ? 21 : 23
                 color: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.m3colors.m3onSurfaceVariant
             }
         }
@@ -54,7 +65,7 @@ T.AbstractButton {
             text: root.buttonText
             font.pixelSize: 12
             font.weight: root.selected ? Font.DemiBold : Font.Medium
-            color: root.selected ? Appearance.m3colors.m3onSurface : Appearance.m3colors.m3onSurfaceVariant
+            color: root.selected ? (root.horizontal ? Appearance.colors.colOnSecondaryContainer : Appearance.m3colors.m3onSurface) : Appearance.m3colors.m3onSurfaceVariant
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
         }

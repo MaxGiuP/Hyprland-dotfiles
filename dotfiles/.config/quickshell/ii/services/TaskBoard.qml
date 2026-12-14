@@ -29,6 +29,7 @@ Singleton {
         if (!["todo", "doing", "done"].includes(destination)) return false;
         const card = cards.find(item => item.key === key);
         if (!card) return false;
+        if (lane(card) === destination) return true;
         if (card.remote) {
             if (card.readOnly || !card.writable) { error = Translation.tr("This task is read only"); return false; }
             // Wait for authoritative refreshed remote state; never fake a successful completion.
@@ -38,15 +39,16 @@ Singleton {
         } else {
             const index = Todo.list.findIndex(item => `local:${item.id}` === key);
             if (destination === "done") Todo.markDone(index);
-            else Todo.markUnfinished(index);
+            else Todo.markUnfinished(index, destination === "doing" ? "started" : card.done ? "reopened" : "paused");
         }
         saveLane(key, destination);
         return true;
     }
-    function addTask(text) {
+    function addTask(text, notes = "", dueAt = 0) {
         const title = `${text ?? ""}`.trim();
-        if (!title) return false;
-        Todo.addTask(title);
+        if (!title || !Number.isFinite(dueAt) || dueAt < 0) return false;
+        error = "";
+        Todo.addTask(title, notes, dueAt);
         return true;
     }
     function addNoteText(text) {

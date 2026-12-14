@@ -21,6 +21,8 @@ ScrollView {
     Material.background: Appearance.colors.colLayer0
     Material.foreground: Appearance.m3colors.m3onSurface
     signal openTool(string id)
+    signal openNews()
+    signal openEvents(var eventItem)
     contentWidth: availableWidth
     readonly property var pinChoices: [
         {id:"calculator", title:Translation.tr("Calculator"), icon:"calculate", inline:true},
@@ -40,7 +42,10 @@ ScrollView {
             AgendaDates.sortTime(card.dueAt, card.dateOnly) < end))
             .sort((a, b) => AgendaDates.sortTime(a.dueAt, a.dateOnly) - AgendaDates.sortTime(b.dueAt, b.dateOnly));
     }
-    readonly property var nextEvents: UnifiedAgenda.agendaItems.filter(item => item.kind === "event").slice(0, 3)
+    readonly property var nextEvents: UnifiedAgenda.agendaItems
+        .filter(item => item.kind === "event")
+        .sort((a, b) => AgendaDates.sortTime(a.timestamp, a.allDay) - AgendaDates.sortTime(b.timestamp, b.allDay))
+        .slice(0, 3)
     function eventDateLabel(item) {
         const date = AgendaDates.displayDate(item.timestamp, item.allDay);
         return date.toLocaleString(Translation.locale, item.allDay ? "ddd d MMM" : "ddd d MMM HH:mm");
@@ -75,6 +80,8 @@ ScrollView {
         spacing: 10
         SidebarTodayHero {
             Layout.fillWidth: true
+            Layout.margins: 12
+            Layout.bottomMargin: 0
             weekday: root.now.toLocaleDateString(Translation.locale, "dddd")
             dateText: root.now.toLocaleDateString(Translation.locale, Translation.locale.name.startsWith("de") ? "d. MMMM" : "d MMMM")
         }
@@ -89,10 +96,9 @@ ScrollView {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.fillHeight: false
-                implicitHeight: 52
+                implicitHeight: 44
                 Material.containerStyle: Material.Filled
-                topPadding: 20
-                bottomPadding: 6
+                padding: 10
                 color: Appearance.m3colors.m3onSurface
                 placeholderText: Translation.tr("Quick task…")
                 placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
@@ -111,7 +117,8 @@ ScrollView {
                 objectName: "todayAdd"
                 actionStyle: "filled"
                 iconName: "add"
-                iconOnly: root.availableWidth < 408
+                iconOnly: root.availableWidth < 496
+                enabled: capture.text.trim().length > 0
                 buttonText: Translation.tr("Add")
                 onClicked: if (TaskBoard.addTask(capture.text)) capture.clear()
             }
@@ -156,7 +163,21 @@ ScrollView {
                     spacing: 2
                     RowLayout {
                         Layout.fillWidth: true
-                        SidebarSectionTitle { Layout.leftMargin: 6; text: Translation.tr("Up next") }
+                        MaterialSymbol {
+                            Layout.leftMargin: 6
+                            text: "event_upcoming"
+                            iconSize: 19
+                            color: Appearance.colors.colPrimary
+                        }
+                        SidebarSectionTitle { text: Translation.tr("Up next") }
+                        SidebarActionButton {
+                            objectName: "todayEvents"
+                            actionStyle: "text"
+                            iconName: "arrow_forward"
+                            iconOnly: root.narrow || root.wide
+                            buttonText: Translation.tr("Events")
+                            onClicked: root.openEvents(null)
+                        }
                         SidebarActionButton {
                             objectName: "todayCalendar"
                             actionStyle: "text"
@@ -170,7 +191,9 @@ ScrollView {
                         visible: root.nextEvents.length === 0
                         Layout.leftMargin: 6
                         Layout.bottomMargin: 6
-                        text: Translation.tr("No upcoming events")
+                        text: UnifiedAgenda.loading ? Translation.tr("Loading events…")
+                            : UnifiedAgenda.lastError ? Translation.tr("Calendar sync failed")
+                            : Translation.tr("No upcoming events this week.")
                     }
                     Repeater {
                         model: root.nextEvents
@@ -185,7 +208,7 @@ ScrollView {
                             horizontalPadding: 6
                             actionStyle: "row"
                             buttonText: root.eventDateLabel(modelData) + " · " + modelData.title
-                            onClicked: UnifiedAgenda.openSidebarCalendar()
+                            onClicked: root.openEvents(modelData)
                             contentItem: ColumnLayout {
                                 id: eventLabels
                                 spacing: 3
@@ -225,16 +248,22 @@ ScrollView {
                     spacing: 4
                     RowLayout {
                         Layout.fillWidth: true
-                        SidebarSectionTitle {
+                        MaterialSymbol {
                             Layout.leftMargin: 6
-                            text: Translation.tr("Open tasks") + "  " + (UnifiedAgenda.openLocalTaskCount + UnifiedAgenda.openRemoteTaskCount)
+                            iconSize: 19
+                            text: "checklist"
+                            color: Appearance.colors.colPrimary
+                        }
+                        SidebarSectionTitle {
+                            objectName: "todayTaskCount"
+                            text: Translation.tr("Open tasks") + "  " + root.openTasks.length
                         }
                         SidebarActionButton {
                             objectName: "todayTasks"
                             actionStyle: "text"
                             iconName: "arrow_forward"
-                            iconOnly: true
-                            buttonText: Translation.tr("View all tasks")
+                            iconOnly: root.narrow || root.wide
+                            buttonText: Translation.tr("All tasks") + " (" + (UnifiedAgenda.openLocalTaskCount + UnifiedAgenda.openRemoteTaskCount) + ")"
                             onClicked: root.openTool("tasks")
                         }
                     }
@@ -254,8 +283,9 @@ ScrollView {
                                 Layout.preferredWidth: 40
                                 actionStyle: "text"
                                 iconOnly: true
-                                iconName: "radio_button_unchecked"
-                                Accessible.name: Translation.tr("Complete %1").arg(modelData.title)
+                                iconName: enabled ? "radio_button_unchecked" : "lock"
+                                buttonText: enabled ? Translation.tr("Complete %1").arg(modelData.title)
+                                    : Translation.tr("This task is read only")
                                 enabled: !modelData.remote || (!!modelData.writable && !modelData.readOnly)
                                 onClicked: TaskBoard.move(modelData.key, "done")
                             }
@@ -297,6 +327,7 @@ ScrollView {
             SidebarActionButton {
                 actionStyle: "tonal"
                 iconName: TimerService.countdownRunning ? "pause" : "play_arrow"
+                iconOnly: root.narrow
                 objectName: "todayTimer"
                 buttonText: TimerService.countdownRunning ? Translation.tr("Pause") : Translation.tr("Start")
                 onClicked: TimerService.toggleCountdown()
@@ -304,22 +335,23 @@ ScrollView {
             SidebarActionButton {
                 actionStyle: "text"
                 iconName: "restart_alt"
-                iconOnly: !root.wide
+                iconOnly: true
                 buttonText: Translation.tr("Reset")
                 onClicked: TimerService.resetCountdown()
             }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 16
-            Layout.rightMargin: 12
-            SidebarSectionTitle { text: Translation.tr("Pinned actions") }
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 20
+                color: Appearance.m3colors.m3outline
+                opacity: 0.35
+            }
             SidebarActionButton {
                 readonly property alias menu: pinMenu
                 actionStyle: "text"
-                iconName: "edit"
+                iconName: "bookmarks"
                 objectName: "pinEdit"
-                buttonText: Translation.tr("Edit")
+                iconOnly: root.availableWidth < 530
+                buttonText: Translation.tr("Pinned actions")
                 onClicked: pinMenu.open()
                 Menu {
                     id: pinMenu
@@ -370,12 +402,6 @@ ScrollView {
                 }
             }
         }
-        SidebarSectionTitle {
-            text: Translation.tr("Around you")
-            Layout.leftMargin: 16
-            Layout.topMargin: 6
-            visible: dashboard.cardIds.length > 0
-        }
         DashboardWidgets {
             id: dashboard
             objectName: "todayDashboard"
@@ -384,6 +410,7 @@ ScrollView {
             Layout.rightMargin: 12
             Layout.bottomMargin: 12
             panelActive: root.dashboardActive
+            onShowNews: root.openNews()
         }
     }
 }

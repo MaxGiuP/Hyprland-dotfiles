@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Qt5Compat.GraphicalEffects
 import qs.modules.common
 import qs.modules.common.widgets
 
@@ -12,11 +13,18 @@ Rectangle {
     readonly property alias imageStatus: wallpaper.status
     readonly property bool imageReady: wallpaper.status === Image.Ready
     readonly property color textColor: Appearance.m3colors.m3onSurface
-    readonly property color scrimColor: Appearance.colors.colLayer2
-    implicitHeight: Math.max(92, heading.implicitHeight + 28)
+    readonly property color scrimColor: Appearance.m3colors.m3surfaceContainerHighest
+    implicitHeight: Math.max(78, heading.implicitHeight + 26)
     radius: Appearance.rounding.normal
     color: Appearance.colors.colLayer2
-    clip: true
+    layer.enabled: root.imageReady
+    layer.effect: OpacityMask {
+        maskSource: Rectangle {
+            width: root.width
+            height: root.height
+            radius: root.radius
+        }
+    }
     Image {
         id: wallpaper
         objectName: "todayWallpaper"
@@ -34,7 +42,7 @@ Rectangle {
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0; color: root.scrimColor }
-            GradientStop { position: 0.67; color: root.scrimColor }
+            GradientStop { position: 0.40; color: root.scrimColor }
             GradientStop { position: 1; color: "transparent" }
         }
     }

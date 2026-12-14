@@ -65,4 +65,24 @@ TestCase {
 
         verify(AgendaDates.eventIntersectsRange(event, rangeStart, rangeEnd));
     }
+
+    function test_weekWindowCrossesNewYearWithoutMatchingOtherYears() {
+        const window = AgendaDates.dayWindow(localDate(2026, 11, 31), 7);
+        compare(window.start, localDate(2026, 11, 31, 0).getTime());
+        compare(window.end, localDate(2027, 0, 7, 0).getTime());
+        verify(!AgendaDates.eventIntersectsRange({ startAt: Date.UTC(2025, 11, 31), allDay: true }, window.start, window.end));
+        verify(AgendaDates.eventIntersectsRange({ startAt: Date.UTC(2027, 0, 1), allDay: true }, window.start, window.end));
+        verify(!AgendaDates.eventIntersectsRange({ startAt: Date.UTC(2027, 11, 31), allDay: true }, window.start, window.end));
+        verify(!AgendaDates.taskIntersectsRange({ dueAt: Date.UTC(2025, 11, 31), dateOnly: true }, window.start, window.end, true));
+        verify(AgendaDates.taskIntersectsRange({ dueAt: Date.UTC(2027, 0, 1), dateOnly: true }, window.start, window.end, true));
+        verify(!AgendaDates.taskIntersectsRange({ dueAt: Date.UTC(2027, 0, 7), dateOnly: true }, window.start, window.end, true));
+        verify(AgendaDates.taskIntersectsRange({ dueAt: 0 }, window.start, window.end, true));
+        verify(!AgendaDates.taskIntersectsRange({ dueAt: 0 }, window.start, window.end, false));
+    }
+
+    function test_weekWindowEndsAtLocalMidnightAcrossDaylightSaving() {
+        const window = AgendaDates.dayWindow(localDate(2026, 2, 28), 7);
+        compare(window.start, localDate(2026, 2, 28, 0).getTime());
+        compare(window.end, localDate(2026, 3, 4, 0).getTime());
+    }
 }

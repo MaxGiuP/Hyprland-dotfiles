@@ -20,7 +20,8 @@ Item {
     readonly property bool translatorEnabled: Config.options?.sidebar?.translator?.enable ?? false
     readonly property string currentSurface: navigation.surface
     readonly property string currentSubpage: navigation.subpage
-    readonly property bool compact: width < 420 || height < 306
+    readonly property bool compact: width < 560 || height < 370
+    property var pendingTaskView: null
     property bool restoring: false
     readonly property var tools: [
         {id:"calculator", title:Translation.tr("Calculator"), icon:"calculate", inline:true},
@@ -40,6 +41,7 @@ Item {
     readonly property var sections: [
         {id:"today", title:Translation.tr("Today"), icon:"today"},
         {id:"tasks", title:Translation.tr("Tasks"), icon:"checklist"},
+        {id:"news", title:Translation.tr("News"), icon:"newspaper"},
         {id:"tools", title:Translation.tr("Tools"), icon:"grid_view"},
         {id:"assist", title:Translation.tr("Assist"), icon:"assistant"}
     ]
@@ -59,12 +61,30 @@ Item {
         restoring = false;
     }
     function selectSurface(id) {
+        if (id === "events" || id === "activity") {
+            openTaskView(id);
+            return true;
+        }
         if (!navigation.surfaces.includes(id)) return false;
         railFocusIndex = -1;
+        pendingTaskView = null;
         navigation.select(id);
-        Qt.callLater(root.focusActiveItem);
+        if (pageLoader.status === Loader.Ready) root.focusActiveItem();
         return true;
     }
+    function openTaskView(tab, eventItem = null) {
+        railFocusIndex = -1;
+        pendingTaskView = { tab, eventItem };
+        navigation.select("tasks");
+        if (pageLoader.status === Loader.Ready) applyTaskView();
+    }
+    function applyTaskView() {
+        if (pendingTaskView && pageLoader.item?.showTab) {
+            pageLoader.item.showTab(pendingTaskView.tab, pendingTaskView.eventItem);
+            pendingTaskView = null;
+        }
+    }
+    onCurrentSurfaceChanged: if (currentSurface !== "tasks") pendingTaskView = null
     function step(delta) { navigation.step(delta); }
     function focusActiveItem() {
         const item = pageLoader.item;
@@ -73,7 +93,7 @@ Item {
     }
     function openTool(id) {
         railFocusIndex = -1;
-        if (id === "tasks") { navigation.select("tasks"); return; }
+        if (id === "tasks") { openTaskView("board"); return; }
         const tool = tools.find(item => item.id === id);
         if (!tool) return;
         if (tool.inline) navigation.open("tools", id);
@@ -109,6 +129,9 @@ Item {
         rowSpacing: 6
         GridLayout {
             objectName: "sidebarNavigationRail"
+            Layout.column: 0
+            Layout.row: root.compact ? 1 : 0
+            Layout.rowSpan: root.compact ? 1 : 2
             columns: root.compact ? root.sections.length : 1
             Layout.alignment: Qt.AlignTop
             Layout.fillWidth: root.compact
@@ -124,6 +147,8 @@ Item {
                     required property int index
                     objectName: "nav_" + modelData.id
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    horizontal: root.compact
                     buttonText: modelData.title
                     iconName: modelData.icon
                     selected: root.currentSurface === modelData.id
@@ -137,121 +162,136 @@ Item {
                 }
             }
         }
-        ColumnLayout {
+        RowLayout {
+            Layout.column: root.compact ? 0 : 1
+            Layout.row: 0
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            Layout.leftMargin: root.currentSubpage ? 0 : 10
             Layout.minimumWidth: 0
-            Layout.minimumHeight: 0
-            spacing: 6
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: root.currentSubpage ? 0 : 10
-                spacing: 2
-                SidebarActionButton {
-                    objectName: "sidebarBack"
-                    visible: root.currentSubpage !== ""
-                    actionStyle: "text"
-                    iconOnly: true
-                    iconName: "arrow_back"
-                    buttonText: Translation.tr("Back") + " (Alt+←)"
-                    onClicked: {
-                        root.railFocusIndex = -1;
-                        navigation.back();
-                    }
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: root.pageTitle
-                    font.pixelSize: 20
-                    font.weight: Font.DemiBold
-                    color: Appearance.m3colors.m3onSurface
-                    elide: Text.ElideRight
-                }
-                SidebarActionButton {
-                    objectName: "sidebarPin"
-                    iconOnly: true
-                    actionStyle: "row"
-                    iconName: "push_pin"
-                    toggled: root.scopeRoot.pin
-                    buttonText: (toggled ? Translation.tr("Unpin") : Translation.tr("Pin")) + " (Ctrl+P)"
-                    onClicked: root.scopeRoot.togglePin()
-                }
-                SidebarActionButton {
-                    objectName: "sidebarExtend"
-                    iconOnly: true
-                    actionStyle: "row"
-                    iconName: root.scopeRoot.extend ? "close_fullscreen" : "open_in_full"
-                    buttonText: (root.scopeRoot.extend ? Translation.tr("Collapse") : Translation.tr("Expand")) + " (Ctrl+O)"
-                    onClicked: root.scopeRoot.toggleExtend()
-                }
-                SidebarActionButton {
-                    objectName: "sidebarDetach"
-                    iconOnly: true
-                    actionStyle: "row"
-                    iconName: "open_in_new"
-                    toggled: root.scopeRoot.detach
-                    buttonText: (toggled ? Translation.tr("Dock") : Translation.tr("Detach")) + " (Ctrl+D)"
-                    onClicked: root.scopeRoot.toggleDetach()
+            spacing: 2
+            SidebarActionButton {
+                objectName: "sidebarBack"
+                visible: root.currentSubpage !== ""
+                actionStyle: "text"
+                iconOnly: true
+                iconName: "arrow_back"
+                buttonText: Translation.tr("Back") + " (Alt+←)"
+                onClicked: {
+                    root.railFocusIndex = -1;
+                    navigation.back();
                 }
             }
-            Rectangle {
+            StyledText {
+                objectName: "sidebarTitle"
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                radius: Appearance.rounding.normal
-                color: Appearance.colors.colLayer1
-                clip: true
-                Loader {
-                    id: pageLoader
-                    objectName: "sidebarPageLoader"
-                    anchors.fill: parent
-                    asynchronous: true
-                    sourceComponent: {
-                        if (root.currentSubpage === "calculator") return calculatorPage;
-                        if (root.currentSubpage === "translator" && root.translatorEnabled) return translatorPage;
-                        if (root.currentSubpage === "kde-connect") return kdePage;
-                        if (root.currentSubpage === "agents") return agentsPage;
-                        if (root.currentSubpage === "ai" && root.aiEnabled) return aiPage;
-                        if (root.currentSurface === "today") return todayPage;
-                        if (root.currentSurface === "tasks") return tasksPage;
-                        if (root.currentSurface === "tools") return toolsPage;
-                        return assistPage;
-                    }
-                    onLoaded: {
-                        pageEnter.restart();
-                        const requestedRailFocus = root.railFocusIndex;
-                        root.railFocusIndex = -1;
-                        if (root.panelActive) Qt.callLater(() => {
-                            if (requestedRailFocus >= 0) destinations.itemAt(requestedRailFocus)?.forceActiveFocus(Qt.TabFocusReason);
-                            else root.focusActiveItem();
-                        });
-                    }
-                    transform: Translate { id: pageOffset }
-                    ParallelAnimation {
-                        id: pageEnter
-                        NumberAnimation {
-                            target: pageLoader
-                            property: "opacity"
-                            from: 0
-                            to: 1
-                            duration: Appearance.reduceMotion ? 0 : 130
-                            easing.type: Easing.OutQuad
-                        }
-                        NumberAnimation {
-                            target: pageOffset
-                            property: "y"
-                            from: 6
-                            to: 0
-                            duration: Appearance.reduceMotion ? 0 : 170
-                            easing.type: Easing.OutCubic
-                        }
-                    }
+                Layout.minimumWidth: 0
+                text: root.pageTitle
+                font.pixelSize: 20
+                font.weight: Font.DemiBold
+                color: Appearance.m3colors.m3onSurface
+                elide: Text.ElideRight
+            }
+            SidebarActionButton {
+                objectName: "sidebarPin"
+                iconOnly: true
+                actionStyle: "row"
+                iconName: "push_pin"
+                toggled: root.scopeRoot.pin
+                buttonText: (toggled ? Translation.tr("Unpin") : Translation.tr("Pin")) + " (Ctrl+P)"
+                onClicked: root.scopeRoot.togglePin()
+            }
+            SidebarActionButton {
+                objectName: "sidebarExtend"
+                iconOnly: true
+                actionStyle: "row"
+                iconName: root.scopeRoot.extend ? "close_fullscreen" : "open_in_full"
+                buttonText: (root.scopeRoot.extend ? Translation.tr("Collapse") : Translation.tr("Expand")) + " (Ctrl+O)"
+                onClicked: root.scopeRoot.toggleExtend()
+            }
+            SidebarActionButton {
+                objectName: "sidebarDetach"
+                iconOnly: true
+                actionStyle: "row"
+                iconName: "open_in_new"
+                toggled: root.scopeRoot.detach
+                buttonText: (toggled ? Translation.tr("Dock") : Translation.tr("Detach")) + " (Ctrl+D)"
+                onClicked: root.scopeRoot.toggleDetach()
+            }
+        }
+        Rectangle {
+            Layout.column: root.compact ? 0 : 1
+            Layout.row: root.compact ? 2 : 1
+            Layout.minimumWidth: 0
+            Layout.minimumHeight: 0
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: Appearance.rounding.normal
+            color: Appearance.colors.colLayer1
+            clip: true
+            Loader {
+                id: pageLoader
+                objectName: "sidebarPageLoader"
+                anchors.fill: parent
+                asynchronous: true
+                sourceComponent: {
+                    if (root.currentSubpage === "calculator") return calculatorPage;
+                    if (root.currentSubpage === "translator" && root.translatorEnabled) return translatorPage;
+                    if (root.currentSubpage === "kde-connect") return kdePage;
+                    if (root.currentSubpage === "agents") return agentsPage;
+                    if (root.currentSubpage === "ai" && root.aiEnabled) return aiPage;
+                    if (root.currentSurface === "today") return todayPage;
+                    if (root.currentSurface === "tasks") return tasksPage;
+                    if (root.currentSurface === "news") return newsPage;
+                    if (root.currentSurface === "tools") return toolsPage;
+                    return assistPage;
+                }
+                onLoaded: {
+                    root.applyTaskView();
+                    pageEnter.restart();
+                    const requestedRailFocus = root.railFocusIndex;
+                    root.railFocusIndex = -1;
+                    if (root.panelActive) Qt.callLater(() => {
+                        if (requestedRailFocus >= 0) destinations.itemAt(requestedRailFocus)?.forceActiveFocus(Qt.TabFocusReason);
+                        else root.focusActiveItem();
+                    });
+                }
+                NumberAnimation {
+                    id: pageEnter
+                    target: pageLoader
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: Appearance.reduceMotion ? 0 : 130
+                    easing.type: Easing.OutQuad
                 }
             }
         }
     }
 
-    Component { id: todayPage; TodayPage { panelActive: root.panelActive; onOpenTool: id => root.openTool(id) } }
+    Component {
+        id: todayPage
+        TodayPage {
+            panelActive: root.panelActive
+            onOpenTool: id => root.openTool(id)
+            onOpenNews: root.selectSurface("news")
+            onOpenEvents: eventItem => root.openTaskView("events", eventItem)
+        }
+    }
+    Component {
+        id: newsPage
+        ScrollView {
+            id: newsView
+            contentWidth: availableWidth
+            clip: true
+            padding: 12
+            SidebarNewsCard {
+                objectName: "sidebarNews"
+                width: newsView.availableWidth
+                expanded: true
+                panelActive: root.panelActive
+            }
+        }
+    }
     Component { id: tasksPage; TaskBoardPage {} }
     Component {
         id: calculatorPage

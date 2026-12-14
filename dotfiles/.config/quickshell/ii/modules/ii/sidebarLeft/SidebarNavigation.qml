@@ -5,7 +5,7 @@ QtObject {
     required property var sidebarState
     property string surface: "today"
     property string subpage: ""
-    readonly property var surfaces: ["today", "tasks", "tools", "assist"]
+    readonly property var surfaces: ["today", "tasks", "news", "tools", "assist"]
     function restore() {
         const saved = sidebarState.leftTab;
         if (["calculator", "translator", "kde-connect"].includes(saved)) {
@@ -29,6 +29,6 @@ QtObject {
         select(surface);
     }
     function step(delta) {
-        select(surfaces[Math.max(0, Math.min(3, surfaces.indexOf(surface) + delta))]);
+        select(surfaces[Math.max(0, Math.min(surfaces.length - 1, surfaces.indexOf(surface) + delta))]);
     }
 }

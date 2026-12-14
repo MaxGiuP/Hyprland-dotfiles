@@ -1,3 +1,4 @@
+import ".."
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -60,17 +61,10 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        SecondaryTabBar {
+        SidebarTabBar {
             id: tabBar
+            tabs: root.tabButtonList
             currentIndex: swipeView.currentIndex
-
-            Repeater {
-                model: root.tabButtonList
-                delegate: SecondaryTabButton {
-                    buttonText: modelData.name
-                    buttonIcon: modelData.icon
-                }
-            }
         }
 
         SwipeView {

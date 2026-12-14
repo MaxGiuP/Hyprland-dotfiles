@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import qs
 import qs.services
@@ -10,8 +11,8 @@ Rectangle {
     id: root
 
     property bool panelActive: false
-    readonly property var weather: Weather.data ?? ({
-    })
+    property bool expanded: false
+    readonly property var weather: Weather.data ?? ({})
     readonly property bool available: !!weather.temp && weather.temp !== "--"
     readonly property var forecast: (weather.hourly ?? []).slice(0, 3)
 
@@ -78,154 +79,153 @@ Rectangle {
         if (["rainy", "thunderstorm", "weather_snowy"].includes(icon)) return "rain";
         return "cloud";
     }
+
     color: Appearance.colors.colLayer2
     radius: Appearance.rounding.normal
-    implicitHeight: content.implicitHeight + 24
+    implicitHeight: content.implicitHeight + 20
 
     ColumnLayout {
         id: content
-
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 10
         spacing: 6
-
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-            margins: 12
-        }
 
         RowLayout {
             Layout.fillWidth: true
-
+            Layout.leftMargin: 4
+            spacing: root.width < 340 ? 4 : 8
             Image {
                 objectName: "weatherIllustration"
-                Layout.preferredWidth: 80
-                Layout.preferredHeight: 62
+                Layout.preferredWidth: root.width < 340 ? 45 : 66
+                Layout.preferredHeight: 44
                 source: "assets/weather-" + root.illustration(root.weather.wCode, root.weather.isDay === false || root.weather.isDay === 0) + ".svg"
                 sourceSize: Qt.size(160, 124)
                 asynchronous: true
                 fillMode: Image.PreserveAspectFit
                 Accessible.name: root.conditions(root.weather.wCode).label
             }
-
-            StyledText {
+            ColumnLayout {
                 Layout.fillWidth: true
-                text: root.weather.city || Weather.city || Translation.tr("Weather")
-                elide: Text.ElideRight
-                color: Appearance.m3colors.m3onSurface
-                font.bold: true
+                Layout.minimumWidth: 0
+                spacing: 2
+                SidebarSectionTitle {
+                    text: root.weather.city || Weather.city || Translation.tr("Weather")
+                    textFormat: Text.PlainText
+                }
+                SidebarDetail {
+                    text: root.available ? root.conditions(root.weather.wCode).label : Translation.tr("Weather unavailable")
+                    maximumLineCount: root.expanded ? 3 : 1
+                    elide: Text.ElideRight
+                }
             }
-
-            SidebarActionButton {
-
-
-
-                implicitHeight: 40
-
-
-
-                actionStyle: "text"; iconName: "settings"; objectName: "weatherSettings"
-                buttonText: Translation.tr("Settings")
-                onClicked: GlobalStates.openSettingsPage("services", 1)
-            }
-
-        }
-
-        RowLayout {
             StyledText {
                 objectName: "weatherTemperature"
                 text: root.weather.temp || "--"
-                font.pixelSize: 28
+                font.pixelSize: root.width < 340 ? 22 : 27
+                font.weight: Font.Medium
                 color: Appearance.m3colors.m3onSurface
             }
-
-            StyledText {
-                text: root.available ? root.conditions(root.weather.wCode).label : Translation.tr("Weather unavailable")
-                color: Appearance.m3colors.m3onSurfaceVariant
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
+            SidebarActionButton {
+                objectName: "weatherRefresh"
+                actionStyle: "text"
+                iconOnly: true
+                iconName: "refresh"
+                buttonText: Translation.tr("Refresh weather")
+                enabled: root.panelActive
+                onClicked: Weather.getData()
             }
-
+            SidebarActionButton {
+                objectName: "weatherSettings"
+                actionStyle: "text"
+                iconOnly: true
+                iconName: "settings"
+                buttonText: Translation.tr("Settings")
+                onClicked: GlobalStates.openSettingsPage("services", 1)
+            }
         }
 
-        StyledText {
-            text: Translation.tr("Feels like %1 · Rain %2").arg(root.weather.tempFeelsLike || "--").arg(root.weather.precip || "--")
-            color: Appearance.m3colors.m3onSurfaceVariant
+        GridLayout {
             Layout.fillWidth: true
-            wrapMode: Text.Wrap
-        }
-
-        StyledText {
-            text: Translation.tr("Wind %1 · Humidity %2").arg(root.weather.wind || "--").arg(root.weather.humidity || "--")
-            color: Appearance.m3colors.m3onSurfaceVariant
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-
+            columns: 3
+            uniformCellWidths: true
+            columnSpacing: 4
+            visible: root.forecast.length > 0
             Repeater {
                 model: root.forecast
-
                 delegate: ColumnLayout {
+                    id: slot
+                    required property int index
                     required property var modelData
-
+                    objectName: "weatherForecast_" + index
                     Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-
-                    StyledText {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: modelData.time || "--"
-                        color: Appearance.m3colors.m3onSurfaceVariant
+                    Layout.minimumWidth: 0
+                    spacing: 2
+                    SidebarDetail {
+                        text: slot.modelData.time || "--"
+                        horizontalAlignment: Text.AlignHCenter
                     }
-
-                    MaterialSymbol {
+                    RowLayout {
                         Layout.alignment: Qt.AlignHCenter
-                        text: root.conditions(modelData.wCode).icon
-                        iconSize: 20
-                        color: Appearance.colors.colPrimary
+                        spacing: 5
+                        MaterialSymbol {
+                            text: root.conditions(slot.modelData.wCode).icon
+                            Accessible.name: root.conditions(slot.modelData.wCode).label
+                            iconSize: 22
+                            color: Appearance.colors.colPrimary
+                        }
+                        StyledText {
+                            text: slot.modelData.temp || "--"
+                            font.pixelSize: 14
+                            font.weight: Font.Medium
+                            color: Appearance.m3colors.m3onSurface
+                        }
                     }
-
-                    StyledText {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: modelData.temp || "--"
-                        color: Appearance.m3colors.m3onSurface
-                    }
-
                 }
-
             }
-
         }
 
-        StyledText {
+        SidebarDetail {
             visible: root.forecast.length === 0
             text: Translation.tr("Forecast unavailable")
-            color: Appearance.m3colors.m3onSurfaceVariant
-        }
-
-        StyledText {
-            text: Translation.tr("Updated %1 · existing weather service").arg(root.weather.lastRefresh || "--")
-            color: Appearance.m3colors.m3onSurfaceVariant
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            font.pixelSize: 11
+            Layout.leftMargin: 4
         }
 
         SidebarActionButton {
-
-
-
-            implicitHeight: 40
-
-
-
-            actionStyle: "text"; iconName: "refresh"; buttonText: Translation.tr("Refresh weather")
-            enabled: root.panelActive
-            onClicked: Weather.getData()
+            objectName: "weatherDetails"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            horizontalPadding: 6
+            actionStyle: "row"
+            buttonText: Translation.tr("Details") + " · " + (root.expanded ? Translation.tr("Collapse") : Translation.tr("Expand"))
+            implicitHeight: Math.max(40, contentItem.implicitHeight + 4)
+            onClicked: root.expanded = !root.expanded
+            contentItem: RowLayout {
+                SidebarDetail {
+                    text: Translation.tr("Feels like %1 · Rain %2").arg(root.weather.tempFeelsLike || "--").arg(root.weather.precip || "--")
+                }
+                MaterialSymbol {
+                    text: root.expanded ? "expand_less" : "expand_more"
+                    iconSize: 20
+                    color: Appearance.colors.colPrimary
+                }
+            }
         }
 
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            visible: root.expanded
+            spacing: 4
+            SidebarDetail {
+                text: Translation.tr("Wind %1 · Humidity %2").arg(root.weather.wind || "--").arg(root.weather.humidity || "--")
+            }
+            SidebarDetail {
+                text: Translation.tr("Updated %1").arg(root.weather.lastRefresh || "--")
+                font.pixelSize: 12
+            }
+        }
     }
-
 }

@@ -1,12 +1,11 @@
+import ".."
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import "../calendar/agenda_dates.js" as AgendaDates
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Quickshell
-import Quickshell.Io
 
 Item {
     id: root
@@ -15,101 +14,31 @@ Item {
         {"name": Translation.tr("Tasks"), "icon": "assignment"},
         {"name": Translation.tr("Mail"), "icon": "mail"}
     ]
-    property var remoteTasks: UnifiedAgenda.remoteTasks ?? []
     property var remoteEvents: UnifiedAgenda.remoteEvents ?? []
     property string lastError: UnifiedAgenda.mutationError || UnifiedAgenda.lastError
     readonly property bool loading: UnifiedAgenda.loading
     readonly property bool hasAnyData: UnifiedAgenda.agendaItems.length > 0
         || root.remoteEvents.length > 0
-        || root.remoteTasks.length > 0
+        || tasks.all.length > 0
         || UnifiedAgenda.recentMail.length > 0
     property real focusedDayStartMs: UnifiedAgenda.focusedDayStartMs
     property real focusedDayEndMs: UnifiedAgenda.focusedDayEndMs
     property string selectedEventExternalId: UnifiedAgenda.selectedEventExternalId
     property string selectedEventCalId: UnifiedAgenda.selectedEventCalId
+    property bool showAllTasks: false
+    readonly property bool hasFocusedDay: focusedDayStartMs >= 0 && focusedDayEndMs > focusedDayStartMs
 
-    function applyFocusedDay() {
-        if (root.focusedDayStartMs >= 0 && root.focusedDayEndMs > root.focusedDayStartMs) {
-            tabBar.setCurrentIndex(0);
-            const firstMatch = root.remoteEvents.find(item => AgendaDates.eventIntersectsRange(
-                item,
-                root.focusedDayStartMs,
-                root.focusedDayEndMs
-            ));
-            if (firstMatch
-                && (`${firstMatch?.externalId ?? ""}` !== root.selectedEventExternalId
-                    || `${firstMatch?.calId ?? ""}` !== root.selectedEventCalId))
-                UnifiedAgenda.selectEvent(firstMatch);
-        }
-    }
+    // A background sync must not switch tabs or replace the user's selection.
+    onFocusedDayStartMsChanged: if (focusedDayStartMs >= 0) Qt.callLater(() => tabBar.setCurrentIndex(0))
 
-    onFocusedDayStartMsChanged: focusDaySelectionTimer.restart()
-    onFocusedDayEndMsChanged: focusDaySelectionTimer.restart()
-    onRemoteEventsChanged: focusDaySelectionTimer.restart()
-
-    Timer {
-        id: focusDaySelectionTimer
-        interval: 0
-        repeat: false
-        onTriggered: root.applyFocusedDay()
-    }
-
-    readonly property var sortedTaskList: {
-        const localTasks = Todo.list.map((item, index) => Object.assign({}, item, {
-            originalIndex: index,
-            readOnly: false,
-            source: item.source || "local",
-        }));
-        const importedTasks = root.remoteTasks
-            .map(item => Object.assign({}, item, {
-                originalIndex: -1,
-                readOnly: item.readOnly !== false,
-                source: "quickmail-task",
-                kind: "task",
-            }));
-        return localTasks.concat(importedTasks)
-            .sort((a, b) => {
-                const aDue = parseInt(a?.dueAt ?? 0) || 0;
-                const bDue = parseInt(b?.dueAt ?? 0) || 0;
-                if (a.done !== b.done) return a.done ? 1 : -1;
-                if (aDue === 0 && bDue > 0) return 1;
-                if (bDue === 0 && aDue > 0) return -1;
-                if (aDue !== bDue) return aDue - bDue;
-                return `${a.content}`.localeCompare(`${b.content}`);
-            });
-    }
-
-    function normalizedAgendaEvent(event) {
-        return {
-            content: event?.title ?? "",
-            title: event?.title ?? "",
-            description: event?.description ?? "",
-            dueAt: parseInt(event?.startAt ?? 0) || 0,
-            endAt: parseInt(event?.endAt ?? 0) || 0,
-            allDay: !!event?.allDay,
-            done: false,
-            readOnly: true,
-            source: "quickmail-event",
-            kind: "event",
-            originalIndex: -1,
-            id: `${event?.id ?? ""}`,
-            externalId: `${event?.externalId ?? event?.id ?? ""}`,
-            calId: `${event?.calId ?? ""}`,
-            calendarName: `${event?.calendarName ?? ""}`,
-            account: `${event?.calendarName ?? event?.account ?? ""}`,
-            accountId: `${event?.accountId ?? ""}`,
-            provider: `${event?.provider ?? "QuickMail"}`,
-            writable: !!event?.writable,
-            dateOnly: false,
-        };
-    }
-
-    function eventKey(item) {
-        return `${item?.calId ?? ""}\u0000${item?.externalId ?? item?.id ?? ""}`;
-    }
+    SidebarTasks { id: tasks }
+    readonly property var sortedTaskList: root.showAllTasks ? tasks.all : tasks.pending
 
     readonly property var unifiedAgendaList: {
-        const items = UnifiedAgenda.agendaItems.map(item => ({
+        const items = root.hasFocusedDay
+            ? UnifiedAgenda.itemsInRange(root.focusedDayStartMs, root.focusedDayEndMs, false)
+            : UnifiedAgenda.agendaItems;
+        return items.map(item => ({
             content: item.title,
             title: item.title,
             description: item.description || "",
@@ -117,7 +46,7 @@ Item {
             endAt: Number(item.endAt) || 0,
             allDay: !!item.allDay,
             done: !!item.done,
-            readOnly: !!item.readOnly,
+            readOnly: item.source === "quickmail-task" ? !tasks.canEditRemote(item) : !!item.readOnly,
             source: item.source,
             kind: item.kind,
             originalIndex: item.originalIndex,
@@ -132,34 +61,6 @@ Item {
             dateOnly: !!item.dateOnly,
         }));
 
-        if (root.focusedDayStartMs >= 0 && root.focusedDayEndMs > root.focusedDayStartMs) {
-            const existingEvents = new Set(items
-                .filter(item => item.kind === "event")
-                .map(item => root.eventKey(item)));
-            root.remoteEvents
-                .filter(event => AgendaDates.eventIntersectsRange(
-                    event,
-                    root.focusedDayStartMs,
-                    root.focusedDayEndMs
-                ))
-                .map(event => root.normalizedAgendaEvent(event))
-                .forEach(event => {
-                    if (!existingEvents.has(root.eventKey(event)))
-                        items.push(event);
-                });
-        }
-
-        return items.sort((a, b) => {
-            const aTime = (parseInt(a?.dueAt ?? 0) || 0) > 0
-                ? parseInt(a.dueAt)
-                : Number.MAX_SAFE_INTEGER;
-            const bTime = (parseInt(b?.dueAt ?? 0) || 0) > 0
-                ? parseInt(b.dueAt)
-                : Number.MAX_SAFE_INTEGER;
-            if (aTime !== bTime)
-                return aTime - bTime;
-            return `${a?.title ?? ""}`.localeCompare(`${b?.title ?? ""}`);
-        });
     }
 
     readonly property var mailList: UnifiedAgenda.recentMail.map(message => ({
@@ -177,14 +78,16 @@ Item {
         mailMessage: message,
     }))
 
-    function importReadOnlyItem(item) {
-        if (item.kind === "event") {
-            UnifiedAgenda.addEventAsTask(item);
-            return;
+    component AgendaAction: TodoItemActionButton {
+        id: actionButton
+        required property string symbol
+        Accessible.name: tooltipText
+        contentItem: MaterialSymbol {
+            text: actionButton.symbol
+            iconSize: 19
+            horizontalAlignment: Text.AlignHCenter
+            color: Appearance.colors.colOnLayer1
         }
-        const externalId = `task:${item.externalId}`;
-        if (!UnifiedAgenda.hasTaskForExternalId(externalId))
-            Todo.addTask(item.title, item.calendarName ? Translation.tr("From %1").arg(item.calendarName) : "", item.dueAt, "calendar", { externalId, account: item.calendarName || "" });
     }
 
     Keys.onPressed: (event) => {
@@ -201,49 +104,74 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        SecondaryTabBar {
+        SidebarTabBar {
             id: tabBar
+            tabs: root.tabButtonList
             currentIndex: swipeView.currentIndex
+        }
 
-            Repeater {
-                model: root.tabButtonList
-                delegate: SecondaryTabButton {
-                    buttonText: modelData.name
-                    buttonIcon: modelData.icon
-                }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 4
+
+            StyledText {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                elide: Text.ElideRight
+                color: Appearance.m3colors.m3onSurfaceVariant
+                font.pixelSize: Appearance.font.pixelSize.small
+                text: swipeView.currentIndex === 2 ? Translation.tr("Inbox")
+                    : swipeView.currentIndex === 1
+                        ? (root.showAllTasks ? Translation.tr("All tasks") : Translation.tr("Open tasks"))
+                    : root.hasFocusedDay
+                        ? new Date(root.focusedDayStartMs).toLocaleDateString(Translation.locale, "ddd d MMM")
+                        : Translation.tr("Next 7 days")
+            }
+            AgendaAction {
+                visible: swipeView.currentIndex === 0 && root.hasFocusedDay
+                symbol: "date_range"
+                tooltipText: Translation.tr("Next 7 days")
+                onClicked: UnifiedAgenda.clearFocusedDay()
+            }
+            AgendaAction {
+                visible: swipeView.currentIndex === 1
+                symbol: root.showAllTasks ? "filter_alt_off" : "filter_alt"
+                tooltipText: root.showAllTasks ? Translation.tr("Open tasks") : Translation.tr("All tasks")
+                onClicked: root.showAllTasks = !root.showAllTasks
+            }
+            AgendaAction {
+                visible: swipeView.currentIndex !== 2
+                objectName: "agendaNewTask"
+                symbol: "add_task"
+                tooltipText: Translation.tr("New task")
+                onClicked: GlobalStates.openNewTask()
+            }
+            AgendaAction {
+                visible: swipeView.currentIndex !== 1
+                symbol: "open_in_new"
+                tooltipText: swipeView.currentIndex === 2 ? Translation.tr("Open QuickMail") : Translation.tr("Open QuickMail calendar")
+                onClicked: swipeView.currentIndex === 2 ? UnifiedAgenda.openMail() : UnifiedAgenda.openCalendarApp()
+            }
+            AgendaAction {
+                enabled: !root.loading && !UnifiedAgenda.mutationBusy
+                symbol: enabled ? "refresh" : "hourglass_top"
+                tooltipText: Translation.tr("Refresh QuickMail agenda")
+                onClicked: UnifiedAgenda.refresh()
             }
         }
 
         StyledText {
             Layout.fillWidth: true
-            Layout.topMargin: 6
-            visible: root.lastError.length > 0
-            text: root.lastError
+            Layout.minimumWidth: 0
+            visible: root.lastError.length > 0 || UnifiedAgenda.mutationBusy
+            text: root.lastError || Translation.tr("Syncing QuickMail task…")
+            textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: Appearance.colors.colError
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            color: root.lastError ? Appearance.colors.colError : Appearance.colors.colSubtext
             font.pixelSize: Appearance.font.pixelSize.smaller
-        }
-
-        RowLayout {
-            Layout.topMargin: root.lastError.length > 0 ? 6 : 0
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 10
-            visible: root.loading || UnifiedAgenda.mutationBusy
-
-            MaterialLoadingIndicator {
-                implicitSize: 22
-                loading: root.loading || UnifiedAgenda.mutationBusy
-            }
-
-            StyledText {
-                text: UnifiedAgenda.mutationBusy
-                    ? Translation.tr("Syncing QuickMail task…")
-                    : root.hasAnyData
-                        ? Translation.tr("Refreshing agenda and mail")
-                        : Translation.tr("Loading agenda and mail")
-                color: Appearance.colors.colOnLayer1
-                font.pixelSize: Appearance.font.pixelSize.small
-            }
         }
 
         SwipeView {
@@ -273,7 +201,7 @@ Item {
                     if (item.kind === "event")
                         UnifiedAgenda.selectEvent(item);
                 }
-                onReadOnlyAction: item => root.importReadOnlyItem(item)
+                onReadOnlyAction: item => tasks.importReadOnlyItem(item)
             }
 
             TaskList {
@@ -282,7 +210,7 @@ Item {
                 emptyPlaceholderText: Translation.tr("No tasks")
                 taskList: root.sortedTaskList
                 readOnlyActionIcon: "add_task"
-                onReadOnlyAction: item => root.importReadOnlyItem(item)
+                onReadOnlyAction: item => tasks.importReadOnlyItem(item)
             }
 
             TaskList {

@@ -1,3 +1,4 @@
+import ".."
 import qs
 import qs.services
 import qs.modules.common
@@ -12,13 +13,11 @@ Item {
     id: root
     focus: true
     property var tabButtonList: [
-        {"name": Translation.tr("Todo"), "icon": "checklist"},
+        {"name": Translation.tr("Open tasks"), "icon": "checklist"},
         {"name": Translation.tr("Completed"), "icon": "done_all"}
     ]
     property bool showAddDialog: false
     property int dialogMargins: 8
-    property int fabSize: 38
-    property int fabMargins: 10
     property bool dueEnabled: false
     property int selectedDestinationIndex: 0
     readonly property var taskDestinations: [{
@@ -32,39 +31,11 @@ Item {
     readonly property bool remoteDestinationSelected: !!root.selectedDestination?.remote
     readonly property bool dateOnlyDueDestination: root.remoteDestinationSelected && !!root.selectedDestination?.dateOnlyDue
     readonly property bool dueInputValid: !root.dueEnabled || root.parseDueAt() > 0
-    readonly property var localTodoList: {
-        return Todo.list.map((item, i) => Object.assign({}, item, {
-            originalIndex: i,
-            readOnly: false,
-            source: "local",
-        })).filter(item => !item.done).sort((a, b) => {
-            const aDue = parseInt(a?.dueAt ?? 0) || 0;
-            const bDue = parseInt(b?.dueAt ?? 0) || 0;
-            if (aDue > 0 && bDue <= 0) return -1;
-            if (bDue > 0 && aDue <= 0) return 1;
-            if (aDue > 0 && bDue > 0 && aDue !== bDue) return aDue - bDue;
-            const aCreated = parseInt(a?.createdAt ?? 0) || 0;
-            const bCreated = parseInt(b?.createdAt ?? 0) || 0;
-            if (aCreated !== bCreated) return bCreated - aCreated;
-            return `${a.title ?? a.content}`.localeCompare(`${b.title ?? b.content}`);
-        });
-    }
-    readonly property var localCompletedList: {
-        return Todo.list.map((item, i) => Object.assign({}, item, {
-            originalIndex: i,
-            readOnly: false,
-            source: "local",
-        })).sort((a, b) => {
-            if (!!a.done !== !!b.done) return a.done ? -1 : 1;
-            const aCreated = parseInt(a?.createdAt ?? 0) || 0;
-            const bCreated = parseInt(b?.createdAt ?? 0) || 0;
-            if (aCreated !== bCreated) return bCreated - aCreated;
-            return `${a.title ?? a.content}`.localeCompare(`${b.title ?? b.content}`);
-        }).filter(item => !!item.done);
-    }
+    SidebarTasks { id: tasks }
 
     function openAddDialog() {
         root.resetComposer();
+        form.contentY = 0;
         root.showAddDialog = true;
         GlobalStates.newTaskRequested = false;
         Qt.callLater(() => titleInput.forceActiveFocus());
@@ -105,6 +76,7 @@ Item {
         dueDateInput.text = Qt.formatDate(dueDate, "yyyy-MM-dd");
         if (dueTimeInput.text.trim().length === 0)
             dueTimeInput.text = "09:00";
+        Qt.callLater(() => form.contentY = Math.max(0, form.contentHeight - form.height));
     }
 
     function parseDateOnlyDueAt(year, month, day) {
@@ -181,15 +153,28 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        SecondaryTabBar {
-            id: tabBar
-            currentIndex: swipeView.currentIndex
-
-            Repeater {
-                model: root.tabButtonList
-                delegate: SecondaryTabButton {
-                    buttonText: modelData.name
-                    buttonIcon: modelData.icon
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            SidebarTabBar {
+                id: tabBar
+                tabs: root.tabButtonList
+                currentIndex: swipeView.currentIndex
+            }
+            TodoItemActionButton {
+                objectName: "newTaskButton"
+                implicitHeight: 36
+                buttonRadius: 18
+                colBackground: Appearance.colors.colSecondaryContainer
+                tooltipText: Translation.tr("New task") + " (Ctrl+N)"
+                Accessible.name: tooltipText
+                onClicked: root.openAddDialog()
+                contentItem: MaterialSymbol {
+                    text: "add"
+                    iconSize: 21
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: Appearance.colors.colOnSecondaryContainer
                 }
             }
         }
@@ -229,38 +214,23 @@ Item {
             currentIndex: tabBar.currentIndex
 
             TaskList {
-                listBottomPadding: root.fabSize + root.fabMargins * 2
+                readOnlyActionIcon: "add_task"
+                onReadOnlyAction: item => tasks.importReadOnlyItem(item)
+                listBottomPadding: 12
                 emptyPlaceholderIcon: "checklist"
                 emptyPlaceholderText: Translation.tr("No todos")
-                taskList: root.localTodoList
+                taskList: tasks.pending
             }
 
             TaskList {
-                listBottomPadding: root.fabSize + root.fabMargins * 2
+                readOnlyActionIcon: "add_task"
+                onReadOnlyAction: item => tasks.importReadOnlyItem(item)
+                listBottomPadding: 12
                 emptyPlaceholderIcon: "done_all"
                 emptyPlaceholderText: Translation.tr("No completed tasks")
-                taskList: root.localCompletedList
+                taskList: tasks.completed
             }
         }
-    }
-
-    StyledRectangularShadow {
-        target: fabButton
-        radius: fabButton.buttonRadius
-        blur: 0.6 * Appearance.sizes.elevationMargin
-    }
-    FloatingActionButton {
-        id: fabButton
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.rightMargin: root.fabMargins
-        anchors.bottomMargin: root.fabMargins + 10
-        implicitWidth: root.fabSize
-        implicitHeight: root.fabSize
-        buttonRadius: root.fabSize / 2
-
-        onClicked: root.openAddDialog()
-        iconText: "add"
     }
 
     Item {
@@ -296,7 +266,9 @@ Item {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             anchors.margins: root.dialogMargins
-            implicitHeight: dialogColumnLayout.implicitHeight
+            height: Math.min(parent.height - 2 * root.dialogMargins,
+                             dialogColumnLayout.implicitHeight + dialogActions.height + 16)
+            clip: true
 
             color: Appearance.m3colors.m3surfaceContainerHigh
             radius: Appearance.rounding.normal
@@ -324,262 +296,290 @@ Item {
                 }
             }
 
-            ColumnLayout {
-                id: dialogColumnLayout
-                anchors.fill: parent
-                spacing: 6
+            Flickable {
+                id: form
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: dialogActions.top
+                anchors.bottomMargin: 6
+                contentWidth: width
+                contentHeight: dialogColumnLayout.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
 
-                StyledText {
-                    Layout.topMargin: 10
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
-                    Layout.alignment: Qt.AlignLeft
-                    color: Appearance.m3colors.m3onSurface
-                    font.pixelSize: Appearance.font.pixelSize.larger
-                    text: Translation.tr("New task")
+                function reveal(input) {
+                    if (!root.showAddDialog) return;
+                    const top = input.mapToItem(dialogColumnLayout, 0, 0).y;
+                    contentY = Math.max(0, Math.min(top, Math.max(contentY, top + input.height - height)));
                 }
 
-                TextField {
-                    id: titleInput
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
-                    padding: 8
-                    color: activeFocus ? Appearance.m3colors.m3onSurface : Appearance.m3colors.m3onSurfaceVariant
-                    renderType: Text.NativeRendering
-                    selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
-                    selectionColor: Appearance.colors.colSecondaryContainer
-                    placeholderText: Translation.tr("Task title")
-                    placeholderTextColor: Appearance.m3colors.m3outline
-                    focus: root.showAddDialog
-                    onAccepted: dialogCard.addTask()
-                    KeyNavigation.tab: descriptionInput
-
-                    background: Rectangle {
-                        anchors.fill: parent
-                        radius: Appearance.rounding.verysmall
-                        border.width: 2
-                        border.color: titleInput.activeFocus ? Appearance.colors.colPrimary : Appearance.m3colors.m3outline
-                        color: "transparent"
-                    }
-
-                    cursorDelegate: Rectangle {
-                        width: 1
-                        color: titleInput.activeFocus ? Appearance.colors.colPrimary : "transparent"
-                        radius: 1
-                    }
-                }
-
-                TextArea {
-                    id: descriptionInput
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
-                    padding: 8
-                    implicitHeight: 48
-                    color: activeFocus ? Appearance.m3colors.m3onSurface : Appearance.m3colors.m3onSurfaceVariant
-                    renderType: Text.NativeRendering
-                    selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
-                    selectionColor: Appearance.colors.colSecondaryContainer
-                    placeholderText: Translation.tr("Task description")
-                    placeholderTextColor: Appearance.m3colors.m3outline
-                    wrapMode: TextEdit.Wrap
-                    KeyNavigation.tab: destinationInput
-                    Keys.onPressed: event => {
-                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                                && (event.modifiers & Qt.ControlModifier)) {
-                            dialogCard.addTask();
-                            event.accepted = true;
-                        }
-                    }
-                    background: Rectangle {
-                        anchors.fill: parent
-                        radius: Appearance.rounding.verysmall
-                        border.width: 2
-                        border.color: descriptionInput.activeFocus ? Appearance.colors.colPrimary : Appearance.m3colors.m3outline
-                        color: "transparent"
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
-                    spacing: 8
-
-                    StyledText {
-                        text: Translation.tr("Task destination")
-                        color: Appearance.m3colors.m3onSurface
-                        font.weight: Font.DemiBold
-                    }
-
-                    StyledComboBox {
-                        id: destinationInput
-                        Layout.fillWidth: true
-                        implicitHeight: 36
-                        model: root.taskDestinations
-                        textRole: "displayName"
-                        currentIndex: root.selectedDestinationIndex
-                        enabled: !UnifiedAgenda.mutationBusy
-                        onActivated: index => root.selectedDestinationIndex = index
-                        KeyNavigation.tab: dueDateInput
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
+                ColumnLayout {
+                    id: dialogColumnLayout
+                    width: form.width
                     spacing: 6
 
                     StyledText {
-                        text: root.dateOnlyDueDestination
-                            ? Translation.tr("Due date")
-                            : Translation.tr("Due")
+                        Layout.topMargin: 10
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        Layout.alignment: Qt.AlignLeft
                         color: Appearance.m3colors.m3onSurface
-                        font.weight: Font.DemiBold
+                        font.pixelSize: Appearance.font.pixelSize.larger
+                        text: Translation.tr("New task")
                     }
 
-                    Item { Layout.fillWidth: true }
+                    TextField {
+                        id: titleInput
+                        Layout.minimumWidth: 0
+                        onActiveFocusChanged: if (activeFocus) form.reveal(titleInput)
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        padding: 8
+                        color: activeFocus ? Appearance.m3colors.m3onSurface : Appearance.m3colors.m3onSurfaceVariant
+                        renderType: Text.NativeRendering
+                        selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
+                        selectionColor: Appearance.colors.colSecondaryContainer
+                        placeholderText: Translation.tr("Task title")
+                        placeholderTextColor: Appearance.m3colors.m3outline
+                        focus: root.showAddDialog
+                        onAccepted: dialogCard.addTask()
+                        KeyNavigation.tab: descriptionInput
 
-                    Repeater {
-                        model: [
-                            {"label": Translation.tr("Today"), "days": 0},
-                            {"label": Translation.tr("Tomorrow"), "days": 1},
-                            {"label": Translation.tr("Next week"), "days": 7}
-                        ]
-                        delegate: GroupButton {
-                            required property var modelData
+                        background: Rectangle {
+                            anchors.fill: parent
+                            radius: Appearance.rounding.verysmall
+                            border.width: 2
+                            border.color: titleInput.activeFocus ? Appearance.colors.colPrimary : Appearance.m3colors.m3outline
+                            color: "transparent"
+                        }
+
+                        cursorDelegate: Rectangle {
+                            width: 1
+                            color: titleInput.activeFocus ? Appearance.colors.colPrimary : "transparent"
+                            radius: 1
+                        }
+                    }
+
+                    TextArea {
+                        id: descriptionInput
+                        Layout.minimumWidth: 0
+                        onActiveFocusChanged: if (activeFocus) form.reveal(descriptionInput)
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        padding: 8
+                        implicitHeight: 48
+                        color: activeFocus ? Appearance.m3colors.m3onSurface : Appearance.m3colors.m3onSurfaceVariant
+                        renderType: Text.NativeRendering
+                        selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
+                        selectionColor: Appearance.colors.colSecondaryContainer
+                        placeholderText: Translation.tr("Task description")
+                        placeholderTextColor: Appearance.m3colors.m3outline
+                        wrapMode: TextEdit.Wrap
+                        KeyNavigation.tab: destinationInput
+                        Keys.onPressed: event => {
+                            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                    && (event.modifiers & Qt.ControlModifier)) {
+                                dialogCard.addTask();
+                                event.accepted = true;
+                            }
+                        }
+                        background: Rectangle {
+                            anchors.fill: parent
+                            radius: Appearance.rounding.verysmall
+                            border.width: 2
+                            border.color: descriptionInput.activeFocus ? Appearance.colors.colPrimary : Appearance.m3colors.m3outline
+                            color: "transparent"
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        spacing: 8
+
+                        StyledText {
+                            text: Translation.tr("Task destination")
+                            color: Appearance.m3colors.m3onSurface
+                            font.weight: Font.DemiBold
+                        }
+
+                        StyledComboBox {
+                            id: destinationInput
+                            Layout.minimumWidth: 0
+                            onActiveFocusChanged: if (activeFocus) form.reveal(destinationInput)
+                            Layout.fillWidth: true
+                            implicitHeight: 36
+                            model: root.taskDestinations
+                            textRole: "displayName"
+                            currentIndex: root.selectedDestinationIndex
+                            enabled: !UnifiedAgenda.mutationBusy
+                            onActivated: index => root.selectedDestinationIndex = index
+                            KeyNavigation.tab: dueDateInput
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        spacing: 6
+
+                        Repeater {
+                            model: [
+                                {"label": Translation.tr("Today"), "days": 0},
+                                {"label": Translation.tr("Tomorrow"), "days": 1},
+                                {"label": Translation.tr("Next week"), "days": 7}
+                            ]
+                            delegate: GroupButton {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                implicitHeight: 30
+                                horizontalPadding: 4
+                                bounce: false
+                                buttonRadius: Appearance.rounding.small
+                                onClicked: root.setDuePreset(modelData.days)
+                                contentItem: StyledText {
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    text: modelData.label
+                                    color: Appearance.colors.colOnLayer2
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                }
+                            }
+                        }
+
+                        GroupButton {
+                            Layout.fillWidth: false
+                            implicitWidth: 32
                             implicitHeight: 30
+                            Accessible.name: Translation.tr("Clear due date")
                             buttonRadius: Appearance.rounding.small
-                            onClicked: root.setDuePreset(modelData.days)
-                            contentItem: StyledText {
+                            onClicked: root.dueEnabled = false
+                            contentItem: MaterialSymbol {
                                 anchors.centerIn: parent
-                                text: modelData.label
+                                text: "event_busy"
+                                iconSize: 17
                                 color: Appearance.colors.colOnLayer2
-                                font.pixelSize: Appearance.font.pixelSize.smaller
                             }
                         }
                     }
 
-                    GroupButton {
-                        implicitWidth: 32
-                        implicitHeight: 30
-                        buttonRadius: Appearance.rounding.small
-                        onClicked: root.dueEnabled = false
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: "event_busy"
-                            iconSize: 17
-                            color: Appearance.colors.colOnLayer2
-                        }
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
-                    spacing: 8
-                    visible: root.dueEnabled
-
-                    TextField {
-                        id: dueDateInput
+                    RowLayout {
                         Layout.fillWidth: true
-                        enabled: root.dueEnabled
-                        placeholderText: "YYYY-MM-DD"
-                        inputMethodHints: Qt.ImhDate
-                        selectByMouse: true
-                        color: Appearance.m3colors.m3onSurface
-                        selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
-                        selectionColor: Appearance.colors.colSecondaryContainer
-                        KeyNavigation.tab: root.dateOnlyDueDestination ? titleInput : dueTimeInput
-                        onAccepted: {
-                            if (root.dateOnlyDueDestination)
-                                dialogCard.addTask();
-                            else
-                                dueTimeInput.forceActiveFocus();
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        spacing: 8
+                        visible: root.dueEnabled
+
+                        TextField {
+                            id: dueDateInput
+                            Layout.minimumWidth: 0
+                            onActiveFocusChanged: if (activeFocus) form.reveal(dueDateInput)
+                            Layout.fillWidth: true
+                            enabled: root.dueEnabled
+                            placeholderText: "YYYY-MM-DD"
+                            inputMethodHints: Qt.ImhDate
+                            selectByMouse: true
+                            color: Appearance.m3colors.m3onSurface
+                            selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
+                            selectionColor: Appearance.colors.colSecondaryContainer
+                            KeyNavigation.tab: root.dateOnlyDueDestination ? titleInput : dueTimeInput
+                            onAccepted: {
+                                if (root.dateOnlyDueDestination)
+                                    dialogCard.addTask();
+                                else
+                                    dueTimeInput.forceActiveFocus();
+                            }
+                            background: Rectangle {
+                                radius: Appearance.rounding.verysmall
+                                color: "transparent"
+                                border.width: 2
+                                border.color: !root.dueInputValid
+                                    ? Appearance.colors.colError
+                                    : dueDateInput.activeFocus
+                                        ? Appearance.colors.colPrimary
+                                        : Appearance.m3colors.m3outline
+                            }
                         }
-                        background: Rectangle {
-                            radius: Appearance.rounding.verysmall
-                            color: "transparent"
-                            border.width: 2
-                            border.color: !root.dueInputValid
-                                ? Appearance.colors.colError
-                                : dueDateInput.activeFocus
-                                    ? Appearance.colors.colPrimary
-                                    : Appearance.m3colors.m3outline
+
+                        TextField {
+                            id: dueTimeInput
+                            Layout.minimumWidth: 0
+                            onActiveFocusChanged: if (activeFocus) form.reveal(dueTimeInput)
+                            Layout.preferredWidth: 90
+                            visible: !root.dateOnlyDueDestination
+                            enabled: root.dueEnabled && visible
+                            placeholderText: "HH:MM"
+                            inputMethodHints: Qt.ImhTime
+                            horizontalAlignment: TextInput.AlignHCenter
+                            selectByMouse: true
+                            color: Appearance.m3colors.m3onSurface
+                            selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
+                            selectionColor: Appearance.colors.colSecondaryContainer
+                            KeyNavigation.tab: titleInput
+                            onAccepted: dialogCard.addTask()
+                            background: Rectangle {
+                                radius: Appearance.rounding.verysmall
+                                color: "transparent"
+                                border.width: 2
+                                border.color: !root.dueInputValid
+                                    ? Appearance.colors.colError
+                                    : dueTimeInput.activeFocus
+                                        ? Appearance.colors.colPrimary
+                                        : Appearance.m3colors.m3outline
+                            }
                         }
                     }
 
-                    TextField {
-                        id: dueTimeInput
-                        Layout.preferredWidth: 90
-                        visible: !root.dateOnlyDueDestination
-                        enabled: root.dueEnabled && visible
-                        placeholderText: "HH:MM"
-                        inputMethodHints: Qt.ImhTime
-                        horizontalAlignment: TextInput.AlignHCenter
-                        selectByMouse: true
-                        color: Appearance.m3colors.m3onSurface
-                        selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
-                        selectionColor: Appearance.colors.colSecondaryContainer
-                        KeyNavigation.tab: titleInput
-                        onAccepted: dialogCard.addTask()
-                        background: Rectangle {
-                            radius: Appearance.rounding.verysmall
-                            color: "transparent"
-                            border.width: 2
-                            border.color: !root.dueInputValid
-                                ? Appearance.colors.colError
-                                : dueTimeInput.activeFocus
-                                    ? Appearance.colors.colPrimary
-                                    : Appearance.m3colors.m3outline
-                        }
+                    StyledText {
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        Layout.fillWidth: true
+                        visible: root.dueEnabled && root.dateOnlyDueDestination
+                        text: Translation.tr("Google Tasks stores due dates without a time.")
+                        color: Appearance.colors.colSubtext
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        wrapMode: Text.Wrap
                     }
-                }
 
-                StyledText {
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
-                    Layout.fillWidth: true
-                    visible: root.dueEnabled && root.dateOnlyDueDestination
-                    text: Translation.tr("Google Tasks stores due dates without a time.")
-                    color: Appearance.colors.colSubtext
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    wrapMode: Text.Wrap
-                }
-
-                StyledText {
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
-                    Layout.fillWidth: true
-                    visible: root.dueEnabled && !root.dueInputValid
-                    text: root.dateOnlyDueDestination
-                        ? Translation.tr("Use a valid date")
-                        : Translation.tr("Use a valid date and 24-hour time")
-                    color: Appearance.colors.colError
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                }
-
-                RowLayout {
-                    Layout.bottomMargin: 10
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
-                    Layout.alignment: Qt.AlignRight
-                    spacing: 5
-
-                    DialogButton {
-                        buttonText: Translation.tr("Cancel")
-                        onClicked: root.showAddDialog = false
+                    StyledText {
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        Layout.fillWidth: true
+                        visible: root.dueEnabled && !root.dueInputValid
+                        text: root.dateOnlyDueDestination
+                            ? Translation.tr("Use a valid date")
+                            : Translation.tr("Use a valid date and 24-hour time")
+                        color: Appearance.colors.colError
+                        font.pixelSize: Appearance.font.pixelSize.smaller
                     }
-                    DialogButton {
-                        buttonText: Translation.tr("Add")
-                        enabled: titleInput.text.trim().length > 0
-                            && root.dueInputValid
-                            && (!root.remoteDestinationSelected || !UnifiedAgenda.mutationBusy)
-                        onClicked: dialogCard.addTask()
-                    }
+
+                }
+            }
+
+            RowLayout {
+                id: dialogActions
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 10
+                spacing: 5
+
+                DialogButton {
+                    buttonText: Translation.tr("Cancel")
+                    onClicked: root.showAddDialog = false
+                }
+                DialogButton {
+                    buttonText: Translation.tr("Add")
+                    enabled: titleInput.text.trim().length > 0
+                        && root.dueInputValid
+                        && (!root.remoteDestinationSelected || !UnifiedAgenda.mutationBusy)
+                    onClicked: dialogCard.addTask()
                 }
             }
         }

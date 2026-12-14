@@ -69,8 +69,14 @@ Item {
         return dueAt >= root.highlightDayStartMs && dueAt < root.highlightDayEndMs;
     }
 
+    function importedTaskId(item) {
+        if (!item.readOnly) return "";
+        if (item.kind === "mail") return item.externalId;
+        return (item.kind === "event" ? "event:" : "task:") + (item.externalId || item.id);
+    }
+
     function itemMatchesSelection(task) {
-        if (!root.selectionEnabled)
+        if (!root.selectionEnabled || !root.selectedExternalId || task?.kind !== "event")
             return false;
         return `${task?.externalId ?? ""}` === root.selectedExternalId
             && `${task?.calId ?? ""}` === root.selectedCalId;
@@ -79,6 +85,11 @@ Item {
     function scrollToHighlight() {
         if (!root.autoScrollToHighlight || !root.taskList || root.taskList.length === 0)
             return;
+        const selected = root.taskList.findIndex(item => root.itemMatchesSelection(item));
+        if (selected >= 0) {
+            listView.positionViewAtIndex(selected, ListView.Contain);
+            return;
+        }
         for (let i = 0; i < root.taskList.length; ++i) {
             if (root.itemMatchesHighlight(root.taskList[i])) {
                 listView.positionViewAtIndex(i, ListView.Beginning);
@@ -88,24 +99,8 @@ Item {
     }
 
     onTaskListChanged: Qt.callLater(root.scrollToHighlight)
+    onSelectedExternalIdChanged: if (selectedExternalId) Qt.callLater(root.scrollToHighlight)
     onHighlightDayStartMsChanged: Qt.callLater(root.scrollToHighlight)
-
-    function isAllDayTask(task, dueDate) {
-        if (task?.allDay === true)
-            return true;
-        if (root.isDateOnlyTask(task))
-            return true;
-        // QuickMail's Microsoft tasks retain a real time, including 00:00.
-        // Only legacy provider-less read-only rows use the midnight heuristic.
-        if (`${task?.source ?? ""}` === "quickmail-task")
-            return false;
-        if (!task?.readOnly)
-            return false;
-        return dueDate.getHours() === 0
-            && dueDate.getMinutes() === 0
-            && dueDate.getSeconds() === 0
-            && dueDate.getMilliseconds() === 0;
-    }
 
     function formatDueLabel(task) {
         const dueAt = parseInt(task?.dueAt ?? 0);
@@ -116,17 +111,17 @@ Item {
         const displayDate = dateOnly || eventAllDay
             ? root.dateOnlyDisplayDate(dueAt)
             : dueDate;
-        const datePart = displayDate.toLocaleDateString(Translation.locale, "dd MMM");
+        const datePart = displayDate.toLocaleDateString(Translation.locale, "dd MMM yyyy");
         if (dateOnly) {
             const today = new Date();
             const todayDateOnly = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0, 0);
-            return dueAt < todayDateOnly
+            return !task.done && dueAt < todayDateOnly
                 ? Translation.tr("Overdue: %1").arg(datePart)
                 : Translation.tr("Due date: %1").arg(datePart);
         }
-        const timePart = root.isAllDayTask(task, dueDate)
-            ? "--:--"
-            : dueDate.toLocaleTimeString(Translation.locale, "HH:mm");
+        if (eventAllDay)
+            return Translation.tr("All day · %1").arg(datePart);
+        const timePart = dueDate.toLocaleTimeString(Translation.locale, "HH:mm");
         if (task?.source === "local") {
             const now = new Date();
             const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -137,7 +132,7 @@ Item {
                 : dueAt >= tomorrowStart && dueAt < dayAfterStart
                     ? Translation.tr("Tomorrow")
                     : datePart;
-            return dueAt < Date.now()
+            return !task.done && dueAt < Date.now()
                 ? Translation.tr("Overdue: %1").arg(`${relativeDate}, ${timePart}`)
                 : Translation.tr("Due: %1").arg(`${relativeDate}, ${timePart}`);
         }
@@ -153,6 +148,8 @@ Item {
         anchors.fill: parent
         spacing: root.todoListItemSpacing
         animateAppearance: false
+        clip: true
+        bottomMargin: root.listBottomPadding
         model: ScriptModel {
             values: root.taskList
         }
@@ -208,7 +205,7 @@ Item {
 
                 MouseArea {
                     anchors.fill: parent
-                    enabled: root.selectionEnabled
+                    enabled: root.selectionEnabled && todoItem.modelData.kind === "event"
                     onClicked: root.itemActivated(todoItem.modelData)
                 }
 
@@ -224,6 +221,7 @@ Item {
                         Layout.rightMargin: 10
                         Layout.topMargin: todoListItemPadding
                         text: `${todoItem.modelData.title ?? todoItem.modelData.content ?? ""}`
+                        textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         color: todoItem.foregroundColor
                         font.weight: todoItem.modelData.description ? Font.DemiBold : Font.Normal
@@ -234,6 +232,7 @@ Item {
                         Layout.rightMargin: 10
                         visible: `${todoItem.modelData.description ?? ""}`.trim().length > 0
                         text: `${todoItem.modelData.description ?? ""}`
+                        textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         color: todoItem.foregroundColor
                     }
@@ -245,7 +244,7 @@ Item {
                         text: root.formatDueLabel(todoItem.modelData)
                         color: todoItem.selected || todoItem.accentHighlighted
                             ? todoItem.mutedForegroundColor
-                            : todoItem.modelData.source === "local"
+                            : !todoItem.modelData.done && todoItem.modelData.source === "local"
                                 && (parseInt(todoItem.modelData.dueAt ?? 0) || 0) > 0
                                 && (parseInt(todoItem.modelData.dueAt ?? 0) || 0) < Date.now()
                                 ? Appearance.colors.colError
@@ -282,11 +281,15 @@ Item {
                         TodoItemActionButton {
                             Layout.fillWidth: false
                             visible: !!todoItem.modelData.readOnly && root.readOnlyActionIcon.length > 0
+                            readonly property bool imported: visible && UnifiedAgenda.hasTaskForExternalId(root.importedTaskId(todoItem.modelData))
+                            enabled: !imported
+                            tooltipText: imported ? Translation.tr("Added to tasks") : Translation.tr("Add to tasks")
+                            Accessible.name: tooltipText
                             onClicked: root.readOnlyAction(todoItem.modelData)
                             contentItem: MaterialSymbol {
                                 anchors.centerIn: parent
                                 horizontalAlignment: Text.AlignHCenter
-                                text: root.readOnlyActionIcon
+                                text: parent.imported ? "check" : root.readOnlyActionIcon
                                 iconSize: Appearance.font.pixelSize.larger
                                 color: todoItem.foregroundColor
                             }
@@ -295,6 +298,8 @@ Item {
                             Layout.fillWidth: false
                             visible: !(root.hideActionsForReadOnly && todoItem.modelData.readOnly)
                             enabled: !root.isQuickMailTask(todoItem.modelData) || !UnifiedAgenda.mutationBusy
+                            tooltipText: todoItem.modelData.done ? Translation.tr("Reopen task") : Translation.tr("Complete task")
+                            Accessible.name: tooltipText
                             onClicked: {
                                 if (root.isQuickMailTask(todoItem.modelData)) {
                                     UnifiedAgenda.completeRemoteTask(
@@ -319,6 +324,8 @@ Item {
                             Layout.fillWidth: false
                             visible: !(root.hideActionsForReadOnly && todoItem.modelData.readOnly)
                             enabled: !root.isQuickMailTask(todoItem.modelData) || !UnifiedAgenda.mutationBusy
+                            tooltipText: Translation.tr("Delete")
+                            Accessible.name: tooltipText
                             onClicked: {
                                 if (root.isQuickMailTask(todoItem.modelData))
                                     UnifiedAgenda.deleteRemoteTask(todoItem.modelData.id);

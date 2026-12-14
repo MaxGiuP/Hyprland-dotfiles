@@ -27,6 +27,8 @@ Singleton {
             "done": !!item?.done,
             "dueAt": Math.max(0, parseInt(item?.dueAt ?? 0) || 0),
             "createdAt": createdAt,
+            "updatedAt": Math.max(0, Number(item?.updatedAt ?? item?.createdAt) || 0),
+            "lastAction": item?.lastAction || "created",
             "source": `${item?.source ?? "local"}`,
             "externalId": `${item?.externalId ?? ""}`,
             "account": `${item?.account ?? ""}`,
@@ -58,22 +60,31 @@ Singleton {
         addItem(item)
     }
 
-    function markDone(index) {
-        if (index >= 0 && index < list.length) {
-            list[index].done = true
-            // Reassign to trigger onListChanged
-            root.list = list.slice(0)
-            todoFileView.setText(JSON.stringify(root.list))
-        }
+    // Keep the latest change with the task. No separate copies of titles or notes.
+    function saveChange(index, fields, action) {
+        if (index < 0 || index >= list.length) return false;
+        const next = list.slice();
+        next[index] = Object.assign({}, next[index], fields, {updatedAt: Date.now(), lastAction: action});
+        root.list = next;
+        todoFileView.setText(JSON.stringify(root.list));
+        return true;
     }
 
-    function markUnfinished(index) {
-        if (index >= 0 && index < list.length) {
-            list[index].done = false
-            // Reassign to trigger onListChanged
-            root.list = list.slice(0)
-            todoFileView.setText(JSON.stringify(root.list))
-        }
+    function updateTask(id, title, description, dueAt) {
+        const index = list.findIndex(task => task.id === id);
+        const clean = `${title ?? ""}`.trim();
+        if (!clean || !Number.isFinite(dueAt) || dueAt < 0) return false;
+        return saveChange(index, {
+            title: clean, content: clean, description: `${description ?? ""}`.trim(), dueAt
+        }, "edited");
+    }
+
+    function markDone(index) {
+        return saveChange(index, {done: true}, "completed");
+    }
+
+    function markUnfinished(index, action = "reopened") {
+        return saveChange(index, {done: false}, action);
     }
 
     function deleteItem(index) {

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import qs
 import qs.modules.common
+import "../modules/ii/sidebarRight/calendar/agenda_dates.js" as AgendaDates
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -49,25 +50,12 @@ Singleton {
             remote: true,
         }))
 
-    readonly property var agendaItems: {
-        const now = Date.now();
-        const horizon = now + 14 * 24 * 60 * 60 * 1000;
-        const dayMs = 24 * 60 * 60 * 1000;
-        const nowDate = new Date(now);
-        const horizonDate = new Date(horizon);
-        const todayCalendarDay = Math.floor(Date.UTC(
-            nowDate.getFullYear(),
-            nowDate.getMonth(),
-            nowDate.getDate()
-        ) / dayMs);
-        const horizonCalendarDay = Math.floor(Date.UTC(
-            horizonDate.getFullYear(),
-            horizonDate.getMonth(),
-            horizonDate.getDate()
-        ) / dayMs);
+    readonly property int upcomingDays: 7
+    property date referenceTime: DateTime.clock.date
+    readonly property var openTaskItems: {
         const local = Todo.list
             .map((item, index) => ({
-                kind: "task", source: item.source || "local", title: item.title,
+                kind: "task", source: item.source || "local", title: item.title || item.content || "",
                 description: item.description || "", timestamp: Number(item.dueAt) || 0,
                 done: !!item.done, readOnly: false, originalIndex: index,
                 account: item.account || "", externalId: item.externalId || ""
@@ -84,45 +72,43 @@ Singleton {
                 id: item.id || "", calId: item.calId || ""
             }))
             .filter(item => !item.done && item.title.length > 0);
-        const events = root.remoteEvents
-            .map(item => ({
-                kind: "event", source: "quickmail-event", title: item.title || "",
-                description: item.description || "", timestamp: Number(item.startAt) || 0,
-                endAt: Number(item.endAt) || 0, allDay: !!item.allDay,
-                done: false, readOnly: true, originalIndex: -1,
-                account: item.calendarName || "QuickMail", externalId: item.externalId || item.id || "",
-                accountId: item.accountId || "", provider: item.provider || "QuickMail",
-                writable: !!item.writable, id: item.id || "", calId: item.calId || ""
-            }))
-            .filter(item => {
-                if (item.title.length === 0 || item.timestamp <= 0)
-                    return false;
-                if (item.allDay) {
-                    const startDay = Math.floor(item.timestamp / dayMs);
-                    let endDay = Math.floor(item.endAt / dayMs);
-                    if (item.endAt <= item.timestamp || endDay <= startDay)
-                        endDay = startDay + 1;
-                    return startDay <= horizonCalendarDay && endDay > todayCalendarDay;
-                }
-                if (item.timestamp > horizon)
-                    return false;
-                const end = item.endAt > item.timestamp ? item.endAt : item.timestamp + 1;
-                return end > now;
-            });
-        return local.concat(importedTasks, events).sort((a, b) => {
-            const aTime = a.timestamp > 0 ? a.timestamp : Number.MAX_SAFE_INTEGER;
-            const bTime = b.timestamp > 0 ? b.timestamp : Number.MAX_SAFE_INTEGER;
-            if (aTime !== bTime) return aTime - bTime;
-            return a.title.localeCompare(b.title);
+        return local.concat(importedTasks);
+    }
+
+    readonly property var eventItems: root.remoteEvents
+        .map(item => ({
+            kind: "event", source: "quickmail-event", title: item.title || "",
+            description: item.description || "", timestamp: Number(item.startAt) || 0,
+            endAt: Number(item.endAt) || 0, allDay: !!item.allDay,
+            done: false, readOnly: true, originalIndex: -1,
+            account: item.calendarName || "QuickMail", externalId: item.externalId || item.id || "",
+            accountId: item.accountId || "", provider: item.provider || "QuickMail",
+            writable: !!item.writable, id: item.id || "", calId: item.calId || ""
+        }))
+        .filter(item => item.title.length > 0 && item.timestamp > 0)
+
+    function isUpcomingTask(item) {
+        const range = AgendaDates.dayWindow(root.referenceTime, root.upcomingDays);
+        return AgendaDates.taskIntersectsRange(item, range.start, range.end, true);
+    }
+
+    function itemsInRange(start, end, includeUndated, eventStart = start) {
+        const tasks = root.openTaskItems.filter(item => AgendaDates.taskIntersectsRange(item, start, end, includeUndated));
+        const events = root.eventItems.filter(item => AgendaDates.eventIntersectsRange(item, eventStart, end));
+        return tasks.concat(events).sort((a, b) => {
+            const aTime = AgendaDates.sortTime(a.timestamp, a.allDay || a.dateOnly);
+            const bTime = AgendaDates.sortTime(b.timestamp, b.allDay || b.dateOnly);
+            return aTime - bTime || a.title.localeCompare(b.title);
         });
     }
 
+    readonly property var agendaItems: {
+        const range = AgendaDates.dayWindow(root.referenceTime, root.upcomingDays);
+        return root.itemsInRange(range.start, range.end, true, root.referenceTime.getTime());
+    }
     readonly property var todayItems: {
-        const start = new Date();
-        start.setHours(0, 0, 0, 0);
-        const end = new Date(start);
-        end.setDate(end.getDate() + 1);
-        return agendaItems.filter(item => item.timestamp === 0 || (item.timestamp >= start.getTime() && item.timestamp < end.getTime()));
+        const range = AgendaDates.dayWindow(root.referenceTime, 1);
+        return root.itemsInRange(range.start, range.end, true);
     }
 
     function refresh(requestSync = true) {
@@ -217,6 +203,13 @@ Singleton {
         root.selectedEventCalId = "";
     }
 
+    function clearFocusedDay() {
+        root.focusedDayStartMs = -1;
+        root.focusedDayEndMs = -1;
+        root.selectedEventExternalId = "";
+        root.selectedEventCalId = "";
+    }
+
     function selectEvent(eventItem) {
         const nextExternalId = `${eventItem?.externalId ?? ""}`;
         const nextCalId = `${eventItem?.calId ?? ""}`;
@@ -275,6 +268,14 @@ Singleton {
             1000 * Math.pow(2, Math.min(root.agendaWatchRetryAttempt - 1, 6))
         )
         agendaWatchRestart.restart()
+    }
+
+    Connections {
+        target: GlobalStates
+        function onSidebarRightOpenChanged() {
+            if (!GlobalStates.sidebarRightOpen)
+                root.clearFocusedDay();
+        }
     }
 
     Component.onCompleted: root.refresh(false)

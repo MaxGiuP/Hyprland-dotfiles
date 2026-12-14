@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LEFT = Path('modules/ii/sidebarLeft')
 
 
-def exercise(root):
+def create_fixture(root):
     def put(path, value):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -25,7 +25,7 @@ def exercise(root):
         put(path + '/qmldir', '\n'.join(lines) + '\n')
 
     for name in ['SidebarLeftContent', 'SidebarLaunchRow', 'SidebarSectionTitle', 'SidebarDetail', 'SidebarNavigation', 'SidebarRailDestination',
-                 'SidebarTodayHero', 'TodayPage', 'SidebarActionButton', 'TaskBoardPage']:
+                 'SidebarTodayHero', 'TodayPage', 'SidebarActionButton', 'TaskBoardPage', 'TaskEditor', 'TaskTimeline']:
         path = LEFT / (name + '.qml')
         put(path, (ROOT / path).read_text())
     dates = Path('modules/ii/sidebarRight/calendar/agenda_dates.js')
@@ -39,7 +39,8 @@ Item {
 }''')
     for name in ['Translator', 'KdeConnect', 'AiHarness', 'AgentDesk']:
         put(LEFT / (name + '.qml'), 'import QtQuick\nItem { property var scopeRoot }')
-    put(LEFT / 'DashboardWidgets.qml', 'import QtQuick\nItem { property bool panelActive; property var cardIds: [] }')
+    put(LEFT / 'DashboardWidgets.qml', 'import QtQuick\nItem { property bool panelActive; property var cardIds: []; signal showNews() }')
+    put(LEFT / 'SidebarNewsCard.qml', 'import QtQuick\nItem { property bool panelActive; property bool expanded }')
     put(LEFT / 'JevTaskCheck.qml', 'import QtQuick\nItem { property string draftText; visible: false }')
 
     module('qs', {'GlobalStates': '''
@@ -81,9 +82,16 @@ Item {
         ''',
         'UnifiedAgenda': '''
             property var agendaItems:[{kind:"event",title:"Long event ".repeat(25),timestamp:Date.now()}]
+            property var eventItems: agendaItems.filter(item => item.kind === "event")
             property int openLocalTaskCount: 1
             property int openRemoteTaskCount: 0
             property string mutationError
+            property bool loading
+            property bool mutationBusy
+            property string lastError
+            property bool serviceAvailable: true
+            property var accounts: []
+            function hasTaskForExternalId(key) {return false}
             property bool calendarOpened
             function openSidebarCalendar(){ calendarOpened = true }
             function isUpcomingTask(item) { return true }
@@ -98,7 +106,11 @@ Item {
         'StyledComboBox': 'ComboBox { property real buttonRadius }',
         'MaterialSymbol': '''Text {property int iconSize; font.pixelSize: iconSize; font.family:"Material Symbols Rounded"}''',
     })
-    put('tst_left.qml', '''import QtQuick
+
+
+def exercise(root):
+    create_fixture(root)
+    (root / 'tst_left.qml').write_text('''import QtQuick
 import QtTest
 import qs
 import qs.services
@@ -183,7 +195,9 @@ Item {
                 window.width = width
                 wait(60)
                 const a = get("nav_today"), b = get("nav_tasks")
-                compare(a.y === b.y, width===320)
+                compare(a.y === b.y, width < 560)
+                for (const name of ["today","tasks","news","tools","assist"])
+                    fits(get("nav_" + name))
                 for (let key of ["todayCapture","todayAdd","todayNotes","todayTimer","pinEdit","todayEvent_0"]) fits(get(key))
                 verify(get("todayCapture").width > 120)
                 verify(get("todayEvent_0").height >= 48)
@@ -204,6 +218,7 @@ Item {
             verify(today.openTasks.length === 1)
             TaskBoard.cards = [{title:"Missed",dueAt:Date.now()-86400000*2},{title:"Later",dueAt:Date.now()+86400000*10}]
             compare(today.openTasks.length,1)
+            compare(get("todayTaskCount").text, "Open tasks  1")
             compare(today.openTasks[0].title,"Missed")
             TaskBoard.cards = [{title:"Long task ".repeat(15),key:"local:1"}]
             today.togglePin("calculator")
@@ -220,6 +235,47 @@ Item {
             verify(scope.extend)
             get("sidebarDetach").clicked()
             verify(scope.detach)
+        }
+        function test_news() {
+            page("today")
+            get("todayDashboard").showNews()
+            tryCompare(sidebar,"currentSurface","news")
+            tryCompare(get("sidebarPageLoader"), "status", Loader.Ready)
+            const news = get("sidebarNews")
+            verify(news.expanded)
+            verify(news.panelActive)
+            scope.panelActive = false
+            verify(!news.panelActive)
+            scope.panelActive = true
+            page("tools")
+            get("nav_news").clicked()
+            tryCompare(sidebar,"currentSurface","news")
+        }
+        function test_agenda() {
+            page("today")
+            const now = Date.now()
+            UnifiedAgenda.agendaItems = [30, 15, 10, 5].map(minutes => ({
+                kind:"event", title: String(minutes), externalId: String(minutes), calId:"work", timestamp: now + minutes*60000
+            }))
+            compare(get("todayPage").nextEvents[0].title, "5")
+            compare(get("todayPage").nextEvents.length, 3)
+            get("todayEvent_0").clicked()
+            tryCompare(sidebar,"currentSurface","tasks")
+            tryCompare(get("sidebarPageLoader"), "status", Loader.Ready)
+            tryCompare(get("taskBoardPage"), "currentTab", "events")
+            verify(get("eventDetails_0").visible)
+            UnifiedAgenda.eventItems = [-1, 10, 45, 100].map(days => ({
+                kind:"event", title:String(days), externalId:String(days), calId:"work", timestamp:now+days*86400000
+            }))
+            get("eventRange_30").clicked()
+            compare(get("event_0").modelData.title,"10")
+            verify(!findChild(sidebar,"event_1"))
+            get("eventRange_90").clicked()
+            compare(get("event_1").modelData.title,"45")
+            verify(!findChild(sidebar,"event_2"))
+            get("eventRange_7").clicked()
+            verify(!findChild(sidebar,"event_0"))
+            page("today")
         }
         function test_routes() {
             page("tools")

@@ -6,42 +6,20 @@ import "agenda_dates.js" as AgendaDates
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Quickshell
-import Quickshell.Io
 
 Item {
     id: root
-    anchors.topMargin: 10
     property int monthShift: 0
-    property int currentDay: new Date().getDate()
-    property var viewingDate: (currentDay, CalendarLayout.getDateInXMonthsTime(monthShift))
+    readonly property real todayStart: AgendaDates.startOfDay(UnifiedAgenda.referenceTime)
+    property var viewingDate: CalendarLayout.getDateInXMonthsTime(monthShift, new Date(todayStart))
     property var calendarLayout: CalendarLayout.getCalendarLayout(viewingDate, monthShift === 0)
-    property date selectedDate: new Date()
+    property date selectedDate: new Date(todayStart)
     property var remoteTasks: UnifiedAgenda.remoteTasks
     property var remoteEvents: UnifiedAgenda.remoteEvents
     property string lastError: UnifiedAgenda.lastError
     readonly property bool loading: UnifiedAgenda.loading
-    readonly property bool hasAnyData: root.remoteEvents.length > 0 || root.remoteTasks.length > 0
 
-    Timer {
-        id: midnightTimer
-        repeat: false
-        running: true
-        interval: {
-            const now = new Date();
-            const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-            return midnight.getTime() - now.getTime();
-        }
-        onTriggered: {
-            root.currentDay = new Date().getDate();
-            if (root.monthShift === 0) root.selectedDate = new Date();
-            midnightTimer.interval = 86400000;
-            midnightTimer.restart();
-        }
-    }
-
-    width: calendarColumn.width
-    implicitHeight: calendarColumn.height + 20
+    onTodayStartChanged: if (root.monthShift === 0) root.selectedDate = new Date(root.todayStart)
 
     function startOfDay(dateObj) {
         const d = new Date(dateObj);
@@ -81,13 +59,6 @@ Item {
             && utcDate.getUTCDate() === dayDate.getDate();
     }
 
-    function dateOnlyDisplayDate(timestamp) {
-        const utcDate = new Date(timestamp);
-        // Rebuild the provider's UTC calendar date locally before formatting;
-        // otherwise negative UTC offsets render it as the previous day.
-        return new Date(utcDate.getUTCFullYear(), utcDate.getUTCMonth(), utcDate.getUTCDate(), 12, 0, 0, 0);
-    }
-
     function localTasksForDay(dayDate) {
         const start = startOfDay(dayDate).getTime();
         const end = endOfDay(dayDate).getTime();
@@ -118,65 +89,6 @@ Item {
             .sort((a, b) => (a.startAt ?? 0) - (b.startAt ?? 0));
     }
 
-    function allUpcomingItems() {
-        const minTs = root.startOfDay(root.selectedDate).getTime();
-        const minDateOnlyTs = Date.UTC(
-            root.selectedDate.getFullYear(),
-            root.selectedDate.getMonth(),
-            root.selectedDate.getDate(),
-            0, 0, 0, 0
-        );
-        const eventItems = root.remoteEvents
-            .filter(item => AgendaDates.eventEndsAfterDate(item, root.selectedDate))
-            .map(item => ({
-            "kind": "event",
-            "title": item.title ?? "",
-            "at": item.startAt ?? 0,
-            "endAt": item.endAt ?? 0,
-            "allDay": !!item.allDay,
-            "readOnly": true,
-        }));
-        const localTaskItems = Todo.list.filter(task => {
-            if (task.done) return false;
-            const dueAt = parseInt(task?.dueAt ?? 0) || 0;
-            return dueAt >= minTs;
-        }).map(task => ({
-            "kind": "task",
-            "title": task.content,
-            "at": task.dueAt,
-            "source": "local",
-            "readOnly": false,
-            "allDay": false,
-        }));
-        const importedTaskItems = root.remoteTasks
-            .filter(task => {
-                if (task.done) return false;
-                const dueAt = parseInt(task?.dueAt ?? 0) || 0;
-                if (dueAt <= 0)
-                    return false;
-                if (root.isDateOnlyTask(task))
-                    return dueAt >= minDateOnlyTs;
-                return dueAt >= minTs;
-            })
-            .map(task => ({
-            "kind": "task",
-            "title": task.content ?? "",
-            "at": task.dueAt,
-            "dueAt": task.dueAt || 0,
-            "entryAt": task.entryAt || 0,
-            "allDay": task.allDay === true,
-            "dateOnly": (parseInt(task?.dueAt ?? 0) || 0) > 0 && root.isDateOnlyTask(task),
-            "provider": task.provider || "QuickMail",
-            "source": "quickmail-task",
-            "readOnly": task.readOnly !== false,
-        }));
-
-        return [...eventItems, ...localTaskItems, ...importedTaskItems]
-            .filter(item => (item.at ?? 0) > 0)
-            .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
-            .filter(item => `${item.title ?? ""}`.trim().length > 0);
-    }
-
     function capitalizeFirst(text) {
         if (!text || text.length === 0) return text;
         return text.charAt(0).toUpperCase() + text.slice(1);
@@ -194,83 +106,9 @@ Item {
         return out;
     }
 
-    function formatDateTimeWithCapitalMonth(dateObj, format) {
-        const dateValue = new Date(dateObj);
-        const raw = dateValue.toLocaleString(Translation.locale, format);
-        const monthLong = dateValue.toLocaleDateString(Translation.locale, "MMMM");
-        const monthShort = dateValue.toLocaleDateString(Translation.locale, "MMM");
-        const monthLongCap = root.capitalizeFirst(monthLong);
-        const monthShortCap = root.capitalizeFirst(monthShort);
-        let out = raw.replace(monthLong, monthLongCap);
-        out = out.replace(monthShort, monthShortCap);
-        return out;
-    }
-
-    function isAllDayTask(taskLike) {
-        if (taskLike?.allDay === true)
-            return true;
-        if (root.isDateOnlyTask(taskLike))
-            return true;
-        if (`${taskLike?.source ?? ""}` === "quickmail-task")
-            return false;
-        if (!(taskLike?.readOnly || taskLike?.source === "quickmail-task"))
-            return false;
-        const ts = parseInt(taskLike?.dueAt ?? taskLike?.entryAt ?? taskLike?.at ?? 0) || 0;
-        if (ts <= 0)
-            return false;
-        const d = new Date(ts);
-        return d.getHours() === 0
-            && d.getMinutes() === 0
-            && d.getSeconds() === 0
-            && d.getMilliseconds() === 0;
-    }
-
     function isDateOnlyTask(taskLike) {
-        if (taskLike?.dateOnly === true)
-            return true;
-        if (`${taskLike?.source ?? ""}` !== "quickmail-task")
-            return false;
-        return /gmail|google/.test(`${taskLike?.provider ?? ""}`.toLowerCase());
-    }
-
-    function formatTaskDateTime(taskLike) {
-        const dueAt = parseInt(taskLike?.dueAt ?? 0) || 0;
-        const ts = dueAt > 0
-            ? dueAt
-            : (parseInt(taskLike?.entryAt ?? taskLike?.at ?? 0) || 0);
-        if (ts <= 0)
-            return "";
-        const d = new Date(ts);
-        const dateOnly = dueAt > 0 && root.isDateOnlyTask(taskLike);
-        const displayDate = dateOnly ? root.dateOnlyDisplayDate(ts) : d;
-        const datePart = root.formatDateWithCapitalMonth(displayDate, "dd MMM");
-        if (dateOnly)
-            return datePart;
-        const timePart = root.isAllDayTask(taskLike)
-            ? "--:--"
-            : d.toLocaleTimeString(Translation.locale, "HH:mm");
-        return `${datePart}, ${timePart}`;
-    }
-
-    function formatUpcomingDateTime(item) {
-        if ((item?.kind ?? "") === "event") {
-            const ts = parseInt(item?.at ?? 0) || 0;
-            if (ts <= 0)
-                return "";
-            const d = new Date(ts);
-            const displayDate = item?.allDay === true ? root.dateOnlyDisplayDate(ts) : d;
-            const datePart = root.formatDateWithCapitalMonth(displayDate, "dd MMM");
-            const timePart = item?.allDay === true
-                ? "--:--"
-                : d.toLocaleTimeString(Translation.locale, "HH:mm");
-            return `${datePart}, ${timePart}`;
-        }
-        return root.formatTaskDateTime(item);
-    }
-
-    function openQuickMailForDay(dateObj) {
-        if (dateObj)
-            UnifiedAgenda.openCalendarApp();
+        return taskLike?.dateOnly === true || (taskLike?.source === "quickmail-task"
+            && /gmail|google/.test(`${taskLike?.provider ?? ""}`.toLowerCase()));
     }
 
     Keys.onPressed: (event) => {
@@ -299,25 +137,39 @@ Item {
     ColumnLayout {
         id: calendarColumn
         anchors.fill: parent
-        spacing: 8
+        spacing: 1
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 5
+            Layout.preferredHeight: 42
+            Layout.minimumHeight: 42
+            Layout.maximumHeight: 42
+            spacing: 4
             CalendarHeaderButton {
-                clip: true
+                id: monthButton
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Accessible.name: buttonText
+                contentItem: StyledText {
+                    text: monthButton.buttonText
+                    font.pixelSize: Appearance.font.pixelSize.normal
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    color: Appearance.colors.colOnLayer1
+                }
                 buttonText: `${monthShift != 0 ? "• " : ""}${root.formatDateWithCapitalMonth(viewingDate, "MMMM yyyy")}`
                 tooltipText: (monthShift === 0) ? "" : Translation.tr("Jump to current month")
-                downAction: () => {
+                onClicked: {
                     monthShift = 0;
-                    selectedDate = new Date();
+                    selectedDate = new Date(root.todayStart);
                 }
             }
-            Item { Layout.fillWidth: true }
             CalendarHeaderButton {
                 forceCircle: true
+                Accessible.name: tooltipText
                 tooltipText: Translation.tr("Previous month")
-                downAction: () => monthShift--
+                onClicked: monthShift--
                 contentItem: MaterialSymbol {
                     text: "chevron_left"
                     iconSize: Appearance.font.pixelSize.larger
@@ -327,8 +179,9 @@ Item {
             }
             CalendarHeaderButton {
                 forceCircle: true
+                Accessible.name: tooltipText
                 tooltipText: Translation.tr("Next month")
-                downAction: () => monthShift++
+                onClicked: monthShift++
                 contentItem: MaterialSymbol {
                     text: "chevron_right"
                     iconSize: Appearance.font.pixelSize.larger
@@ -338,8 +191,9 @@ Item {
             }
             CalendarHeaderButton {
                 forceCircle: true
+                Accessible.name: tooltipText
                 tooltipText: Translation.tr("Open QuickMail calendar")
-                downAction: () => UnifiedAgenda.openCalendarApp()
+                onClicked: UnifiedAgenda.openCalendarApp()
                 contentItem: MaterialSymbol {
                     text: "open_in_new"
                     iconSize: Appearance.font.pixelSize.large
@@ -349,32 +203,16 @@ Item {
             }
             CalendarHeaderButton {
                 forceCircle: true
-                tooltipText: Translation.tr("Refresh QuickMail agenda")
-                downAction: () => UnifiedAgenda.refresh()
+                Accessible.name: tooltipText
+                enabled: !root.loading
+                tooltipText: root.lastError || Translation.tr("Refresh QuickMail agenda")
+                onClicked: UnifiedAgenda.refresh()
                 contentItem: MaterialSymbol {
-                    text: root.loading ? "hourglass_top" : "refresh"
+                    text: root.loading ? "hourglass_top" : root.lastError ? "sync_problem" : "refresh"
                     iconSize: Appearance.font.pixelSize.large
                     horizontalAlignment: Text.AlignHCenter
                     color: Appearance.colors.colOnLayer1
                 }
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 10
-            visible: root.loading
-
-            MaterialLoadingIndicator {
-                implicitSize: 22
-                loading: root.loading
-            }
-
-            StyledText {
-                text: root.hasAnyData ? Translation.tr("Refreshing calendar data") : Translation.tr("Loading calendar data")
-                color: Appearance.colors.colOnLayer1
-                font.pixelSize: Appearance.font.pixelSize.small
             }
         }
 
@@ -385,10 +223,12 @@ Item {
             Repeater {
                 model: CalendarLayout.weekDays
                 delegate: CalendarDayButton {
+                    Layout.preferredHeight: 24
                     day: Translation.tr(modelData.day)
                     isToday: modelData.today
                     bold: true
                     enabled: false
+                    opacity: 0.8
                 }
             }
         }
@@ -403,8 +243,9 @@ Item {
                     model: Array(7).fill(modelData)
                     delegate: CalendarDayButton {
                         property var dayData: calendarLayout[modelData][index]
-                        property var parsedDate: root.dayToDate(dayData.day)
+                        property var parsedDate: dayData.today >= 0 ? root.dayToDate(dayData.day) : null
                         day: dayData.day
+                        Accessible.name: parsedDate ? parsedDate.toLocaleDateString(Translation.locale, "dddd d MMMM yyyy") : ""
                         isToday: dayData.today
                         enabled: dayData.today >= 0
                         selected: parsedDate ? root.dateMatches(parsedDate, root.selectedDate) : false
@@ -422,127 +263,41 @@ Item {
             }
         }
 
-        Rectangle {
+        // Keep all six calendar weeks visible. The Hub owns the full agenda list.
+        CalendarHeaderButton {
+            id: weekButton
+            objectName: "calendarWeek"
             Layout.fillWidth: true
-            Layout.topMargin: 4
-            height: 1
-            color: Appearance.colors.colOutlineVariant
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 2
-
-            StyledText {
-                text: Translation.tr("All upcoming from %1").arg(root.formatDateWithCapitalMonth(root.selectedDate, "dd MMM yyyy"))
-                font.pixelSize: Appearance.font.pixelSize.normal
-                color: Appearance.colors.colOnLayer1
+            Layout.minimumWidth: 0
+            buttonText: Translation.tr("Next 7 days") + "  ·  " + UnifiedAgenda.agendaItems.length
+            Accessible.name: buttonText
+            tooltipText: Translation.tr("Agenda")
+            onClicked: {
+                UnifiedAgenda.clearFocusedDay();
+                Persistent.states.sidebar.bottomGroup.tab = 1;
             }
-
-            Item {
-                Layout.fillWidth: true
-            }
-
-            StyledText {
-                text: `${root.allUpcomingItems().length}`
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-            }
-        }
-
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            implicitHeight: 120
-
-            StyledListView {
-                id: upcomingList
-                anchors.fill: parent
+            contentItem: RowLayout {
                 spacing: 6
-                animateAppearance: false
-                clip: true
-                model: ScriptModel {
-                    values: root.allUpcomingItems()
-                }
-
-                delegate: Rectangle {
-                    required property var modelData
-                    width: ListView.view.width
-                    color: Appearance.colors.colLayer2
-                    radius: Appearance.rounding.small
-                    implicitHeight: upcomingItemColumn.implicitHeight + 16
-
-                    ColumnLayout {
-                        id: upcomingItemColumn
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 8
-                        spacing: 3
-
-                        RowLayout {
-                            Layout.fillWidth: true
-
-                            MaterialSymbol {
-                                text: modelData.kind === "event" ? "event" : "checklist"
-                                iconSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colPrimary
-                            }
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: modelData.title ?? ""
-                                wrapMode: Text.Wrap
-                                color: Appearance.colors.colOnLayer1
-                            }
-                        }
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: root.formatUpcomingDateTime(modelData)
-                            color: Appearance.colors.colSubtext
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                        }
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            visible: !!modelData.readOnly
-                            text: Translation.tr("Source: QuickMail")
-                            color: Appearance.colors.colSubtext
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                        }
-                    }
-                }
-            }
-
-            ColumnLayout {
-                anchors.centerIn: parent
-                visible: root.allUpcomingItems().length === 0
-                spacing: 5
-
                 MaterialSymbol {
-                    Layout.alignment: Qt.AlignHCenter
-                    iconSize: 42
-                    color: Appearance.m3colors.m3outline
-                    text: "event_busy"
+                    Layout.leftMargin: 8
+                    iconSize: 18
+                    text: "date_range"
+                    color: Appearance.colors.colPrimary
                 }
-
                 StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: Translation.tr("No upcoming events or tasks")
-                    color: Appearance.m3colors.m3outline
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: weekButton.buttonText
+                    elide: Text.ElideRight
+                    color: Appearance.colors.colOnLayer1
+                }
+                MaterialSymbol {
+                    Layout.rightMargin: 8
+                    iconSize: 18
+                    text: "arrow_forward"
+                    color: Appearance.colors.colOnLayer1
                 }
             }
         }
-
-        StyledText {
-            Layout.fillWidth: true
-            visible: root.lastError.length > 0
-            text: root.lastError
-            wrapMode: Text.Wrap
-            color: Appearance.colors.colError
-            font.pixelSize: Appearance.font.pixelSize.smaller
-        }
-
     }
 }
