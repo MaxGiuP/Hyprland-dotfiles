@@ -1,10 +1,24 @@
 # Desktop controls and recovery
 
+[Project overview](README.md) · [Setup and recovery](docs/SETUP.md) · [Keybindings](dotfiles/.config/hypr/hyprland/keybinds.lua)
+
+## Sidebars and monitors
+
+Use **Super+A** for the left sidebar and **Super+N** or **Super+S** for the right. A shortcut checks the pointer position when you press it. Clicking a bar button opens the panel on that bar’s display. Moving the pointer afterwards leaves the panel in place.
+
+Use **Super+Shift+A** to change the width and **Super+Alt+A** to pin or unpin the left sidebar. A pinned panel reserves space on its display. To move it, click the left sidebar button on the other display.
+
+## Tasks and tools
+
 The left sidebar opens on the last page used. New profiles start on Today. Use the arrow keys in the navigation rail, Ctrl+Page Up or Ctrl+Page Down to switch pages, and Alt+Left to return from a tool. The rail moves above the content at narrow widths. Today supports quick tasks, notes and three pinned shortcuts. Settings → Sidebar dashboard controls card order and visibility. News and market cards request updates while visible.
 
 The optional Jev task check runs only when you press Check on a draft. That sends the draft to TypeSafe. The helper needs a separate local key and a build with `sh scripts/desktop_expansion/jev/build.sh` from the Quickshell configuration directory. Disable the feature in Sidebar dashboard to hide it.
 
-In the right sidebar, expand a Bluetooth device to connect, disconnect, pair or forget it. One status line shows progress until the adapter responds. A clock indicates a slow operation still in progress. Scan starts discovery on the selected adapter. Closing the dialog stops discovery.
+## Bluetooth
+
+Open Bluetooth in the right sidebar. When more than one adapter is available, use the selector above the device list. Switching the view preserves existing connections. If another adapter holds the saved pairing, the device row identifies it and offers to use that adapter. Choose Pair to create a pairing on the selected adapter.
+
+Expand a Bluetooth device to connect, disconnect, pair or forget it. One status line shows progress until the adapter responds. A clock indicates a slow operation still in progress. Scan starts discovery on the selected adapter. Closing the dialog stops discovery.
 
 ## Games and power
 
@@ -30,11 +44,13 @@ The files in `system-overrides` are separate from the desktop. Review the memory
 
 ## Checks
 
-Run the sidebar interaction tests with Qt 6 and Python 3. The recovery test needs a checkout on a filesystem that supports reflinks.
+Run the sidebar interaction tests with Quickshell, Qt 6 and Python 3. The recovery test needs a checkout on a filesystem that supports reflinks.
 
 ```sh
 python dotfiles/.config/quickshell/ii/scripts/tests/bluetooth_sidebar.py
 python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_left_layout.py
+python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_right_layout.py
+python dotfiles/.config/quickshell/ii/scripts/tests/sidebar_screen.py
 python tests/test_nvme_health.py
 python tests/test_recovery.py
 ```

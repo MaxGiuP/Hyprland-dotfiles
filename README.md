@@ -1,117 +1,57 @@
-# Hyprland-dotfiles
+<h1 align="center"><img src="images/hyprland.svg" width="100%" alt="Hyprland dotfiles for Arch Linux and Quickshell"></h1>
 
-[Desktop controls, gaming settings and recovery](DESKTOP.md)
+<p align="center">
+  <a href="#get-started"><strong>Install</strong></a> &middot;
+  <a href="images/screenshot.png">Desktop</a> &middot;
+  <a href="DESKTOP.md">Shortcuts</a> &middot;
+  <a href="docs/SETUP.md">Guide</a>
+</p>
 
-Personal Hyprland desktop config — Quickshell bar, Illogical-Impulse theming, and all supporting tools.
+A personal **Hyprland** desktop built on [end-4’s Illogical Impulse](https://github.com/end-4/dots-hyprland). Quickshell puts your agenda, tasks and tools on the left, with audio, Bluetooth and notifications on the right. Both sidebars open on the monitor under your pointer.
 
-## What's included
+<p align="center">
+  <a href="images/sidebar/today.png"><img src="images/sidebar/today.png" width="32%" alt="Today sidebar with upcoming events, quick tasks and a focus timer"></a>
+  <a href="images/sidebar/tasks.png"><img src="images/sidebar/tasks.png" width="32%" alt="Tasks sidebar with a Kanban board, activity and events"></a>
+  <a href="images/sidebar/calculator.png"><img src="images/sidebar/calculator.png" width="32%" alt="Scientific calculator in the Tools sidebar"></a>
+</p>
+<p align="center"><sub>Sample tasks and events &nbsp; · &nbsp; <a href="images/sidebar/board.png">Expanded board</a></sub></p>
 
-| Config | Purpose |
-|--------|---------|
-| `hypr` | Hyprland compositor, keybinds, rules, shaders, hyprlock, hypridle |
-| `quickshell` | Status bar and desktop widgets (Caelestia + II themes) |
-| `illogical-impulse` | Illogical-Impulse theme engine |
-| `rofi` | App launcher |
-| `kitty` | Terminal emulator |
-| `foot` | Terminal emulator (fallback) |
-| `dunst` | Notification daemon |
-| `wlogout` | Logout/power screen |
-| `swaylock` | Screen locker |
-| `swaync` | Notification centre |
-| `gtk-3.0` / `gtk-4.0` | GTK theming |
-| `Kvantum` | Qt theming |
-| `nwg-look` | GTK theme switcher settings |
-| `fish` | Fish shell config |
-| `pipewire` | Native Combined Sound virtual output |
-| `wireplumber` | HDMI channel detection and audio-device policy |
-| `udiskie` | USB automounting, notifications, and tray controls for safe removal |
-| `omarchy-apps` | Scoped Flea/Omarchy QML compatibility and desktop-palette bridge |
-| `wallpapers/dynamic-system` | Colour-calibrated morning/day/evening/night wallpaper set |
+## Get started
 
-## Screenshots
+This configuration targets **Arch Linux, Hyprland 0.55+ with Lua, and Quickshell**. Start with a working desktop and install Git, Bash and rsync. Check the [first-launch requirements](docs/SETUP.md#before-installing) for the native notification plugin.
 
-![Screenshot of my Hyprland setup](images/screenshot.png)
-
-## Install (repo → system)
-
-Copies dotfiles from this repo into `~/.config/`. Existing configs are **backed up** before being replaced.
+**Preview the changes first.** These commands clone the repository and show what the installer would change.
 
 ```bash
-git clone https://github.com/MaxGiuP/Hyprland-dotfiles
+git clone https://github.com/MaxGiuP/Hyprland-dotfiles.git
 cd Hyprland-dotfiles
-bash install.sh
+bash install.sh -n -y
 ```
 
-Run with `-n` first to preview what will change without touching anything:
+> [!IMPORTANT]
+> Back up your configuration and check the [monitor layout](dotfiles/.config/hypr/hyprland/monitor_layout.lua) against your outputs. The installer mirrors most selected folders and can delete local files. Its backups contain only the files it replaces or removes.
 
-```bash
-bash install.sh -n
-```
+Run `bash install.sh` as your desktop user, choose which groups to install, then sign out and back in. The [setup guide](docs/SETUP.md) covers optional services, USB drives, KDE Wallet and restoring individual files.
 
-Log out and back into Hyprland after installing.
+## First shortcuts
 
-The installer also deploys the curated dynamic wallpaper set to
-`~/Pictures/Wallpapers/dynamic-system`. Existing active period wallpapers are
-moved into a timestamped archive before the new set is installed.
+| Keys | Action |
+| --- | --- |
+| <kbd>Super</kbd> + <kbd>A</kbd> | Toggle the left sidebar on the last page you used |
+| <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd> | Switch between the compact and expanded sidebar |
+| <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>A</kbd> | Pin or unpin the left sidebar |
+| <kbd>Super</kbd> + <kbd>N</kbd> | Open quick settings and notifications |
+| <kbd>Super</kbd> + <kbd>I</kbd> | Open desktop settings |
+| <kbd>Super</kbd> + <kbd>/</kbd> | Show the shortcut sheet |
 
-### KDE Wallet auto-unlock
+## Make it yours
 
-KIO accounts such as Google Drive use KDE Wallet for credentials. On Arch,
-install the PAM integration so SDDM can unlock the `kdewallet` wallet with the
-login password instead of prompting when Dolphin starts:
+| Area | Where to start |
+| --- | --- |
+| Windows and displays | [Hyprland entry point](dotfiles/.config/hypr/hyprland.lua) · [Keybindings](dotfiles/.config/hypr/hyprland/keybinds.lua) · [Monitor layout](dotfiles/.config/hypr/hyprland/monitor_layout.lua) |
+| Panels and widgets | [Quickshell](dotfiles/.config/quickshell/ii) · [Left sidebar](dotfiles/.config/quickshell/ii/modules/ii/sidebarLeft) · [Right sidebar](dotfiles/.config/quickshell/ii/modules/ii/sidebarRight) |
+| Appearance | [Dynamic wallpapers](wallpapers/dynamic-system) · [GTK](dotfiles/.config/gtk-4.0) · [Kvantum](dotfiles/.config/Kvantum) |
+| Audio and devices | [PipeWire](dotfiles/.config/pipewire) · [WirePlumber](dotfiles/.config/wireplumber) · [Removable drives](docs/SETUP.md#usb-drives) |
+| Maintenance | [Save local changes](docs/SETUP.md#save-local-changes) · [Gaming and recovery timers](DESKTOP.md#games-and-power) · [Checks](DESKTOP.md#checks) |
 
-```bash
-sudo pacman -S --needed kwallet-pam
-```
-
-The wallet password must match the login password. SDDM's standard PAM config
-unlocks the wallet during a password-based login, and Hyprland starts
-`/usr/lib/pam_kwallet_init` to connect the desktop session to that wallet.
-
-### USB drives
-
-Hyprland starts `udiskie.service` after importing the graphical session environment.
-Removable drives mount automatically and appear in Dolphin. The Quickshell tray
-shows a removable-drive icon while devices are connected; its menu can open,
-unmount, or safely power off a drive. Wait for a successful removal before
-unplugging. The small `UEFI_NTFS` helper partition on Rufus installer sticks is
-excluded from automatic mounting; internal system disks use udiskie's defaults.
-
-On Arch, install the runtime dependencies if they are missing:
-
-```bash
-sudo pacman -S --needed udisks2 udiskie libappindicator libnotify python-yaml
-```
-
-Current Arch kernels provide FAT, exFAT, and NTFS3 mounting support. Filesystem
-creation/checking tools are optional: `dosfstools`, `exfatprogs`, and `ntfs-3g`.
-
-### Flea and selected Omarchy applications
-
-[Installation and compatibility notes](tools/omarchy-apps/README.md) cover the
-user-local Flea build, shared Omarchy widgets, signed runtime dependencies, and
-live Quickshell palette bridge. This does not install the Omarchy desktop or
-change the default file manager. Other Omarchy apps need individual checks.
-
-## Update (system → repo)
-
-Captures your current live configs back into the repo so you can commit them:
-
-```bash
-bash update.sh
-```
-
-This will show a diff of what changed and ask before overwriting each config in the repo. Then it offers to commit and push.
-
-Run with `-n` for a dry-run preview:
-
-```bash
-bash update.sh -n
-```
-
-## Script flags
-
-| Flag | Effect |
-|------|--------|
-| `-y` | Skip all confirmation prompts |
-| `-n` | Dry-run — show changes, touch nothing |
+The shell adapts icons, networking and brightness controls from [Caelestia Shell](https://github.com/caelestia-dots/shell). See the [desktop guide](DESKTOP.md) for day-to-day controls and the [configuration tree](dotfiles/.config) for the full set of applications.
