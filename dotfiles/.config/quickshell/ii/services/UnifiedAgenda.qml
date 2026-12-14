@@ -76,8 +76,9 @@ Singleton {
     }
 
     readonly property var eventItems: root.remoteEvents
+        .filter(item => Number.isFinite(AgendaDates.eventStart(item)))
         .map(item => ({
-            kind: "event", source: "quickmail-event", title: item.title || "",
+            kind: "event", source: "quickmail-event", title: String(item.title ?? "").trim(),
             description: item.description || "", timestamp: Number(item.startAt) || 0,
             endAt: Number(item.endAt) || 0, allDay: !!item.allDay,
             done: false, readOnly: true, originalIndex: -1,
@@ -86,6 +87,10 @@ Singleton {
             writable: !!item.writable, id: item.id || "", calId: item.calId || ""
         }))
         .filter(item => item.title.length > 0 && item.timestamp > 0)
+
+    // Calendar views use appointments only. Dashboard summaries may combine
+    // scheduled work and appointments using the separate agendaItems feed.
+    readonly property var upcomingEvents: AgendaDates.upcomingEvents(root.eventItems, root.referenceTime, root.upcomingDays)
 
     function isUpcomingTask(item) {
         const range = AgendaDates.dayWindow(root.referenceTime, root.upcomingDays);

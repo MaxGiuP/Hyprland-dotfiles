@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services
 
 Rectangle {
     id: root
@@ -12,73 +13,119 @@ Rectangle {
     readonly property string wallpaperPath: Config.options?.background?.wallpaperPath ?? ""
     readonly property alias imageStatus: wallpaper.status
     readonly property bool imageReady: wallpaper.status === Image.Ready
-    readonly property color textColor: Appearance.m3colors.m3onSurface
-    readonly property color scrimColor: Appearance.m3colors.m3surfaceContainerHighest
-    implicitHeight: Math.max(78, heading.implicitHeight + 26)
-    radius: Appearance.rounding.normal
-    color: Appearance.colors.colLayer2
-    layer.enabled: root.imageReady
+    readonly property bool compact: width < 350
+    implicitHeight: Math.max(102, heading.implicitHeight + 30)
+    radius: 18
+    color: "#225269"
+    layer.enabled: true
     layer.effect: OpacityMask {
-        maskSource: Rectangle {
-            width: root.width
-            height: root.height
-            radius: root.radius
-        }
+        maskSource: Rectangle { width: root.width; height: root.height; radius: root.radius }
     }
+
     Image {
         id: wallpaper
         objectName: "todayWallpaper"
         anchors.fill: parent
         source: root.wallpaperPath ? (root.wallpaperPath.startsWith("file:") ? root.wallpaperPath : "file://" + root.wallpaperPath) : ""
         asynchronous: true
-        cache: true
-        sourceSize: Qt.size(640, 240)
+        sourceSize: Qt.size(960, 520)
         fillMode: Image.PreserveAspectCrop
+        verticalAlignment: Image.AlignBottom
         visible: root.imageReady
     }
     Rectangle {
         anchors.fill: parent
-        visible: root.imageReady
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: root.scrimColor }
-            GradientStop { position: 0.40; color: root.scrimColor }
-            GradientStop { position: 1; color: "transparent" }
+            GradientStop { position: 0; color: "#de0e2134" }
+            GradientStop { position: 0.46; color: "#a5112940" }
+            GradientStop { position: 1; color: "#28102b43" }
         }
-    }
-    MaterialSymbol {
-        visible: !root.imageReady
-        anchors.right: parent.right
-        anchors.rightMargin: 20
-        anchors.verticalCenter: parent.verticalCenter
-        iconSize: 42
-        text: "calendar_today"
-        color: Appearance.colors.colPrimary
     }
     ColumnLayout {
         id: heading
         anchors.left: parent.left
-        anchors.leftMargin: 16
+        anchors.leftMargin: root.compact ? 13 : 18
+        anchors.right: focusTimer.left
+        anchors.rightMargin: 6
         anchors.verticalCenter: parent.verticalCenter
-        width: parent.width * 0.67 - 16
-        spacing: 2
+        spacing: 3
         StyledText {
-            visible: root.weekday.length > 0
             Layout.fillWidth: true
             text: root.weekday
-            font.pixelSize: 14
+            font.pixelSize: 15
             font.weight: Font.Medium
-            color: Appearance.colors.colPrimary
+            color: "#e2efff"
             elide: Text.ElideRight
         }
         StyledText {
             objectName: "todayHeroDate"
             Layout.fillWidth: true
             text: root.dateText
-            font.pixelSize: root.width < 340 ? 22 : 25
+            font.pixelSize: root.compact ? 22 : 29
             font.weight: Font.DemiBold
-            color: root.textColor
+            color: "white"
             wrapMode: Text.Wrap
+        }
+    }
+
+    Rectangle {
+        id: focusTimer
+        anchors.right: parent.right
+        anchors.rightMargin: 12
+        anchors.verticalCenter: parent.verticalCenter
+        width: controls.implicitWidth + 6
+        height: 44
+        radius: 22
+        color: "#cd102536"
+        border.width: 1
+        border.color: "#44ffffff"
+        RowLayout {
+            id: controls
+            anchors.centerIn: parent
+            spacing: 0
+            SidebarActionButton {
+                objectName: "todayTimer"
+                actionStyle: "text"
+                horizontalPadding: 8
+                implicitHeight: 38
+                colBackgroundHover: "#33ffffff"
+                buttonText: TimerService.countdownRunning ? Translation.tr("Pause") : Translation.tr("Start")
+                Accessible.name: buttonText + " " + remaining.text
+                contentItem: RowLayout {
+                    spacing: 4
+                    MaterialSymbol {
+                        iconSize: 22
+                        text: TimerService.countdownRunning ? "pause" : "play_arrow"
+                        color: "#b7efff"
+                    }
+                    StyledText {
+                        id: remaining
+                        text: Math.floor(TimerService.countdownSecondsLeft / 60) + ":" +
+                            (TimerService.countdownSecondsLeft % 60).toString().padStart(2, "0")
+                        color: "white"
+                        font.pixelSize: 16
+                        font.weight: Font.DemiBold
+                    }
+                }
+                onClicked: TimerService.toggleCountdown()
+            }
+            SidebarActionButton {
+                actionStyle: "text"
+                implicitHeight: 36
+                implicitWidth: 34
+                iconOnly: true
+                colBackgroundHover: "#33ffffff"
+                buttonText: Translation.tr("Reset")
+                contentItem: MaterialSymbol {
+                    iconSize: 18
+                    text: "restart_alt"
+                    color: "white"
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                onClicked: TimerService.resetCountdown()
+            }
         }
     }
 }

@@ -17,7 +17,7 @@ def run(body, files):
   if 'modules/ii/sidebarLeft/TodayPage.qml' in files:
    # Legacy action fixtures isolate feeds; the combined real-card test owns
    # their service/lifecycle verification.
-   (r/'modules/ii/sidebarLeft/DashboardWidgets.qml').write_text('import QtQuick.Layouts\nColumnLayout {property bool panelActive:false;readonly property var cardIds:[];signal showNews()}')
+   (r/'modules/ii/sidebarLeft/DashboardWidgets.qml').write_text('import QtQuick.Layouts\nColumnLayout {property bool panelActive:false;readonly property var cardIds:[];property bool featured;signal showNews()}')
   (r/'modules/common/Directories.qml').write_text('pragma Singleton\nimport QtQuick\nimport Quickshell\nSingleton {property string todoPath: "'+str(r/'todo.json')+'"}')
   (r/'todo.json').write_text('[{"id":"a","title":"Fixture A","done":false},{"id":"b","title":"Fixture B","done":false}]')
   (r/'services/UnifiedAgenda.qml').write_text('pragma Singleton\nimport QtQuick\nimport Quickshell\nSingleton {property var remoteTasks: [{id:"remote-1",content:"Remote fixture",done:false,writable:true},{id:"locked",content:"Read only",done:false,readOnly:true}];property var agendaItems: [];property string mutationError:"";property var calls: [];signal taskMutationFinished(string action,string taskId,bool success,string errorMessage);function completeRemoteTask(id,done){calls=calls.concat([{id:id,done:done}]);return true;}}')
@@ -37,7 +37,7 @@ def run(body, files):
    if 'modules/ii/sidebarLeft/TodayPage.qml' in files:
     (r/'modules/common/SettingsCatalog.qml').write_text('pragma Singleton\nimport QtQuick\nimport Quickshell\nSingleton {property var pages: [{id:"clipboard"},{id:"system-tools"}]}')
     (left/'SidebarNewsCard.qml').write_text('import QtQuick\nItem {property bool panelActive; property bool expanded}')
-   for name in ['SidebarActionButton', 'SidebarDetail', 'SidebarSectionTitle', 'TaskEditor', 'TaskTimeline',
+   for name in ['SidebarActionButton', 'SidebarDetail', 'SidebarSectionTitle', 'TaskEditor', 'TaskTimeline', 'SidebarFeedField', 'SidebarInput',
                 'SidebarLaunchRow', 'SidebarRailDestination', 'SidebarTodayHero']:
     src = BASE/'modules/ii/sidebarLeft'/f'{name}.qml'
     if src.is_file():

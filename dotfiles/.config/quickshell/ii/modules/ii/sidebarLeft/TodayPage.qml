@@ -35,20 +35,26 @@ ScrollView {
     readonly property var pinnedActions: (Config.options?.desktopExpansion?.sidebar?.todayActions ?? [])
         .filter(id => pinChoices.some(tool => tool.id === id)).slice(0, 3)
     property date now: new Date()
+    // Keep the full backlog on the board. Today shows work in progress,
+    // new local captures, and deadlines from the past week to the next seven days.
     readonly property var openTasks: {
-        // Include older unfinished work in the same time ordering as upcoming tasks.
-        const end = AgendaDates.dayWindow(root.now, UnifiedAgenda.upcomingDays ?? 7).end;
-        return TaskBoard.cards.filter(card => !card.done && (!card.dueAt ||
-            AgendaDates.sortTime(card.dueAt, card.dateOnly) < end))
-            .sort((a, b) => AgendaDates.sortTime(a.dueAt, a.dateOnly) - AgendaDates.sortTime(b.dueAt, b.dateOnly));
+        const day = AgendaDates.startOfDay(now);
+        const recent = new Date(day);
+        recent.setDate(recent.getDate() - 7);
+        const end = AgendaDates.dayWindow(now, 7).end;
+        return TaskBoard.cards.filter(card => {
+            if (card.done) return false;
+            if (TaskBoard.lane(card) === "doing") return true;
+            if (card.dueAt) return AgendaDates.taskIntersectsRange(card, recent.getTime(), end, false);
+            return !card.remote && (card.updatedAt || card.createdAt || 0) >= day;
+        }).sort((a, b) => AgendaDates.sortTime(a.dueAt, a.dateOnly) - AgendaDates.sortTime(b.dueAt, b.dateOnly)
+            || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
     }
-    readonly property var nextEvents: UnifiedAgenda.agendaItems
-        .filter(item => item.kind === "event")
-        .sort((a, b) => AgendaDates.sortTime(a.timestamp, a.allDay) - AgendaDates.sortTime(b.timestamp, b.allDay))
-        .slice(0, 3)
+    readonly property var nextEvents: AgendaDates.upcomingEvents(UnifiedAgenda.eventItems, now, 7).slice(0, 3)
     function eventDateLabel(item) {
         const date = AgendaDates.displayDate(item.timestamp, item.allDay);
-        return date.toLocaleString(Translation.locale, item.allDay ? "ddd d MMM" : "ddd d MMM HH:mm");
+        return date.toLocaleString(Translation.locale, item.allDay ? "ddd d MMM" : "ddd d MMM · HH:mm")
+            + (item.allDay ? " · " + Translation.tr("All day") : "");
     }
     function overdue(item) {
         return item.dateOnly ? AgendaDates.utcCalendarDay(item.dueAt) < AgendaDates.localCalendarDay(root.now)
@@ -75,6 +81,9 @@ ScrollView {
     Timer { interval: 60000; running: root.dashboardActive; repeat: true; onTriggered: root.now = new Date() }
 
 
+    readonly property color cardColor: Appearance.m3colors.darkmode
+        ? Appearance.colors.colLayer2 : Qt.tint(Appearance.colors.colLayer0, "#c9ffffff")
+
     ColumnLayout {
         width: root.availableWidth
         spacing: 10
@@ -85,96 +94,192 @@ ScrollView {
             weekday: root.now.toLocaleDateString(Translation.locale, "dddd")
             dateText: root.now.toLocaleDateString(Translation.locale, Translation.locale.name.startsWith("de") ? "d. MMMM" : "d MMMM")
         }
-        RowLayout {
+
+        DashboardWidgets {
+            objectName: "todayFeatured"
+            featured: true
+            panelActive: root.dashboardActive
+            visible: cardIds.length > 0
             Layout.fillWidth: true
             Layout.leftMargin: 12
             Layout.rightMargin: 12
-            spacing: 6
-            ToolbarTextField {
-                id: capture
-                objectName: "todayCapture"
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.fillHeight: false
-                implicitHeight: 44
-                Material.containerStyle: Material.Filled
-                padding: 10
-                color: Appearance.m3colors.m3onSurface
-                placeholderText: Translation.tr("Quick task…")
-                placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
-                selectionColor: Appearance.colors.colPrimary
-                selectedTextColor: Appearance.colors.colOnPrimary
-                background: Rectangle {
-                    color: Appearance.m3colors.m3surfaceContainerHighest
-                    radius: Appearance.rounding.small
-                    border.width: capture.activeFocus ? 2 : 0
-                    border.color: Appearance.colors.colPrimary
-                }
-                onAccepted: add.clicked()
-            }
-            SidebarActionButton {
-                id: add
-                objectName: "todayAdd"
-                actionStyle: "filled"
-                iconName: "add"
-                iconOnly: root.availableWidth < 496
-                enabled: capture.text.trim().length > 0
-                buttonText: Translation.tr("Add")
-                onClicked: if (TaskBoard.addTask(capture.text)) capture.clear()
-            }
-            SidebarActionButton {
-                objectName: "todayNotes"
-                actionStyle: "tonal"
-                iconName: "edit_note"
-                iconOnly: !root.wide
-                buttonText: Translation.tr("Note")
-                onClicked: GlobalStates.openOverlayWidget("notes")
-            }
         }
-        SidebarDetail {
-            text: Translation.tr(TaskBoard.error || UnifiedAgenda.mutationError)
-            visible: text.length > 0
-            Layout.leftMargin: 14
-            Layout.rightMargin: 14
-            color: Appearance.colors.colPrimary
-        }
+
         GridLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 12
             Layout.rightMargin: 12
             columns: root.wide ? 2 : 1
             uniformCellWidths: true
-            columnSpacing: 8
-            rowSpacing: 8
+            columnSpacing: 10
+            rowSpacing: 10
 
             Rectangle {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.alignment: Qt.AlignTop
-                implicitHeight: agenda.implicitHeight + 18
-                color: Appearance.colors.colLayer2
-                radius: Appearance.rounding.normal
+                implicitHeight: tasks.implicitHeight + 18
+                color: root.cardColor
+                radius: 18
+                ColumnLayout {
+                    id: tasks
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    anchors.topMargin: 6
+                    spacing: 4
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 2
+                        spacing: 6
+                        MaterialSymbol { text: "task_alt"; iconSize: 20; color: Appearance.colors.colPrimary }
+                        SidebarSectionTitle {
+                            objectName: "todayTaskCount"
+                            font.pixelSize: 17
+                            text: Translation.tr("Tasks")
+                        }
+                        SidebarActionButton {
+                            objectName: "todayTasks"
+                            actionStyle: "text"
+                            iconName: "arrow_forward"
+                            iconOnly: tasks.width < 280
+                            buttonText: Translation.tr("All tasks")
+                            onClicked: root.openTool("tasks")
+                        }
+                        SidebarActionButton {
+                            readonly property alias menu: pinMenu
+                            actionStyle: "text"
+                            iconName: root.pinnedActions.length ? "bookmarks" : "bookmark_add"
+                            objectName: "pinEdit"
+                            iconOnly: true
+                            buttonText: Translation.tr("Pinned actions")
+                            onClicked: pinMenu.open()
+                            Menu {
+                                id: pinMenu
+                                objectName: "pinMenu"
+                                width: Math.min(280, root.width - 24)
+                                x: parent.width - width
+                                y: parent.height
+                                Material.theme: root.Material.theme
+                                Material.background: Appearance.m3colors.m3surfaceContainerHigh
+                                Material.foreground: Appearance.m3colors.m3onSurface
+                                Material.accent: Appearance.colors.colPrimary
+                                Repeater {
+                                    model: root.pinChoices
+                                    delegate: MenuItem {
+                                        required property var modelData
+                                        width: pinMenu.width
+                                        text: modelData.title
+                                        checkable: true
+                                        checked: root.pinnedActions.includes(modelData.id)
+                                        enabled: checked || root.pinnedActions.length < 3
+                                        onTriggered: root.togglePin(modelData.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 5
+                        SidebarInput {
+                            id: capture
+                            objectName: "todayCapture"
+                            iconName: "add_task"
+                            placeholderText: Translation.tr("Quick task…")
+                            onAccepted: if (add.enabled) add.clicked()
+                        }
+                        SidebarActionButton {
+                            id: add
+                            objectName: "todayAdd"
+                            actionStyle: "filled"
+                            iconName: "add"
+                            iconOnly: true
+                            enabled: capture.text.trim().length > 0
+                            buttonText: Translation.tr("Add")
+                            onClicked: if (enabled && TaskBoard.addTask(capture.text)) capture.clear()
+                        }
+                        SidebarActionButton {
+                            objectName: "todayNotes"
+                            actionStyle: "tonal"
+                            iconName: "edit_note"
+                            iconOnly: true
+                            buttonText: Translation.tr("Note")
+                            onClicked: GlobalStates.openOverlayWidget("notes")
+                        }
+                    }
+                    SidebarDetail {
+                        text: Translation.tr(TaskBoard.error || UnifiedAgenda.mutationError)
+                        visible: !!text
+                        color: Appearance.colors.colError ?? Appearance.colors.colPrimary
+                    }
+                    Repeater {
+                        model: root.openTasks.slice(0, 4)
+                        delegate: RowLayout {
+                            id: task
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 4
+                            SidebarActionButton {
+                                actionStyle: "row"
+                                iconOnly: true
+                                iconName: enabled ? "radio_button_unchecked" : "lock"
+                                buttonText: enabled ? Translation.tr("Complete %1").arg(task.modelData.title)
+                                    : Translation.tr("This task is read only")
+                                enabled: !task.modelData.remote || (!!task.modelData.writable && !task.modelData.readOnly && !UnifiedAgenda.mutationBusy)
+                                onClicked: TaskBoard.move(task.modelData.key, "done")
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 1
+                                SidebarSectionTitle {
+                                    text: task.modelData.title
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 2
+                                    font.weight: Font.Medium
+                                }
+                                SidebarDetail {
+                                    visible: !!text
+                                    text: root.taskDateLabel(task.modelData)
+                                    font.pixelSize: 12
+                                    color: visible && root.overdue(task.modelData)
+                                        ? (Appearance.colors.colError ?? Appearance.colors.colPrimary) : Appearance.m3colors.m3onSurfaceVariant
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.alignment: Qt.AlignTop
+                implicitHeight: agenda.implicitHeight + 16
+                color: root.cardColor
+                radius: 18
                 ColumnLayout {
                     id: agenda
                     anchors.top: parent.top
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.margins: 8
-                    spacing: 2
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 12
+                    anchors.topMargin: 6
+                    spacing: 3
                     RowLayout {
                         Layout.fillWidth: true
-                        MaterialSymbol {
-                            Layout.leftMargin: 6
-                            text: "event_upcoming"
-                            iconSize: 19
-                            color: Appearance.colors.colPrimary
-                        }
-                        SidebarSectionTitle { text: Translation.tr("Up next") }
+                        spacing: 6
+                        MaterialSymbol { text: "event"; iconSize: 20; color: Appearance.colors.colPrimary }
+                        SidebarSectionTitle { text: Translation.tr("Up next"); font.pixelSize: 17 }
                         SidebarActionButton {
                             objectName: "todayEvents"
                             actionStyle: "text"
                             iconName: "arrow_forward"
-                            iconOnly: root.narrow || root.wide
+                            iconOnly: agenda.width < 314
                             buttonText: Translation.tr("Events")
                             onClicked: root.openEvents(null)
                         }
@@ -189,8 +294,7 @@ ScrollView {
                     }
                     SidebarDetail {
                         visible: root.nextEvents.length === 0
-                        Layout.leftMargin: 6
-                        Layout.bottomMargin: 6
+                        Layout.bottomMargin: 5
                         text: UnifiedAgenda.loading ? Translation.tr("Loading events…")
                             : UnifiedAgenda.lastError ? Translation.tr("Calendar sync failed")
                             : Translation.tr("No upcoming events this week.")
@@ -204,175 +308,39 @@ ScrollView {
                             objectName: "todayEvent_" + index
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            implicitHeight: eventLabels.implicitHeight + 14
-                            horizontalPadding: 6
+                            implicitHeight: Math.max(54, eventLabels.implicitHeight + 14)
+                            horizontalPadding: 2
                             actionStyle: "row"
                             buttonText: root.eventDateLabel(modelData) + " · " + modelData.title
                             onClicked: root.openEvents(modelData)
-                            contentItem: ColumnLayout {
+                            contentItem: RowLayout {
                                 id: eventLabels
-                                spacing: 3
-                                SidebarDetail {
-                                    text: root.eventDateLabel(eventButton.modelData)
+                                spacing: 12
+                                Rectangle {
+                                    implicitHeight: 36
+                                    implicitWidth: 4
+                                    radius: 2
                                     color: Appearance.colors.colPrimary
-                                    font.weight: Font.Medium
                                 }
-                                StyledText {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    color: Appearance.m3colors.m3onSurface
-                                    text: eventButton.modelData.title
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 2
-                                    elide: Text.ElideRight
+                                ColumnLayout {
+                                    spacing: 2
+                                    SidebarSectionTitle {
+                                        text: eventButton.modelData.title
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
+                                        font.weight: Font.Medium
+                                    }
+                                    SidebarDetail {
+                                        text: root.eventDateLabel(eventButton.modelData)
+                                    }
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.alignment: Qt.AlignTop
-                implicitHeight: tasks.implicitHeight + 18
-                color: Appearance.colors.colLayer2
-                radius: Appearance.rounding.normal
-                ColumnLayout {
-                    id: tasks
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.margins: 8
-                    spacing: 4
-                    RowLayout {
-                        Layout.fillWidth: true
-                        MaterialSymbol {
-                            Layout.leftMargin: 6
-                            iconSize: 19
-                            text: "checklist"
-                            color: Appearance.colors.colPrimary
-                        }
-                        SidebarSectionTitle {
-                            objectName: "todayTaskCount"
-                            text: Translation.tr("Open tasks") + "  " + root.openTasks.length
-                        }
-                        SidebarActionButton {
-                            objectName: "todayTasks"
-                            actionStyle: "text"
-                            iconName: "arrow_forward"
-                            iconOnly: root.narrow || root.wide
-                            buttonText: Translation.tr("All tasks") + " (" + (UnifiedAgenda.openLocalTaskCount + UnifiedAgenda.openRemoteTaskCount) + ")"
-                            onClicked: root.openTool("tasks")
-                        }
-                    }
-                    SidebarDetail {
-                        visible: root.openTasks.length === 0
-                        Layout.leftMargin: 6
-                        Layout.bottomMargin: 6
-                        text: Translation.tr("No tasks due this week")
-                    }
-                    Repeater {
-                        model: root.openTasks.slice(0, 5)
-                        delegate: RowLayout {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            spacing: 6
-                            SidebarActionButton {
-                                Layout.preferredWidth: 40
-                                actionStyle: "text"
-                                iconOnly: true
-                                iconName: enabled ? "radio_button_unchecked" : "lock"
-                                buttonText: enabled ? Translation.tr("Complete %1").arg(modelData.title)
-                                    : Translation.tr("This task is read only")
-                                enabled: !modelData.remote || (!!modelData.writable && !modelData.readOnly)
-                                onClicked: TaskBoard.move(modelData.key, "done")
-                            }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                spacing: 2
-                                StyledText {
-                                    text: modelData.title
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 2
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    color: Appearance.m3colors.m3onSurface
-                                }
-                                SidebarDetail {
-                                    visible: !!modelData.dueAt
-                                    text: root.taskDateLabel(modelData)
-                                    color: visible && root.overdue(modelData) ? Appearance.colors.colPrimary : Appearance.m3colors.m3onSurfaceVariant
+                                MaterialSymbol {
+                                    text: "chevron_right"
+                                    iconSize: 19
+                                    color: Appearance.m3colors.m3onSurfaceVariant
                                 }
                             }
-                        }
-                    }
-                }
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 16
-            Layout.rightMargin: 12
-            spacing: 6
-            MaterialSymbol { iconSize: 21; text: "timer"; color: Appearance.colors.colPrimary }
-            SidebarSectionTitle {
-                text: Math.floor(TimerService.countdownSecondsLeft / 60) + ":" + (TimerService.countdownSecondsLeft % 60).toString().padStart(2, "0")
-                font.pixelSize: 19
-            }
-            SidebarActionButton {
-                actionStyle: "tonal"
-                iconName: TimerService.countdownRunning ? "pause" : "play_arrow"
-                iconOnly: root.narrow
-                objectName: "todayTimer"
-                buttonText: TimerService.countdownRunning ? Translation.tr("Pause") : Translation.tr("Start")
-                onClicked: TimerService.toggleCountdown()
-            }
-            SidebarActionButton {
-                actionStyle: "text"
-                iconName: "restart_alt"
-                iconOnly: true
-                buttonText: Translation.tr("Reset")
-                onClicked: TimerService.resetCountdown()
-            }
-            Rectangle {
-                Layout.preferredWidth: 1
-                Layout.preferredHeight: 20
-                color: Appearance.m3colors.m3outline
-                opacity: 0.35
-            }
-            SidebarActionButton {
-                readonly property alias menu: pinMenu
-                actionStyle: "text"
-                iconName: "bookmarks"
-                objectName: "pinEdit"
-                iconOnly: root.availableWidth < 530
-                buttonText: Translation.tr("Pinned actions")
-                onClicked: pinMenu.open()
-                Menu {
-                    id: pinMenu
-                    objectName: "pinMenu"
-                    width: Math.min(280, root.width - 24)
-                    x: parent.width - width
-                    y: parent.height
-                    Material.theme: root.Material.theme
-                    Material.background: Appearance.m3colors.m3surfaceContainerHigh
-                    Material.foreground: Appearance.m3colors.m3onSurface
-                    Material.accent: Appearance.colors.colPrimary
-                    Repeater {
-                        model: root.pinChoices
-                        delegate: MenuItem {
-                            required property var modelData
-                            width: pinMenu.width
-                            text: modelData.title
-                            checkable: true
-                            checked: root.pinnedActions.includes(modelData.id)
-                            enabled: checked || root.pinnedActions.length < 3
-                            onTriggered: root.togglePin(modelData.id)
                         }
                     }
                 }
@@ -380,13 +348,13 @@ ScrollView {
         }
         GridLayout {
             visible: root.pinnedActions.length > 0
-            Layout.fillWidth: true
             Layout.leftMargin: 12
             Layout.rightMargin: 12
-            columns: root.wide ? 3 : root.narrow ? 1 : 2
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            columns: Math.max(1, root.pinnedActions.length)
             uniformCellWidths: true
-            columnSpacing: 6
-            rowSpacing: 6
+            columnSpacing: 5
             Repeater {
                 model: root.pinnedActions
                 delegate: SidebarActionButton {
@@ -395,6 +363,7 @@ ScrollView {
                     objectName: "pin_" + modelData
                     actionStyle: "tonal"
                     iconName: tool?.icon ?? ""
+                    iconOnly: (root.availableWidth - 72) / root.pinnedActions.length < 142
                     buttonText: tool?.title ?? ""
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0

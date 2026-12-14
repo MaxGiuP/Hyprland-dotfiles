@@ -26,7 +26,7 @@ Rectangle {
 
     implicitHeight: body.implicitHeight + 16
     radius: Appearance.rounding.normal
-    color: Appearance.colors.colLayer2
+    color: Appearance.m3colors.darkmode ? Appearance.colors.colLayer2 : Qt.tint(Appearance.colors.colLayer0, "#c9ffffff")
 
     function syncDemand() {
         if (demand) SidebarNews.acquire(root);

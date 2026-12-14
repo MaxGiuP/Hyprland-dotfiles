@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import qs.services
 import qs.modules.common
@@ -13,6 +12,30 @@ ColumnLayout {
     spacing: 6
     property string currentTab: "board"
     property var selectedEvent: null
+    property bool searchOpen: false
+    readonly property string query: search.text.trim().toLowerCase()
+    readonly property var results: query ? TaskBoard.cards.filter(card =>
+        [card.title, card.description].join(" ").toLowerCase().includes(query)) : TaskBoard.cards
+    readonly property color cardFill: Appearance.m3colors.darkmode
+        ? Appearance.colors.colLayer2 : Qt.tint(Appearance.colors.colLayer0, "#d9ffffff")
+    function focusSearch() {
+        searchOpen = true;
+        search.forceActiveFocus(Qt.ShortcutFocusReason);
+        search.selectAll();
+    }
+    function closeSearch() {
+        searchOpen = false;
+        search.clear();
+        focusActiveItem();
+    }
+    Keys.onShortcutOverride: event => {
+        if (searchOpen && event.key === Qt.Key_Escape) event.accepted = true;
+    }
+    Keys.onEscapePressed: event => {
+        event.accepted = searchOpen;
+        if (searchOpen) closeSearch();
+    }
+    onQueryChanged: scroll.contentItem.contentY = 0
     readonly property bool stacked: scroll.availableWidth < 600
     readonly property int completed: TaskBoard.cards.filter(card => card.done).length
     readonly property var tabs: [
@@ -29,12 +52,14 @@ ColumnLayout {
     Timer { interval: 60000; running: root.visible; repeat: true; onTriggered: root.now = new Date() }
 
     function focusActiveItem() {
-        if (currentTab !== "board") tabButtons.itemAt(tabs.findIndex(tab => tab.name === currentTab))?.forceActiveFocus();
+        if (searchOpen) search.forceActiveFocus();
+        else if (currentTab !== "board") tabButtons.itemAt(tabs.findIndex(tab => tab.name === currentTab))?.forceActiveFocus();
         else if (editor.visible) editor.focusTitle();
         else capture.forceActiveFocus();
     }
     function showTab(name, item) {
         if (!tabs.some(tab => tab.name === name)) return false;
+        if (searchOpen) closeSearch();
         selectedEvent = item ?? null;
         currentTab = name;
         scroll.contentItem.contentY = 0;
@@ -43,6 +68,12 @@ ColumnLayout {
     function editTask(card) {
         showTab("board");
         editor.begin(card, capture.text);
+    }
+    // Keep the full board searchable while putting distant deadlines below
+    // work that has no fixed date.
+    readonly property double later: AgendaDates.dayWindow(now, 30).end
+    function taskOrder(card) {
+        return card.dueAt ? AgendaDates.sortTime(card.dueAt, card.dateOnly) : later - 1;
     }
     function dateLabel(card) {
         if (!card.dueAt) return "";
@@ -55,29 +86,60 @@ ColumnLayout {
             .arg(due.toLocaleString(Translation.locale, card.dateOnly ? dateFormat : dateFormat + " HH:mm"));
     }
 
-    GridLayout {
+    RowLayout {
         Layout.fillWidth: true
-        Layout.margins: 10
-        Layout.bottomMargin: 0
-        columns: 3
-        uniformCellWidths: true
-        columnSpacing: 4
-        Repeater {
-            id: tabButtons
-            model: root.tabs
-            delegate: SidebarActionButton {
-                required property var modelData
-                objectName: "taskTab_" + modelData.name
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                horizontalPadding: 4
-                buttonText: modelData.label
-                actionStyle: "row"
-                iconName: root.width > 424 ? modelData.icon : ""
-                toggled: root.currentTab === modelData.name
-                onClicked: root.showTab(modelData.name)
+        Layout.leftMargin: 10
+        Layout.rightMargin: 10
+        Layout.topMargin: 10
+        spacing: 5
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            implicitHeight: 42
+            color: Qt.alpha(Appearance.m3colors.m3outline, 0.12)
+            radius: 14
+            GridLayout {
+                anchors.fill: parent
+                anchors.margins: 3
+                columns: 3
+                uniformCellWidths: true
+                columnSpacing: 2
+                Repeater {
+                    id: tabButtons
+                    model: root.tabs
+                    delegate: SidebarActionButton {
+                        required property var modelData
+                        objectName: "taskTab_" + modelData.name
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: 36
+                        horizontalPadding: 2
+                        buttonText: modelData.label
+                        actionStyle: "row"
+                        iconName: root.width > 480 ? modelData.icon : ""
+                        toggled: root.currentTab === modelData.name
+                        onClicked: root.showTab(modelData.name)
+                    }
+                }
             }
         }
+        SidebarActionButton {
+            objectName: "toggleTaskSearch"
+            actionStyle: "text"
+            iconName: root.searchOpen ? "close" : "search"
+            buttonText: root.searchOpen ? Translation.tr("Close") : Translation.tr("Search")
+            iconOnly: true
+            onClicked: root.searchOpen ? root.closeSearch() : root.focusSearch()
+        }
+    }
+    SidebarInput {
+        id: search
+        objectName: "taskSearch"
+        visible: root.searchOpen
+        Layout.leftMargin: 12
+        Layout.rightMargin: 12
+        iconName: "search"
+        placeholderText: root.currentTab === "events" ? Translation.tr("Search events…") : Translation.tr("Search tasks…")
     }
     SidebarDetail {
         Layout.leftMargin: 12
@@ -108,6 +170,7 @@ ColumnLayout {
                     events: root.currentTab === "events"
                     now: root.now
                     selectedEvent: root.selectedEvent
+                    query: root.query
                     onSelectEvent: event => root.selectedEvent = event
                     onEditTask: card => root.editTask(card)
                 }
@@ -126,29 +189,15 @@ ColumnLayout {
             }
 
             RowLayout {
-                visible: root.currentTab === "board" && !editor.visible
+                visible: root.currentTab === "board" && !editor.visible && !root.searchOpen
                 Layout.fillWidth: true
-                spacing: 4
-                ToolbarTextField {
+                spacing: 6
+                SidebarInput {
                     id: capture
                     objectName: "taskCapture"
-                    Layout.fillHeight: false
-                    Layout.minimumWidth: 0
-                    Layout.fillWidth: true
-                    implicitHeight: 48
-                    Material.containerStyle: Material.Filled
-                    color: Appearance.m3colors.m3onSurface
-                    placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
-                    selectionColor: Appearance.colors.colPrimary
-                    selectedTextColor: Appearance.colors.colOnPrimary
-                    background: Rectangle {
-                        color: Appearance.m3colors.m3surfaceContainerHighest
-                        radius: Appearance.rounding.normal
-                        border.width: capture.activeFocus ? 2 : 0
-                        border.color: Appearance.colors.colPrimary
-                    }
+                    iconName: "add_task"
                     placeholderText: Translation.tr("Add a task…")
-                    onAccepted: add.clicked()
+                    onAccepted: if (add.enabled) add.clicked()
                 }
                 SidebarActionButton {
                     objectName: "newTaskDetails"
@@ -161,9 +210,10 @@ ColumnLayout {
                 SidebarActionButton {
                     id: add
                     objectName: "addTask"
+                    enabled: capture.text.trim().length > 0
                     actionStyle: "filled"
                     iconName: "add"
-                    iconOnly: root.width < 420
+                    iconOnly: root.width < 500
                     buttonText: Translation.tr("Add")
                     onClicked: if (TaskBoard.addTask(capture.text)) capture.clear()
                 }
@@ -173,8 +223,15 @@ ColumnLayout {
                 Layout.fillWidth: true
                 draftText: capture.visible ? capture.text : ""
             }
+            SidebarDetail {
+                objectName: "noMatchingTasks"
+                visible: root.currentTab === "board" && !!root.query && !root.results.length
+                text: Translation.tr("No matching tasks")
+                horizontalAlignment: Text.AlignHCenter
+                Layout.topMargin: 12
+            }
             RowLayout {
-                visible: root.currentTab === "board" && !editor.visible && TaskBoard.cards.length > 0
+                visible: root.currentTab === "board" && !editor.visible && !root.query && TaskBoard.cards.length > 0
                 Layout.fillWidth: true
                 spacing: 12
                 SidebarDetail {
@@ -195,7 +252,7 @@ ColumnLayout {
                 }
             }
             GridLayout {
-                visible: root.currentTab === "board" && !editor.visible
+                visible: root.currentTab === "board" && !editor.visible && (!root.query || root.results.length > 0)
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 columns: root.stacked ? 1 : 3
@@ -209,16 +266,18 @@ ColumnLayout {
                         id: laneColumn
                         required property var modelData
                         objectName: "lane_" + modelData.name
-                        readonly property var cards: TaskBoard.cards.filter(card => TaskBoard.lane(card) === modelData.name)
+                        readonly property var cards: root.results.filter(card => TaskBoard.lane(card) === modelData.name)
                             .sort((a,b) => modelData.name === "done" ? (b.updatedAt || 0) - (a.updatedAt || 0)
-                                : AgendaDates.sortTime(a.dueAt, a.dateOnly) - AgendaDates.sortTime(b.dueAt, b.dateOnly))
+                                : root.taskOrder(a) - root.taskOrder(b))
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         Layout.alignment: Qt.AlignTop
                         Layout.preferredHeight: root.stacked
-                            ? Math.max(84, laneContent.implicitHeight + 56)
+                            ? Math.max(68, laneContent.implicitHeight + 40)
                             : Math.max(232, scroll.availableHeight - 100 - (check.visible ? check.implicitHeight + 10 : 0))
-                        color: drop.containsDrag ? Appearance.colors.colLayer2Hover : Appearance.colors.colLayer2
+                        color: drop.containsDrag ? Appearance.colors.colLayer2Hover : root.stacked ? "transparent" : Appearance.colors.colLayer1
+                        readonly property color accent: modelData.name === "doing" ? (Appearance.m3colors.darkmode ? "#edbc82" : "#92550b")
+                            : modelData.name === "done" ? (Appearance.m3colors.darkmode ? "#80deba" : "#0d7451") : Appearance.colors.colPrimary
                         radius: Appearance.rounding.normal
 
                         DropArea {
@@ -234,23 +293,33 @@ ColumnLayout {
 
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 8
+                            anchors.margins: root.stacked ? 0 : 8
                             spacing: 8
                             RowLayout {
                                 Layout.leftMargin: 4
                                 Layout.rightMargin: 4
                                 Layout.fillWidth: true
-                                SidebarSectionTitle { text: laneColumn.modelData.label }
+                                spacing: 8
+                                MaterialSymbol {
+                                    iconSize: 19
+                                    color: laneColumn.accent
+                                    text: laneColumn.modelData.name === "done" ? "task_alt"
+                                        : laneColumn.modelData.name === "doing" ? "pending" : "format_list_bulleted"
+                                }
+                                SidebarSectionTitle {
+                                    text: laneColumn.modelData.label
+                                    font.pixelSize: 16
+                                }
                                 Rectangle {
                                     implicitHeight: 24
                                     implicitWidth: Math.max(26, count.implicitWidth + 12)
                                     radius: 12
-                                    color: Appearance.colors.colSecondaryContainer
+                                    color: Qt.alpha(laneColumn.accent, 0.12)
                                     StyledText {
                                         id: count
                                         objectName: "laneCount_" + laneColumn.modelData.name
                                         anchors.centerIn: parent
-                                        color: Appearance.colors.colOnSecondaryContainer
+                                        color: laneColumn.accent
                                         text: laneColumn.cards.length
                                         font.pixelSize: 13
                                         font.weight: Font.Medium
@@ -285,8 +354,8 @@ ColumnLayout {
                                                 objectName: "card_" + taskKey
                                                 width: holder.width
                                                 implicitHeight: cardContent.implicitHeight + 12
-                                                color: Appearance.colors.colLayer3
-                                                radius: Appearance.rounding.small
+                                                color: root.cardFill
+                                                radius: 14
                                                 z: mouse.drag.active ? 100 : 0
                                                 Drag.active: mouse.drag.active
                                                 Drag.source: cardBody
@@ -346,6 +415,7 @@ ColumnLayout {
                                                             text: holder.modelData.title
                                                             textFormat: Text.PlainText
                                                             wrapMode: Text.Wrap
+                                                            color: holder.modelData.done ? Appearance.m3colors.m3onSurfaceVariant : Appearance.m3colors.m3onSurface
                                                             font.strikeout: !!holder.modelData.done
                                                             font.weight: Font.Medium
                                                         }
@@ -357,15 +427,23 @@ ColumnLayout {
                                                         }
                                                         SidebarDetail {
                                                             visible: !!text
-                                                            text: [root.dateLabel(holder.modelData), !holder.modelData.remote ? ""
-                                                                : holder.modelData.readOnly || !holder.modelData.writable
-                                                                ? Translation.tr("Read only") : Translation.tr("Synced task")].filter(Boolean).join(" · ")
+                                                            font.pixelSize: 12
+                                                            text: [root.dateLabel(holder.modelData),
+                                                                holder.modelData.remote && (holder.modelData.readOnly || !holder.modelData.writable)
+                                                                    ? Translation.tr("Read only") : ""].filter(Boolean).join(" · ")
                                                         }
                                                     }
                                                     RowLayout {
                                                         Layout.columnSpan: cardContent.compact ? 2 : 1
                                                         Layout.alignment: Qt.AlignRight
                                                         spacing: 0
+                                                        MaterialSymbol {
+                                                            visible: !!holder.modelData.remote
+                                                            text: "cloud_done"
+                                                            iconSize: 18
+                                                            color: Appearance.m3colors.m3onSurfaceVariant
+                                                            Accessible.name: Translation.tr("Synced task")
+                                                        }
                                                         SidebarActionButton {
                                                             objectName: "edit_" + cardBody.taskKey
                                                             visible: !holder.modelData.remote

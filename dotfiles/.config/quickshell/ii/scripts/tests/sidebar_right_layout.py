@@ -65,6 +65,8 @@ def exercise(folder):
             property date referenceTime:new Date()
             property int upcomingDays:7
             property var agendaItems:[]
+            property var eventItems:remoteEvents.map(e=>Object.assign({},e,{kind:"event",timestamp:e.startAt}))
+            property var upcomingEvents:eventItems
             property var remoteTasks:[]
             property var remoteEvents:[]
             property var recentMail:[]
@@ -151,6 +153,7 @@ TestCase {
     }
     function cleanup() {
         UnifiedAgenda.clearFocusedDay()
+        UnifiedAgenda.agendaItems=[]
         UnifiedAgenda.remoteEvents=[]
         UnifiedAgenda.remoteTasks=[]
         select(0)
@@ -186,6 +189,28 @@ TestCase {
         wait(50)
         compare(group.selectedTab,1)
         verify(!page().hasFocusedDay)
+    }
+    function test_taskDueDatesStayInTasks() {
+        const day = new Date(UnifiedAgenda.referenceTime)
+        day.setHours(0,0,0,0)
+        const time = day.getTime()+12*3600000
+        UnifiedAgenda.remoteTasks = [{title:"Deadline",id:"task",dueAt:time}]
+        UnifiedAgenda.agendaItems = [{title:"Deadline",kind:"task",timestamp:time}]
+        select(0)
+        const today = lookup(page(),o=>o.parsedDate && o.isToday===1)
+        compare(today.eventCount,0)
+        compare(today.taskCount ?? 0,0)
+        const summary = findChild(page(),"calendarWeek")
+        verify(summary.buttonText.endsWith("0"))
+        UnifiedAgenda.remoteEvents = [{title:"Meeting",startAt:time,externalId:"one",calId:"c"}]
+        compare(today.eventCount,1)
+        verify(summary.buttonText.endsWith("1"))
+        select(1)
+        compare(page().unifiedAgendaList.map(e=>e.title),["Meeting"])
+        UnifiedAgenda.focusedDayStartMs=day.getTime()
+        UnifiedAgenda.focusedDayEndMs=day.getTime()+86400000
+        compare(page().unifiedAgendaList.map(e=>e.title),["Meeting"])
+        verify(page().sortedTaskList.some(t=>t.title==="Deadline"))
     }
     function test_newTaskFromAgenda() {
         select(1)

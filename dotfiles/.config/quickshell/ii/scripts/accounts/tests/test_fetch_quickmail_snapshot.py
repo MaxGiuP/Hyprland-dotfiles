@@ -94,6 +94,27 @@ class QuickMailSnapshotTests(unittest.TestCase):
             return self.events
         raise AssertionError(f"Unexpected command: {arguments}")
 
+    def test_only_calendar_entries_reach_the_event_feed(self):
+        rows = [
+            {"status": "CANCELLED"},
+            {"isCancelled": True},
+            {"canceled": True},
+            {"kind": "task"},
+            {"type": "VTODO"},
+            {"source": "google_tasks"},
+            {"taskListId": "inbox"},
+            {"eventType": "task"},
+        ]
+        snapshot = dict(self.snapshot, tasks=self.tasks, events=[
+            dict(self.events[0], **metadata) for metadata in rows
+        ] + [
+            dict(self.events[1], title="Review tasks", type="VEVENT"),
+            dict(self.events[0], title=self.tasks[0]["title"], status="tentative"),
+        ])
+        normalized = BRIDGE.normalize(snapshot)
+        self.assertEqual([e["id"] for e in normalized["events"]], ["all-day-event", "future-event"])
+        self.assertEqual([t["id"] for t in normalized["tasks"]], ["google-task", "outlook-task"])
+
     def test_authoritative_agenda_replaces_short_dashboard_lists(self):
         with mock.patch.object(BRIDGE, "run_cli", side_effect=self.response_for) as run_cli:
             result = BRIDGE.load_quickmail_data(

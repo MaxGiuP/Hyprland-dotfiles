@@ -108,6 +108,9 @@ Item {
         if (event.modifiers === Qt.ControlModifier && [Qt.Key_PageUp, Qt.Key_PageDown].includes(event.key)) {
             root.step(event.key === Qt.Key_PageDown ? 1 : -1);
             event.accepted = true;
+        } else if (event.matches(StandardKey.Find) && pageLoader.item?.focusSearch) {
+            pageLoader.item.focusSearch();
+            event.accepted = true;
         } else if (event.modifiers === Qt.AltModifier && event.key === Qt.Key_Left && root.currentSubpage) {
             root.railFocusIndex = -1;
             navigation.back();
@@ -190,6 +193,17 @@ Item {
                 font.weight: Font.DemiBold
                 color: Appearance.m3colors.m3onSurface
                 elide: Text.ElideRight
+            }
+            SidebarActionButton {
+                objectName: "toggleToolSearch"
+                visible: root.currentSurface === "tools" && !root.currentSubpage
+                enabled: pageLoader.status === Loader.Ready
+                actionStyle: "row"
+                iconOnly: true
+                iconName: "search"
+                toggled: visible && (pageLoader.item?.searchOpen ?? false)
+                buttonText: Translation.tr("Search") + " (Ctrl+F)"
+                onClicked: pageLoader.item.toggleSearch()
             }
             SidebarActionButton {
                 objectName: "sidebarPin"
@@ -320,25 +334,69 @@ Item {
             contentWidth: availableWidth
             clip: true
             padding: 12
-            function focusActiveItem() {
-                toolButtons.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason);
+            property bool searchOpen: false
+            Keys.onShortcutOverride: event => {
+                if (searchOpen && event.key === Qt.Key_Escape) event.accepted = true;
             }
-            GridLayout {
+            Keys.onEscapePressed: event => {
+                event.accepted = searchOpen;
+                if (searchOpen) toggleSearch();
+            }
+            readonly property string query: search.text.trim().toLowerCase()
+            readonly property var matches: query ? root.tools.filter(tool =>
+                tool.title.toLowerCase().includes(query) || tool.id.includes(query)) : root.tools
+            function focusActiveItem() {
+                if (searchOpen) search.forceActiveFocus();
+                else toolButtons.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason);
+            }
+            function focusSearch() {
+                searchOpen = true;
+                contentItem.contentY = 0;
+                search.forceActiveFocus(Qt.ShortcutFocusReason);
+                search.selectAll();
+            }
+            function toggleSearch() {
+                if (!searchOpen) return focusSearch();
+                searchOpen = false;
+                search.clear();
+                focusActiveItem();
+            }
+            ColumnLayout {
                 width: toolsView.availableWidth
-                columns: width >= 530 ? 2 : 1
-                uniformCellWidths: true
-                rowSpacing: 5
-                columnSpacing: 6
-                Repeater {
-                    id: toolButtons
-                    model: root.tools
-                    delegate: SidebarLaunchRow {
-                        required property var modelData
-                        objectName: "tool_" + modelData.id
-                        buttonText: modelData.title
-                        iconName: modelData.icon
-                        external: !modelData.inline
-                        onClicked: root.openTool(modelData.id)
+                spacing: 8
+                SidebarInput {
+                    id: search
+                    objectName: "toolsSearch"
+                    visible: toolsView.searchOpen
+                    iconName: "search"
+                    placeholderText: Translation.tr("Search tools…")
+                    onAccepted: if (toolsView.query && toolsView.matches.length) root.openTool(toolsView.matches[0].id)
+                    Keys.onDownPressed: toolButtons.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
+                }
+                SidebarDetail {
+                    objectName: "noMatchingTools"
+                    visible: toolsView.matches.length === 0
+                    text: Translation.tr("No matching tools")
+                    horizontalAlignment: Text.AlignHCenter
+                    Layout.topMargin: 12
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: width >= 530 ? 2 : 1
+                    uniformCellWidths: true
+                    rowSpacing: 5
+                    columnSpacing: 6
+                    Repeater {
+                        id: toolButtons
+                        model: toolsView.matches
+                        delegate: SidebarLaunchRow {
+                            required property var modelData
+                            objectName: "tool_" + modelData.id
+                            buttonText: modelData.title
+                            iconName: modelData.icon
+                            external: !modelData.inline
+                            onClicked: root.openTool(modelData.id)
+                        }
                     }
                 }
             }

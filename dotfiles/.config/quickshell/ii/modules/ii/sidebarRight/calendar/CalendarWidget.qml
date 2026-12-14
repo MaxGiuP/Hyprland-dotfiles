@@ -14,31 +14,10 @@ Item {
     property var viewingDate: CalendarLayout.getDateInXMonthsTime(monthShift, new Date(todayStart))
     property var calendarLayout: CalendarLayout.getCalendarLayout(viewingDate, monthShift === 0)
     property date selectedDate: new Date(todayStart)
-    property var remoteTasks: UnifiedAgenda.remoteTasks
-    property var remoteEvents: UnifiedAgenda.remoteEvents
     property string lastError: UnifiedAgenda.lastError
     readonly property bool loading: UnifiedAgenda.loading
 
     onTodayStartChanged: if (root.monthShift === 0) root.selectedDate = new Date(root.todayStart)
-
-    function startOfDay(dateObj) {
-        const d = new Date(dateObj);
-        d.setHours(0, 0, 0, 0);
-        return d;
-    }
-
-    function endOfDay(dateObj) {
-        const d = startOfDay(dateObj);
-        d.setDate(d.getDate() + 1);
-        return d;
-    }
-
-    function dateRangeForDay(dateObj) {
-        return {
-            "startMs": root.startOfDay(dateObj).getTime(),
-            "endMs": root.endOfDay(dateObj).getTime(),
-        };
-    }
 
     function dayToDate(dayValue) {
         if (!dayValue || `${dayValue}`.trim().length === 0) return null;
@@ -50,43 +29,6 @@ Item {
 
     function dateMatches(a, b) {
         return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-    }
-
-    function dateOnlyMatchesDay(timestamp, dayDate) {
-        const utcDate = new Date(timestamp);
-        return utcDate.getUTCFullYear() === dayDate.getFullYear()
-            && utcDate.getUTCMonth() === dayDate.getMonth()
-            && utcDate.getUTCDate() === dayDate.getDate();
-    }
-
-    function localTasksForDay(dayDate) {
-        const start = startOfDay(dayDate).getTime();
-        const end = endOfDay(dayDate).getTime();
-        return Todo.list.filter(task => {
-            if (task.done) return false;
-            const dueAt = parseInt(task?.dueAt ?? 0) || 0;
-            return dueAt >= start && dueAt < end;
-        });
-    }
-
-    function allTasksForDay(dayDate) {
-        const range = root.dateRangeForDay(dayDate);
-        const imported = root.remoteTasks.filter(task => {
-            if (task.done) return false;
-            const due = parseInt(task?.dueAt ?? 0) || 0;
-            if (due <= 0)
-                return false;
-            if (root.isDateOnlyTask(task))
-                return root.dateOnlyMatchesDay(due, dayDate);
-            return due >= range.startMs && due < range.endMs;
-        });
-        return [...localTasksForDay(dayDate), ...imported];
-    }
-
-    function eventsForDay(dayDate) {
-        return root.remoteEvents
-            .filter(event => AgendaDates.eventIntersectsDate(event, dayDate))
-            .sort((a, b) => (a.startAt ?? 0) - (b.startAt ?? 0));
     }
 
     function capitalizeFirst(text) {
@@ -104,11 +46,6 @@ Item {
         let out = raw.replace(monthLong, monthLongCap);
         out = out.replace(monthShort, monthShortCap);
         return out;
-    }
-
-    function isDateOnlyTask(taskLike) {
-        return taskLike?.dateOnly === true || (taskLike?.source === "quickmail-task"
-            && /gmail|google/.test(`${taskLike?.provider ?? ""}`.toLowerCase()));
     }
 
     Keys.onPressed: (event) => {
@@ -249,8 +186,8 @@ Item {
                         isToday: dayData.today
                         enabled: dayData.today >= 0
                         selected: parsedDate ? root.dateMatches(parsedDate, root.selectedDate) : false
-                        eventCount: parsedDate ? root.eventsForDay(parsedDate).length : 0
-                        taskCount: parsedDate ? root.allTasksForDay(parsedDate).length : 0
+                        eventCount: parsedDate ? UnifiedAgenda.eventItems.filter(
+                            event => AgendaDates.eventIntersectsDate(event, parsedDate)).length : 0
                         onDayClicked: {
                             if (parsedDate) {
                                 root.selectedDate = parsedDate;
@@ -269,7 +206,7 @@ Item {
             objectName: "calendarWeek"
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            buttonText: Translation.tr("Next 7 days") + "  ·  " + UnifiedAgenda.agendaItems.length
+            buttonText: Translation.tr("Next 7 days") + "  ·  " + UnifiedAgenda.upcomingEvents.length
             Accessible.name: buttonText
             tooltipText: Translation.tr("Agenda")
             onClicked: {

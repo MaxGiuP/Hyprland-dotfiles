@@ -71,8 +71,12 @@ function isAllDayEvent(event) {
 }
 
 function eventStart(event) {
+    // A task timestamp or deadline is not a calendar start. The bridge sends
+    // startAt on raw appointments and UnifiedAgenda tags normalized events.
+    if (!event || (event.kind && event.kind !== "event") || event.source === "quickmail-task"
+            || /^(cancelled|canceled|deleted)$/i.test(event.status ?? "")) return NaN;
     const direct = value(event, "startAt", "start_at");
-    const start = timestamp(direct ?? event?.timestamp ?? event?.dueAt);
+    const start = timestamp(direct ?? (event.kind === "event" ? event.timestamp : undefined));
     return start > 0 ? start : NaN;
 }
 
@@ -147,4 +151,14 @@ function eventEndsAfterDate(event, dateValue) {
 
     const dayStart = startOfDay(dateValue);
     return !isNaN(dayStart) && normalizedEventEnd(event, start) > dayStart;
+}
+
+function eventsInRange(items, from, to) {
+    return items.filter(item => eventIntersectsRange(item, from, to))
+        .sort((a, b) => sortTime(eventStart(a), isAllDayEvent(a)) - sortTime(eventStart(b), isAllDayEvent(b))
+            || String(a.title ?? "").localeCompare(String(b.title ?? "")));
+}
+
+function upcomingEvents(items, now, days) {
+    return eventsInRange(items, now, dayWindow(now, days).end);
 }

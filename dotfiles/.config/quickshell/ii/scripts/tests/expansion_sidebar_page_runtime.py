@@ -10,7 +10,7 @@ run('''
    find(sidebar,"sidebarBack").clicked();if(sidebar.currentSubpage!=="")throw Error("clear Back");phase++;return;
   }
   if(phase===1){
-   if(find(sidebar,"toolSearch"))throw Error("Tools search field is still present");
+   if(find(sidebar,"toolsSearch")?.visible)throw Error("Tools search should start collapsed");
    if(!sidebar.tools.every(tool=>find(sidebar,"tool_"+tool.id)))throw Error("Entire tools list is visible without a filter");
    phase++;return;
   }

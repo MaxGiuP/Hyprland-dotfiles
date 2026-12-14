@@ -221,6 +221,25 @@ def derive_event_account_id(calendar_id, calendar_name, accounts):
     return ""
 
 
+def is_calendar_event(row):
+    """Reject cancelled invitations and explicit task records before normalization."""
+    if not isinstance(row, dict):
+        return False
+    status = str(row.get("status", "")).strip().casefold()
+    if status in {"cancelled", "canceled", "deleted"}:
+        return False
+    if any(row.get(flag) is True for flag in (
+        "cancelled", "canceled", "isCancelled", "isCanceled", "is_cancelled", "is_canceled", "deleted"
+    )):
+        return False
+    if first(row, "taskListId", "task_list_id"):
+        return False
+    # Titles and calendar names are free text. A meeting about tasks is still an event.
+    task_types = {"task", "todo", "vtodo", "tasks#task", "quickmail-task", "google_tasks", "microsoft_todo"}
+    return not any(str(row.get(key, "")).strip().casefold() in task_types
+                   for key in ("kind", "type", "eventType", "event_type", "source"))
+
+
 def normalize(snapshot):
     if isinstance(snapshot.get("snapshot"), dict):
         snapshot = snapshot["snapshot"]
@@ -349,6 +368,8 @@ def normalize(snapshot):
 
     events = []
     for raw in first(snapshot, "events", default=[]) or []:
+        if not is_calendar_event(raw):
+            continue
         calendar_id = str(first(raw, "calendarId", "calendar_id", default=""))
         calendar_name = str(first(raw, "calendarName", "calendar_name", default="QuickMail"))
         account_id = str(first(raw, "accountId", "account_id", "account", default=""))

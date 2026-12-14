@@ -80,7 +80,7 @@ Rectangle {
         return "cloud";
     }
 
-    color: Appearance.colors.colLayer2
+    color: Appearance.m3colors.darkmode ? Appearance.colors.colLayer2 : Qt.tint(Appearance.colors.colLayer0, "#c9ffffff")
     radius: Appearance.rounding.normal
     implicitHeight: content.implicitHeight + 20
 

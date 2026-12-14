@@ -10,7 +10,6 @@ RippleButton {
     property bool bold
     property bool selected: false
     property int eventCount: 0
-    property int taskCount: 0
     signal dayClicked()
 
     Layout.fillWidth: false
@@ -66,7 +65,7 @@ RippleButton {
     }
 
     Rectangle {
-        visible: (eventCount + taskCount) > 0 && isToday >= 0
+        visible: eventCount > 0 && isToday >= 0
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 1
@@ -75,8 +74,6 @@ RippleButton {
         radius: 2
         color: button.selected
             ? Appearance.colors.colOnPrimaryContainer
-            : taskCount > 0
-                ? Appearance.colors.colSecondary
-                : Appearance.colors.colTertiary
+            : Appearance.colors.colTertiary
     }
 }

@@ -10,15 +10,15 @@ ColumnLayout {
     required property bool events
     property var selectedEvent: null
     required property date now
-    property int rangeDays: 7
-    spacing: 8
+    property int rangeDays: 30
+    property string query: ""
+    spacing: 9
     readonly property var entries: {
-        if (!events) return TaskBoard.cards.filter(card => !card.remote && card.updatedAt > 0)
-            .sort((a, b) => b.updatedAt - a.updatedAt);
-        const end = AgendaDates.dayWindow(now, rangeDays).end;
-        return UnifiedAgenda.eventItems
-            .filter(item => AgendaDates.eventIntersectsRange(item, now, end))
-            .sort((a, b) => AgendaDates.sortTime(a.timestamp, a.allDay) - AgendaDates.sortTime(b.timestamp, b.allDay));
+        const rows = events ? AgendaDates.upcomingEvents(UnifiedAgenda.eventItems, now, rangeDays)
+            : TaskBoard.cards.filter(card => !card.remote && card.updatedAt > 0)
+                .sort((a, b) => b.updatedAt - a.updatedAt);
+        return !query ? rows : rows.filter(row =>
+            [row.title, row.description, row.account].join(" ").toLowerCase().includes(query));
     }
     signal selectEvent(var event)
     signal editTask(var task)
@@ -36,9 +36,9 @@ ColumnLayout {
 
     function eventLabel(item) {
         const start = AgendaDates.displayDate(item.timestamp, item.allDay);
-        const dateFormat = start.getFullYear() === now.getFullYear() ? "ddd d MMM" : "ddd d MMM yyyy";
-        const label = start.toLocaleString(Translation.locale, item.allDay ? dateFormat : dateFormat + " · HH:mm");
-        if (item.allDay) return label + " · " + Translation.tr("All day");
+        const weekday = start.toLocaleString(Translation.locale, "ddd");
+        const label = weekday + " · " + (item.allDay ? Translation.tr("All day") : start.toLocaleString(Translation.locale, "HH:mm"));
+        if (item.allDay) return label;
         if (!item.endAt || item.endAt <= item.timestamp) return label;
         const end = new Date(item.endAt);
         return label + " – " + end.toLocaleString(Translation.locale,
@@ -48,6 +48,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         SidebarSectionTitle {
+            font.pixelSize: 17
             text: root.events ? Translation.tr("Upcoming events") : Translation.tr("Recent changes")
         }
         SidebarActionButton {
@@ -93,14 +94,19 @@ ColumnLayout {
         }
     }
     SidebarDetail {
-        visible: !root.events || !!UnifiedAgenda.lastError || !UnifiedAgenda.serviceAvailable
-        text: !root.events ? Translation.tr("Latest change for each local task")
-            : UnifiedAgenda.loading ? Translation.tr("Syncing…")
+        visible: root.events && (!!UnifiedAgenda.lastError || !UnifiedAgenda.serviceAvailable)
+        text: UnifiedAgenda.loading ? Translation.tr("Syncing…")
             : UnifiedAgenda.lastError || Translation.tr("QuickMail is unavailable.")
+    }
+    SidebarDetail {
+        objectName: "noMatchingTimeline"
+        visible: !!root.query && root.entries.length === 0
+        horizontalAlignment: Text.AlignHCenter
+        text: root.events ? Translation.tr("No matching events") : Translation.tr("No matching tasks")
     }
     Rectangle {
         Layout.fillWidth: true
-        visible: root.entries.length === 0
+        visible: !root.query && root.entries.length === 0
         implicitHeight: placeholder.implicitHeight + 32
         color: Appearance.colors.colLayer2
         radius: Appearance.rounding.normal
@@ -131,7 +137,7 @@ ColumnLayout {
         }
     }
     SidebarActionButton {
-        visible: root.events && !UnifiedAgenda.loading && !UnifiedAgenda.accounts?.length
+        visible: root.events && !UnifiedAgenda.loading && !UnifiedAgenda.accounts?.length && !root.entries.length && !root.query
         iconName: "manage_accounts"
         buttonText: Translation.tr("Connect a calendar")
         onClicked: UnifiedAgenda.openAccountSettings()
@@ -153,8 +159,8 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             implicitHeight: body.implicitHeight + 16
-            color: Appearance.colors.colLayer2
-            radius: Appearance.rounding.normal
+            color: Appearance.m3colors.darkmode ? Appearance.colors.colLayer2 : Qt.tint(Appearance.colors.colLayer0, "#d9ffffff")
+            radius: 16
             border.width: selected ? 1 : 0
             border.color: Appearance.colors.colPrimary
 
@@ -179,19 +185,50 @@ ColumnLayout {
                             if (root.events) root.selectEvent(row.selected ? null : row.modelData);
                             else root.editTask(row.modelData);
                         }
-                        contentItem: ColumnLayout {
+                        contentItem: RowLayout {
                             id: headline
-                            spacing: 4
-                            SidebarDetail {
-                                color: Appearance.colors.colPrimary
-                                text: root.events ? root.eventLabel(row.modelData)
-                                    : root.activityLabel(row.modelData) + " · " +
-                                        new Date(row.modelData.updatedAt).toLocaleString(Translation.locale, "d MMM HH:mm")
+                            spacing: 12
+                            Rectangle {
+                                id: dateTile
+                                implicitWidth: 48
+                                implicitHeight: 52
+                                radius: 13
+                                color: Qt.alpha(Appearance.colors.colPrimary, 0.10)
+                                readonly property date start: root.events
+                                    ? AgendaDates.displayDate(row.modelData.timestamp, row.modelData.allDay)
+                                    : new Date(row.modelData.updatedAt)
+                                Column {
+                                    anchors.centerIn: parent
+                                    StyledText {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: dateTile.start.toLocaleString(Translation.locale, "MMM").toUpperCase()
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                        color: Appearance.colors.colPrimary
+                                    }
+                                    StyledText {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: dateTile.start.getDate()
+                                        font.pixelSize: 20
+                                        font.weight: Font.DemiBold
+                                        color: Appearance.colors.colPrimary
+                                    }
+                                }
                             }
-                            SidebarSectionTitle {
-                                text: row.modelData.title
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 4
+                                SidebarSectionTitle {
+                                    text: row.modelData.title
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                }
+                                SidebarDetail {
+                                    text: root.events ? root.eventLabel(row.modelData)
+                                        : root.activityLabel(row.modelData) + " · " +
+                                            new Date(row.modelData.updatedAt).toLocaleString(Translation.locale, "HH:mm")
+                                }
                             }
                         }
                     }

@@ -1,6 +1,7 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import qs.services
 import qs.modules.common
@@ -8,233 +9,277 @@ import qs.modules.common.widgets
 
 Rectangle {
     id: root
-
     property bool panelActive: false
     property bool expanded: false
     property bool editing: false
-    property string demandToken: "market-card-" + Math.random().toString(36).slice(2)
+    readonly property string demandToken: "market-card-" + Math.random().toString(36).slice(2)
+    readonly property bool demand: panelActive && visible && SidebarMarkets.enabled
+    readonly property bool narrow: width < 336
+    readonly property var names: ({"^FTSE": "FTSE 100", "^GSPC": "S&P 500", "^IXIC": "Nasdaq",
+        "^DJI": "Dow Jones", "^GDAXI": "DAX", "^N225": "Nikkei 225"})
+    readonly property var draft: symbolInput.text.toUpperCase().split(",")
+        .map(s => s.trim()).filter((s, i, all) => !!s && all.indexOf(s) === i)
+    readonly property bool validDraft: draft.length > 0 && draft.length <= 8
+        && draft.every(s => /^\^?[A-Z0-9][A-Z0-9.=\-]{0,19}$/.test(s))
 
     function updateDemand() {
-        if (panelActive && visible)
-            SidebarMarkets.acquire(demandToken);
-        else
-            SidebarMarkets.release(demandToken);
+        if (demand) SidebarMarkets.acquire(demandToken);
+        else SidebarMarkets.release(demandToken);
     }
-
     function setPreferences(changes) {
-        const e = Config.options.desktopExpansion ?? {
-        };
-        const w = e.sidebarWidgets ?? {
-        };
-        Config.options.desktopExpansion = Object.assign({
-        }, e, {
-            "sidebarWidgets": Object.assign({
-            }, w, {
-                "markets": Object.assign({
-                }, w.markets ?? {
-                }, changes)
-            })
+        const expansion = Config.options.desktopExpansion ?? {};
+        const widgets = expansion.sidebarWidgets ?? {};
+        const markets = Object.assign({}, widgets.markets ?? {}, changes);
+        Config.options.desktopExpansion = Object.assign({}, expansion, {
+            sidebarWidgets: Object.assign({}, widgets, {markets})
         });
     }
+    function save() {
+        if (!validDraft) return;
+        const symbols = draft;
+        editing = false;
+        setPreferences({symbols});
+    }
+    function formatPrice(quote) {
+        const value = Number(quote.price);
+        const precision = Math.abs(value) < 10 ? 4 : 2;
+        return value.toLocaleString(Translation.locale, "f", precision);
+    }
 
-    implicitHeight: content.implicitHeight + 24
-    color: Appearance.colors.colLayer2
-    radius: Appearance.rounding.normal
-    onPanelActiveChanged: updateDemand()
-    onVisibleChanged: updateDemand()
+    implicitHeight: content.implicitHeight + 18
+    color: Appearance.m3colors.darkmode ? Appearance.colors.colLayer2 : Qt.tint(Appearance.colors.colLayer0, "#c9ffffff")
+    radius: 18
+    onDemandChanged: updateDemand()
     Component.onCompleted: updateDemand()
     Component.onDestruction: SidebarMarkets.release(demandToken)
 
     ColumnLayout {
         id: content
-
-        spacing: 6
-
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-            margins: 12
-        }
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
+        anchors.topMargin: 6
+        spacing: 2
 
         RowLayout {
             Layout.fillWidth: true
-
-            StyledText {
+            spacing: 4
+            MaterialSymbol { text: "monitoring"; iconSize: 21; color: Appearance.colors.colPrimary }
+            SidebarSectionTitle {
+                Layout.leftMargin: 4
                 text: Translation.tr("Markets")
-                font.bold: true
-                color: Appearance.m3colors.m3onSurface
-                Layout.fillWidth: true
+                font.pixelSize: 17
             }
-
             SidebarActionButton {
-
-
-
-                implicitHeight: 40
-
-
-
-                actionStyle: "text"; iconName: "edit"; objectName: "marketPreferences"
-                buttonText: root.editing ? Translation.tr("Done") : Translation.tr("Edit")
-                onClicked: root.editing = !root.editing
+                objectName: "marketRefresh"
+                actionStyle: "text"
+                iconOnly: true
+                iconName: SidebarMarkets.busy ? "hourglass_top" : "refresh"
+                buttonText: SidebarMarkets.busy ? Translation.tr("Updating…") : Translation.tr("Refresh")
+                enabled: root.demand && !SidebarMarkets.busy
+                onClicked: SidebarMarkets.refresh()
             }
-
-        }
-
-        StyledText {
-            visible: !SidebarMarkets.enabled
-            text: Translation.tr("Optional public watchlist · off")
-            color: Appearance.m3colors.m3onSurfaceVariant
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-        }
-
-        SidebarActionButton {
-
-
-
-            implicitHeight: 40
-
-
-
-            actionStyle: "outlined"; iconName: "monitoring"; objectName: "marketEnable"
-            visible: !SidebarMarkets.enabled
-            buttonText: Translation.tr("Enable market examples")
-            onClicked: root.setPreferences({
-                "enabled": true
-            })
+            SidebarActionButton {
+                objectName: "marketPreferences"
+                actionStyle: "text"
+                iconOnly: true
+                iconName: root.editing ? "close" : "tune"
+                buttonText: root.editing ? Translation.tr("Cancel") : Translation.tr("Edit watchlist")
+                onClicked: {
+                    root.editing = !root.editing;
+                    if (root.editing) {
+                        symbolInput.text = SidebarMarkets.symbols.join(", ");
+                        symbolInput.forceActiveFocus();
+                    }
+                }
+            }
         }
 
         ColumnLayout {
-            visible: root.editing
             Layout.fillWidth: true
-
-            RowLayout {
-                Layout.fillWidth: true
-
-                StyledSwitch {
-                    checked: SidebarMarkets.enabled
-                    onClicked: root.setPreferences({
-                        "enabled": checked
-                    })
-                }
-
-                StyledText {
-                    text: Translation.tr("Enable public watchlist")
-                    Layout.fillWidth: true
-                }
-
+            visible: root.editing
+            spacing: 6
+            SidebarDetail {
+                text: Translation.tr("Enter up to 8 Yahoo Finance symbols, separated by commas.")
             }
-
-            ToolbarTextField {
-                Material.containerStyle: Material.Filled
-                topPadding: 20
-                bottomPadding: 6
-                color: Appearance.m3colors.m3onSurface
-                placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
-                selectionColor: Appearance.colors.colPrimary
-                selectedTextColor: Appearance.colors.colOnPrimary
-                background: Rectangle {
-                    implicitHeight: 56
-                    color: Appearance.m3colors.m3surfaceContainerHighest
-                    radius: Appearance.rounding.small
-                    border.width: symbolInput.activeFocus ? 2 : 1
-                    border.color: symbolInput.activeFocus ? Appearance.colors.colPrimary : Appearance.m3colors.m3outline
-                }
-                cursorDelegate: Rectangle { width: 2; color: Appearance.colors.colPrimary; visible: symbolInput.activeFocus }
+            SidebarInput {
                 id: symbolInput
-
-                Layout.fillHeight: false
-                implicitHeight: 56
                 objectName: "marketSymbols"
                 Layout.fillWidth: true
-                text: SidebarMarkets.symbols.join(",")
-                placeholderText: Translation.tr("^FTSE,^GSPC · max 8")
+                Layout.minimumWidth: 0
+                iconName: "monitoring"
+                placeholderText: "^FTSE, ^GSPC, ^IXIC"
+                onAccepted: root.save()
+                Keys.onEscapePressed: root.editing = false
             }
-
-            SidebarActionButton {
-
-
-
-                implicitHeight: 40
-
-
-
-            actionStyle: "filled"; iconName: "save";
-                buttonText: Translation.tr("Save symbols")
-                onClicked: root.setPreferences({
-                    "symbols": symbolInput.text.toUpperCase().split(",").map((s) => {
-                        return s.trim();
-                    }).filter((s) => {
-                        return s.length > 0;
-                    }).slice(0, 8)
-                })
+            RowLayout {
+                Layout.fillWidth: true
+                SidebarDetail {
+                    text: root.validDraft ? root.draft.length + " / 8" : Translation.tr("Check the symbols")
+                }
+                SidebarActionButton {
+                    objectName: "marketSave"
+                    enabled: root.validDraft
+                    actionStyle: "filled"
+                    buttonText: Translation.tr("Save")
+                    onClicked: root.save()
+                }
             }
-
         }
 
         Repeater {
-            model: SidebarMarkets.enabled ? SidebarMarkets.quotes.slice(0, root.expanded ? 8 : 3) : []
-
-            delegate: StyledText {
+            model: root.editing || !SidebarMarkets.enabled ? [] : SidebarMarkets.quotes.slice(0, root.expanded ? 8 : 3)
+            delegate: RowLayout {
+                id: row
                 required property var modelData
                 required property int index
-
+                readonly property var quote: modelData
+                readonly property real delta: Number.isFinite(quote.changePercent) ? quote.changePercent : NaN
+                readonly property bool dark: Appearance.m3colors.darkmode
+                readonly property color tone: delta > 0 ? (dark ? "#79dfb6" : "#086744")
+                    : delta < 0 ? (dark ? "#ffabae" : "#a42b42") : Appearance.m3colors.m3onSurfaceVariant
+                readonly property string label: root.names[quote.symbol] ?? quote.symbol
+                readonly property string timeText: new Date(quote.quotedAt * 1000)
+                    .toLocaleString(Translation.locale, quote.stale ? "d MMM HH:mm" : "HH:mm")
+                readonly property string details: [quote.name || quote.symbol, quote.symbol, quote.currency,
+                    new Date(quote.quotedAt * 1000).toLocaleString(Translation.locale, "ddd d MMM yyyy HH:mm"),
+                    Translation.tr("Local time"), Translation.tr("1 month chart · Daily change")].join(" · ")
                 objectName: "marketRow" + index
                 Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Appearance.m3colors.m3onSurface
-                text: modelData.name + " · " + Number(modelData.price).toFixed(2) + " " + modelData.unit + " (" + modelData.currency + ")\n" + new Date(modelData.quotedAt * 1000).toLocaleString(Translation.locale, "ddd d MMM hh:mm") + Translation.tr(" local · ") + (modelData.stale ? Translation.tr("stale / market closed") : Translation.tr("delayed"))
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: 45
+                spacing: root.narrow ? 6 : 12
+                Accessible.name: details + " " + price.text + " " + change.text
+                HoverHandler { id: hover }
+                ToolTip.visible: hover.hovered
+                ToolTip.delay: 400
+                ToolTip.text: row.details
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 1
+                    SidebarSectionTitle {
+                        text: row.label
+                        textFormat: Text.PlainText
+                        font.pixelSize: 14
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 3
+                        MaterialSymbol {
+                            objectName: "marketStale" + row.index
+                            visible: !!row.quote.stale
+                            text: "schedule"
+                            iconSize: 13
+                            color: Appearance.m3colors.m3onSurfaceVariant
+                            Accessible.name: Translation.tr("Last available quote")
+                        }
+                        SidebarDetail {
+                            text: row.timeText + (row.quote.unit === "points" ? "" : "  " + row.quote.currency)
+                            font.pixelSize: 11
+                            maximumLineCount: 1
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+                Canvas {
+                    id: trend
+                    objectName: "marketTrend" + row.index
+                    readonly property var points: row.quote.series ?? []
+                    readonly property color ink: Appearance.colors.colPrimary
+                    visible: !root.narrow && points.length > 1
+                    Layout.preferredWidth: Math.min(140, root.width * 0.2)
+                    Layout.preferredHeight: 32
+                    onInkChanged: requestPaint()
+                    onPointsChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onVisibleChanged: if (visible) requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.reset();
+                        if (points.length < 2) return;
+                        const low = Math.min(...points), high = Math.max(...points);
+                        const step = (width - 4) / (points.length - 1);
+                        const y = value => high === low ? height / 2 : 4 + (high - value) * (height - 8) / (high - low);
+                        ctx.beginPath();
+                        for (let i = 0; i < points.length; ++i) {
+                            const x = 2 + i * step;
+                            if (i === 0) ctx.moveTo(x, y(points[i]));
+                            else ctx.lineTo(x, y(points[i]));
+                        }
+                        ctx.lineJoin = "round";
+                        ctx.lineWidth = 1.6;
+                        ctx.strokeStyle = ink;
+                        ctx.stroke();
+                        ctx.lineTo(width - 2, height);
+                        ctx.lineTo(2, height);
+                        const fill = ctx.createLinearGradient(0, 0, 0, height);
+                        fill.addColorStop(0, Qt.alpha(ink, 0.23));
+                        fill.addColorStop(1, Qt.alpha(ink, 0));
+                        ctx.fillStyle = fill;
+                        ctx.fill();
+                    }
+                }
+                StyledText {
+                    id: price
+                    objectName: "marketPrice" + row.index
+                    Layout.preferredWidth: Math.max(implicitWidth, root.narrow ? 60 : 84)
+                    horizontalAlignment: Text.AlignRight
+                    font.pixelSize: root.narrow ? 14 : 16
+                    font.weight: Font.DemiBold
+                    color: Appearance.m3colors.m3onSurface
+                    text: root.formatPrice(row.quote)
+                }
+                Rectangle {
+                    implicitWidth: Math.max(root.narrow ? 57 : 70, change.implicitWidth + 12)
+                    implicitHeight: 27
+                    radius: 8
+                    color: Qt.alpha(row.tone, row.dark ? 0.15 : 0.09)
+                    StyledText {
+                        id: change
+                        objectName: "marketChange" + row.index
+                        anchors.centerIn: parent
+                        font.pixelSize: root.narrow ? 12 : 13
+                        font.weight: Font.DemiBold
+                        text: Number.isFinite(row.delta) ? (row.delta > 0 ? "+" : "")
+                            + row.delta.toLocaleString(Translation.locale, "f", 2) + "%" : "—"
+                        color: row.tone
+                    }
+                }
             }
-
         }
-
+        SidebarDetail {
+            visible: !root.editing && (!SidebarMarkets.quotes.length || !!SidebarMarkets.error)
+            text: SidebarMarkets.busy ? Translation.tr("Updating…") : SidebarMarkets.quotes.length
+                ? Translation.tr("Some quotes could not be updated") : Translation.tr("No quotes available")
+            Layout.topMargin: 4
+            Layout.bottomMargin: 6
+        }
         SidebarActionButton {
-
-
-
-            implicitHeight: 40
-
-
-
-            visible: SidebarMarkets.enabled && SidebarMarkets.quotes.length > 3
-            actionStyle: "text"; iconName: "unfold_less";
+            visible: !root.editing && SidebarMarkets.quotes.length > 3
+            actionStyle: "text"
             buttonText: root.expanded ? Translation.tr("Show fewer") : Translation.tr("More markets")
+            iconName: root.expanded ? "expand_less" : "expand_more"
+            Layout.alignment: Qt.AlignHCenter
             onClicked: root.expanded = !root.expanded
         }
-
-        StyledText {
-            visible: SidebarMarkets.enabled
+        RowLayout {
+            visible: !root.editing
             Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            color: Appearance.m3colors.m3onSurfaceVariant
-            text: Translation.tr("%1 · delayed, not live\n%2 · public examples, not advice").arg(SidebarMarkets.provider).arg(SidebarMarkets.updatedAt ? Translation.tr("Checked %1").arg(new Date(SidebarMarkets.updatedAt * 1000).toLocaleString(Translation.locale, "ddd hh:mm")) : Translation.tr("Not yet updated"))
+            Layout.topMargin: 4
+            SidebarDetail {
+                text: Translation.tr("Yahoo Finance · Delayed")
+                font.pixelSize: 11
+            }
+            SidebarDetail {
+                visible: !root.narrow
+                text: Translation.tr("1 month chart · Daily change")
+                horizontalAlignment: Text.AlignRight
+                font.pixelSize: 11
+            }
         }
-
-        StyledText {
-            visible: SidebarMarkets.enabled && (SidebarMarkets.error.length > 0 || SidebarMarkets.quotes.length === 0)
-            text: Translation.tr(SidebarMarkets.error) || (SidebarMarkets.busy ? Translation.tr("Loading…") : Translation.tr("No quotes available"))
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            color: Appearance.m3colors.m3onSurfaceVariant
-        }
-
-        SidebarActionButton {
-
-
-
-            implicitHeight: 40
-
-
-
-            visible: SidebarMarkets.enabled
-            actionStyle: "text"; iconName: "refresh";
-            buttonText: SidebarMarkets.busy ? Translation.tr("Updating…") : Translation.tr("Retry / refresh")
-            enabled: root.panelActive && !SidebarMarkets.busy
-            onClicked: SidebarMarkets.refresh()
-        }
-
     }
-
 }

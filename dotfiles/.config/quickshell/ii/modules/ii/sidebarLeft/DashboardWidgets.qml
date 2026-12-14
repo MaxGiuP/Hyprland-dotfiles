@@ -8,7 +8,11 @@ ColumnLayout {
     property bool panelActive: false
     signal showNews()
     readonly property var preferences: Config.options?.desktopExpansion?.sidebarWidgets ?? ({})
-    readonly property var cardIds: Widgets.effectiveOrder(preferences).filter(id => Widgets.enabled(preferences, id))
+    property bool featured: false
+    readonly property var ordered: Widgets.effectiveOrder(preferences).filter(id => Widgets.enabled(preferences, id))
+    // A watchlist placed first in Settings gets the space directly below the date.
+    readonly property var cardIds: ordered[0] === "markets"
+        ? (featured ? ["markets"] : ordered.slice(1)) : (featured ? [] : ordered)
     spacing: 10
     Repeater {
         model: root.cardIds

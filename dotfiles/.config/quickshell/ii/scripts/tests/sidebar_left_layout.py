@@ -25,7 +25,7 @@ def create_fixture(root):
         put(path + '/qmldir', '\n'.join(lines) + '\n')
 
     for name in ['SidebarLeftContent', 'SidebarLaunchRow', 'SidebarSectionTitle', 'SidebarDetail', 'SidebarNavigation', 'SidebarRailDestination',
-                 'SidebarTodayHero', 'TodayPage', 'SidebarActionButton', 'TaskBoardPage', 'TaskEditor', 'TaskTimeline']:
+                 'SidebarTodayHero', 'TodayPage', 'SidebarActionButton', 'TaskBoardPage', 'TaskEditor', 'TaskTimeline', 'SidebarFeedField', 'SidebarInput']:
         path = LEFT / (name + '.qml')
         put(path, (ROOT / path).read_text())
     dates = Path('modules/ii/sidebarRight/calendar/agenda_dates.js')
@@ -39,7 +39,7 @@ Item {
 }''')
     for name in ['Translator', 'KdeConnect', 'AiHarness', 'AgentDesk']:
         put(LEFT / (name + '.qml'), 'import QtQuick\nItem { property var scopeRoot }')
-    put(LEFT / 'DashboardWidgets.qml', 'import QtQuick\nItem { property bool panelActive; property var cardIds: []; signal showNews() }')
+    put(LEFT / 'DashboardWidgets.qml', 'import QtQuick\nItem { property bool panelActive; property var cardIds: []; property bool featured; signal showNews() }')
     put(LEFT / 'SidebarNewsCard.qml', 'import QtQuick\nItem { property bool panelActive; property bool expanded }')
     put(LEFT / 'JevTaskCheck.qml', 'import QtQuick\nItem { property string draftText; visible: false }')
 
@@ -74,14 +74,14 @@ Item {
     })
     module('qs/services', {
         'TaskBoard': '''
-            property var cards:[{title:"Long task ".repeat(15),key:"local:1"}]
+            property var cards:[{title:"Long task ".repeat(15),key:"local:1",updatedAt:Date.now()}]
             property string error
             property string lastTask
             function addTask(value) {lastTask=value; return true}
             function lane(card) { return "todo" }
         ''',
         'UnifiedAgenda': '''
-            property var agendaItems:[{kind:"event",title:"Long event ".repeat(25),timestamp:Date.now()}]
+            property var agendaItems:[{kind:"event",title:"Long event ".repeat(25),timestamp:Date.now()+60000}]
             property var eventItems: agendaItems.filter(item => item.kind === "event")
             property int openLocalTaskCount: 1
             property int openRemoteTaskCount: 0
@@ -218,9 +218,9 @@ Item {
             verify(today.openTasks.length === 1)
             TaskBoard.cards = [{title:"Missed",dueAt:Date.now()-86400000*2},{title:"Later",dueAt:Date.now()+86400000*10}]
             compare(today.openTasks.length,1)
-            compare(get("todayTaskCount").text, "Open tasks  1")
+            compare(get("todayTaskCount").text, "Tasks")
             compare(today.openTasks[0].title,"Missed")
-            TaskBoard.cards = [{title:"Long task ".repeat(15),key:"local:1"}]
+            TaskBoard.cards = [{title:"Long task ".repeat(15),key:"local:1",updatedAt:Date.now()}]
             today.togglePin("calculator")
             compare(today.pinnedActions.length,2)
             today.togglePin("calculator")
@@ -253,6 +253,7 @@ Item {
         }
         function test_agenda() {
             page("today")
+            const original = UnifiedAgenda.agendaItems
             const now = Date.now()
             UnifiedAgenda.agendaItems = [30, 15, 10, 5].map(minutes => ({
                 kind:"event", title: String(minutes), externalId: String(minutes), calId:"work", timestamp: now + minutes*60000
@@ -264,7 +265,7 @@ Item {
             tryCompare(get("sidebarPageLoader"), "status", Loader.Ready)
             tryCompare(get("taskBoardPage"), "currentTab", "events")
             verify(get("eventDetails_0").visible)
-            UnifiedAgenda.eventItems = [-1, 10, 45, 100].map(days => ({
+            UnifiedAgenda.agendaItems = [-1, 10, 45, 100].map(days => ({
                 kind:"event", title:String(days), externalId:String(days), calId:"work", timestamp:now+days*86400000
             }))
             get("eventRange_30").clicked()
@@ -275,6 +276,7 @@ Item {
             verify(!findChild(sidebar,"event_2"))
             get("eventRange_7").clicked()
             verify(!findChild(sidebar,"event_0"))
+            UnifiedAgenda.agendaItems = original
             page("today")
         }
         function test_routes() {

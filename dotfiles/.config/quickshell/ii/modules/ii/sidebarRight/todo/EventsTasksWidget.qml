@@ -1,4 +1,5 @@
 import ".."
+import "../calendar/agenda_dates.js" as AgendaDates
 import qs
 import qs.services
 import qs.modules.common
@@ -14,11 +15,9 @@ Item {
         {"name": Translation.tr("Tasks"), "icon": "assignment"},
         {"name": Translation.tr("Mail"), "icon": "mail"}
     ]
-    property var remoteEvents: UnifiedAgenda.remoteEvents ?? []
     property string lastError: UnifiedAgenda.mutationError || UnifiedAgenda.lastError
     readonly property bool loading: UnifiedAgenda.loading
-    readonly property bool hasAnyData: UnifiedAgenda.agendaItems.length > 0
-        || root.remoteEvents.length > 0
+    readonly property bool hasAnyData: UnifiedAgenda.eventItems.length > 0
         || tasks.all.length > 0
         || UnifiedAgenda.recentMail.length > 0
     property real focusedDayStartMs: UnifiedAgenda.focusedDayStartMs
@@ -36,31 +35,15 @@ Item {
 
     readonly property var unifiedAgendaList: {
         const items = root.hasFocusedDay
-            ? UnifiedAgenda.itemsInRange(root.focusedDayStartMs, root.focusedDayEndMs, false)
-            : UnifiedAgenda.agendaItems;
-        return items.map(item => ({
+            ? AgendaDates.eventsInRange(UnifiedAgenda.eventItems, root.focusedDayStartMs, root.focusedDayEndMs)
+            : UnifiedAgenda.upcomingEvents;
+        // TaskList renders its date label from dueAt, even for calendar rows.
+        return items.map(item => Object.assign({}, item, {
             content: item.title,
-            title: item.title,
-            description: item.description || "",
-            dueAt: Number(item.timestamp) || 0,
-            endAt: Number(item.endAt) || 0,
-            allDay: !!item.allDay,
-            done: !!item.done,
-            readOnly: item.source === "quickmail-task" ? !tasks.canEditRemote(item) : !!item.readOnly,
-            source: item.source,
-            kind: item.kind,
-            originalIndex: item.originalIndex,
-            id: item.id || "",
-            externalId: item.externalId || "",
-            calId: item.calId || "",
-            calendarName: item.account || "",
-            account: item.account || "",
-            accountId: item.accountId || "",
-            provider: item.provider || "QuickMail",
-            writable: !!item.writable,
-            dateOnly: !!item.dateOnly,
+            dueAt: item.timestamp,
+            calendarName: item.account,
+            readOnly: true,
         }));
-
     }
 
     readonly property var mailList: UnifiedAgenda.recentMail.map(message => ({

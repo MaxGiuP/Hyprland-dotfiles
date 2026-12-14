@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import qs.services
 import qs.modules.common
@@ -59,32 +59,17 @@ ColumnLayout {
         else unavailable = true;
     }
 
-    component Field: ToolbarTextField {
-        Layout.fillHeight: false
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        implicitHeight: 44
-        color: Appearance.m3colors.m3onSurface
-        placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
-        Accessible.name: placeholderText
-        background: Rectangle {
-            radius: Appearance.rounding.small
-            color: Appearance.colors.colLayer2
-            border.width: parent.activeFocus ? 2 : 0
-            border.color: Appearance.colors.colPrimary
-        }
-    }
-
     SidebarSectionTitle {
         text: root.original ? Translation.tr("Edit task") : Translation.tr("New task")
     }
-    Field {
+    SidebarInput {
         id: title
         objectName: "editorTitle"
+        iconName: "title"
         placeholderText: Translation.tr("Task title")
         onAccepted: root.save()
     }
-    TextArea {
+    Basic.TextArea {
         id: notes
         objectName: "editorNotes"
         Layout.fillWidth: true
@@ -96,12 +81,15 @@ ColumnLayout {
         Accessible.name: placeholderText
         wrapMode: TextEdit.Wrap
         textFormat: TextEdit.PlainText
-        padding: 10
+        padding: 12
+        font.family: title.font.family
+        font.pixelSize: title.font.pixelSize
         background: Rectangle {
-            radius: Appearance.rounding.small
-            color: Appearance.colors.colLayer2
-            border.width: notes.activeFocus ? 2 : 0
-            border.color: Appearance.colors.colPrimary
+            radius: 13
+            color: Appearance.colors.colLayer0
+            border.width: 1
+            border.color: notes.activeFocus ? Appearance.colors.colPrimary :
+                Qt.rgba(title.outline.r, title.outline.g, title.outline.b, 0.28)
         }
     }
     SidebarSectionTitle { text: Translation.tr("Due date") }
@@ -132,16 +120,18 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Field {
+        SidebarInput {
             id: day
             objectName: "editorDate"
+            clearable: false
             placeholderText: "YYYY-MM-DD"
             Accessible.name: Translation.tr("Due date")
             onAccepted: time.forceActiveFocus()
         }
-        Field {
+        SidebarInput {
             id: time
             objectName: "editorTime"
+            clearable: false
             Layout.preferredWidth: 90
             Layout.maximumWidth: 104
             placeholderText: "23:59"
