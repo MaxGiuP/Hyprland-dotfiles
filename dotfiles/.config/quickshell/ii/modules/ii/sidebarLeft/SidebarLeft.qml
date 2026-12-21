@@ -18,6 +18,8 @@ Scope {
     property real sidebarWidth: root.extend ? Appearance.sizes.sidebarWidthExtended : Appearance.sizes.sidebarWidth
     property Item sidebarContent: null
     property var calculatorState: null
+    // Keep unsent drafts in memory across idle content releases.
+    property var sidebarDrafts: ({})
     // Read the window/screen scope of the reparented content, not the global
     // flyout flag or the delayed unmap/animation lifetime.
     readonly property bool panelActive: sidebarContent?.parent?.panelActive ?? false
@@ -500,7 +502,7 @@ Scope {
                     readonly property bool panelActive: panelWindow.visible
                         && (screenScope.flyoutOpen || screenScope.pinnedWindowOpen)
                     focus: true
-                    x: screenScope.pinnedWindowOpen ? screenScope.outerGap : -root.sidebarWidth
+                    x: Math.round((width + screenScope.outerGap) * reveal.progress - width)
                     // ExclusionMode.Normal already places us inside the bar's work area.
                     // Pinning only changes the left reservation, never the vertical inset.
                     y: screenScope.outerGap
@@ -510,31 +512,6 @@ Scope {
                     border.width: 1
                     border.color: Appearance.colors.colLayer0Border
                     radius: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
-
-                    states: State {
-                        name: "open"
-                        when: screenScope.flyoutOpen || screenScope.pinnedWindowOpen
-                        PropertyChanges { target: sidebarLeftBackground; x: screenScope.outerGap }
-                    }
-                    transitions: [
-                        Transition {
-                            to: "open"
-                            NumberAnimation {
-                                property: "x"
-                                duration: Appearance.reduceMotion ? 0 : 300
-                                easing.type: Easing.OutCubic
-                            }
-                        },
-                        Transition {
-                            from: "open"
-                            to: ""
-                            NumberAnimation {
-                                property: "x"
-                                duration: Appearance.reduceMotion ? 0 : 200
-                                easing.type: Easing.InCubic
-                            }
-                        }
-                    ]
 
                     Behavior on width {
                         animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
@@ -673,8 +650,17 @@ Scope {
             root.pinToScreen(screenName);
         }
 
+        function openTool(id: string): bool {
+            if (!["practice", "translator"].includes(id)) return false;
+            if (id === "translator" && !Config.options?.sidebar?.translator?.enable) return false;
+            root.ensureSidebarContent();
+            if (!root.sidebarContent.selectSurface(id)) return false;
+            GlobalStates.openSidebarLeft();
+            return true;
+        }
+
         function surface(name: string): bool {
-            if (!["today", "tasks", "activity", "events", "news", "tools", "assist"].includes(name)) return false;
+            if (!["agent", "today", "tasks", "activity", "events", "news", "tools", "assist", "practice", "translator"].includes(name)) return false;
             root.ensureSidebarContent();
             return root.sidebarContent.selectSurface(name);
         }
@@ -689,6 +675,7 @@ Scope {
                 sidebarLeftOpen: GlobalStates.sidebarLeftOpen,
                 sidebarLeftScreen: GlobalStates.sidebarLeftScreen,
                 surface: root.sidebarContent?.currentSurface ?? "",
+                subpage: root.sidebarContent?.currentSubpage ?? "",
             });
         }
     }

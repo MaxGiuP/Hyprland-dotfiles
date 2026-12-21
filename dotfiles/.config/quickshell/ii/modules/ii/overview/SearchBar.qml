@@ -71,6 +71,7 @@ RowLayout {
         focus: GlobalStates.overviewOpen
         font.pixelSize: Appearance.font.pixelSize.small
         placeholderText: Translation.tr("Search apps, files, settings and calculations")
+        Accessible.name: placeholderText
         implicitWidth: root.searchingText.length > 0 ? Appearance.sizes.searchWidth
             : Math.min(Appearance.sizes.searchWidth, Math.max(Appearance.sizes.searchWidthCollapsed,
                 Math.ceil(placeholderMetrics.advanceWidth) + leftPadding + rightPadding + 2))

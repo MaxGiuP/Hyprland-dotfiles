@@ -110,6 +110,101 @@ Item {
             keyClick(Qt.Key_Escape)
             page("today")
         }
+        function shortcut(key, surface, subpage = "") {
+            keyClick(key, Qt.ControlModifier)
+            tryCompare(sidebar, "currentSurface", surface, 600)
+            tryCompare(sidebar, "currentSubpage", subpage, 600)
+            tryCompare(get("sidebarPageLoader"), "status", Loader.Ready)
+            wait(30)
+        }
+        function test_navigationKeys() {
+            page("today")
+            get("todayCapture").text = "Today draft"
+            get("todayCapture").forceActiveFocus()
+            shortcut(Qt.Key_2, "tasks")
+            get("taskCapture").text = "Task draft"
+            shortcut(Qt.Key_3, "news")
+            shortcut(Qt.Key_4, "tools")
+            shortcut(Qt.Key_5, "assist")
+            shortcut(Qt.Key_1, "today")
+            compare(get("todayCapture").text, "Today draft")
+            shortcut(Qt.Key_2, "tasks")
+            compare(get("taskCapture").text, "Task draft")
+        }
+        function test_finder() {
+            page("tasks")
+            const capture = get("taskCapture")
+            capture.text = "Write later"
+            capture.forceActiveFocus()
+            keyClick(Qt.Key_K, Qt.ControlModifier)
+            tryVerify(() => !!findChild(sidebar, "toolsSearch"), 600)
+            const field = get("toolsSearch")
+            tryCompare(field, "activeFocus", true)
+            for (const needle of ["Deutsch", "GERMAN", "Vokabeln", "practice"]) {
+                field.text = needle
+                verify(get("tool_practice").visible)
+            }
+            compare(sidebar.currentSurface, "tasks")
+            keyClick(Qt.Key_Down)
+            tryCompare(get("tool_practice"), "activeFocus", true)
+            keyClick(Qt.Key_Up)
+            tryCompare(field, "activeFocus", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(capture, "activeFocus", true)
+            compare(capture.text, "Write later")
+            keyClick(Qt.Key_K, Qt.ControlModifier)
+            tryVerify(() => !!findChild(sidebar, "toolsSearch"))
+            get("toolsSearch").text = "pract"
+            keyClick(Qt.Key_Return)
+            tryCompare(sidebar, "currentSubpage", "practice")
+            shortcut(Qt.Key_2, "tasks")
+            compare(get("taskCapture").text, "Write later")
+        }
+        function test_languageTools() {
+            page("today")
+            shortcut(Qt.Key_T, "tools", "translator")
+            const translator = get("translatorFixture")
+            translator.draft = "der Garten"
+            translator.savePhrase("Baum", "tree", "de", "en")
+            compare(translator.saveFeedback, "Baum|tree|de|en")
+            translator.openPractice()
+            tryCompare(sidebar, "currentSubpage", "practice")
+            tryCompare(get("sidebarPageLoader"), "status", Loader.Ready)
+            get("practiceFixture").openTranslator()
+            tryCompare(sidebar, "currentSubpage", "translator")
+            tryCompare(get("sidebarPageLoader"), "status", Loader.Ready)
+            compare(get("translatorFixture").draft, "der Garten")
+            shortcut(Qt.Key_G, "tools", "practice")
+            keyClick(Qt.Key_K, Qt.ControlModifier)
+            tryVerify(() => !!findChild(sidebar, "toolsSearch"))
+            get("toolsSearch").text = "practice"
+            keyClick(Qt.Key_Return)
+            tryCompare(get("practiceFixture"), "activeFocus", true, 500)
+            Config.options.sidebar = {translator:{enable:false}}
+            verify(!sidebar.selectSurface("translator"))
+            compare(sidebar.currentSubpage, "practice")
+            Config.options.sidebar = {translator:{enable:true}}
+            verify(sidebar.selectSurface("translator"))
+            compare(sidebar.currentSubpage, "translator")
+            page("today")
+        }
+        function test_gridKeys() {
+            for (const width of [320,750]) {
+                panel.width = width
+                page("tools")
+                get("tool_calculator").forceActiveFocus()
+                keyClick(width === 320 ? Qt.Key_Down : Qt.Key_Right)
+                tryCompare(get("tool_translator"), "activeFocus", true, 600)
+                keyClick(Qt.Key_End)
+                tryCompare(get("tool_settings"), "activeFocus", true)
+                keyClick(Qt.Key_Home)
+                tryCompare(get("tool_calculator"), "activeFocus", true)
+                keyClick(Qt.Key_Return)
+                tryCompare(sidebar, "currentSubpage", "calculator")
+            }
+            panel.width = 460
+            page("today")
+        }
         function test_search() {
             page("tools")
             const field = get("toolsSearch")

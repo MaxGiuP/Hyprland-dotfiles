@@ -15,8 +15,16 @@ Button {
     property real buttonRadius: Appearance?.rounding?.small ?? 4
     property real buttonRadiusPressed: buttonRadius
     property real buttonEffectiveRadius: root.down ? root.buttonRadiusPressed : root.buttonRadius
-    property int rippleDuration: 240
+    property int rippleDuration: 205
     property bool rippleEnabled: !Appearance.reduceMotion
+    readonly property bool inkEnabled: root.visible && root.enabled && root.rippleEnabled && !Appearance.reduceMotion
+    onInkEnabledChanged: {
+        if (!inkEnabled) {
+            rippleAnim.stop()
+            rippleFadeAnim.stop()
+            ripple.opacity = 0
+        }
+    }
     focusPolicy: Qt.StrongFocus
     Accessible.role: Accessible.Button
     Accessible.name: root.buttonText || root.text
@@ -42,14 +50,12 @@ Button {
     readonly property color colForegroundToggled: ColorUtils.bestTextColor(root.buttonColor)
 
     function startRipple(x, y) {
-        if (!root.rippleEnabled || Appearance.reduceMotion) return;
-        const stateY = buttonBackground.y;
-        rippleAnim.x = x;
-        rippleAnim.y = y - stateY;
-
-        const dist = (ox,oy) => ox*ox + oy*oy
-        const stateEndY = stateY + buttonBackground.height
-        rippleAnim.radius = Math.sqrt(Math.max(dist(0, stateY), dist(0, stateEndY), dist(width, stateY), dist(width, stateEndY)))
+        if (!root.inkEnabled) return
+        rippleAnim.x = x - buttonBackground.x
+        rippleAnim.y = y - buttonBackground.y
+        const dx = Math.max(rippleAnim.x, buttonBackground.width - rippleAnim.x)
+        const dy = Math.max(rippleAnim.y, buttonBackground.height - rippleAnim.y)
+        rippleAnim.radius = Math.hypot(dx, dy)
 
         rippleFadeAnim.complete();
         rippleAnim.restart();
@@ -86,7 +92,7 @@ Button {
             if (event.button != Qt.LeftButton) return;
             if (root.releaseAction) root.releaseAction();
             if (event.x < 0 || event.y < 0 || event.x >= width || event.y >= height) {
-                if (root.rippleEnabled) rippleFadeAnim.restart();
+                if (root.inkEnabled) rippleFadeAnim.restart();
                 return;
             }
             root.click() // Because the MouseArea already consumed the event
@@ -102,7 +108,7 @@ Button {
 
     RippleAnim {
         id: rippleFadeAnim
-        duration: Appearance.reduceMotion ? 0 : root.rippleDuration * 2
+        duration: Appearance.reduceMotion ? 0 : Math.round(root.rippleDuration * 0.90)
         target: ripple
         property: "opacity"
         to: 0
@@ -135,15 +141,6 @@ Button {
         radius: root.buttonEffectiveRadius
         implicitHeight: 30
         clip: true
-        // Allocate a mask only while ink can reach the rounded corners.
-        layer.enabled: buttonBackground.radius > 0 && ripple.visible
-        layer.effect: OpacityMask {
-            maskSource: Rectangle {
-                width: buttonBackground.width
-                height: buttonBackground.height
-                radius: buttonBackground.radius
-            }
-        }
 
         color: root.buttonColor
         Behavior on color {
@@ -161,22 +158,10 @@ Button {
             radius: buttonBackground.radius
             color: root.rippleColor
             opacity: 0
-            visible: width > 0 && height > 0 && opacity > 0 && root.rippleEnabled
+            visible: opacity > 0 && root.inkEnabled
 
             property real rippleWidth: 0
             property real rippleHeight: 0
-
-
-            Rectangle {
-                anchors.fill: parent
-                radius: width / 2
-                color: root.rippleColor
-            }
-
-            transform: Translate {
-                x: -ripple.width / 2
-                y: -ripple.height / 2
-            }
         }
     }
 

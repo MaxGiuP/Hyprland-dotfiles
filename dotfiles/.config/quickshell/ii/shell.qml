@@ -46,6 +46,7 @@ ShellRoot {
 
     Component.onCompleted: {
         MaterialThemeLoader.reapplyTheme()
+        DesktopEffects.load()
         SmartGameMode.load()
         Hyprsunset.load()
         IdleLockConfig.load()

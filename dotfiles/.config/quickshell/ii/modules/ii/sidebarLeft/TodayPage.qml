@@ -12,6 +12,7 @@ ScrollView {
     id: root
     objectName: "todayPage"
     property bool panelActive: false
+    property alias quickDraft: capture.text
     readonly property bool dashboardActive: panelActive && visible
     readonly property bool narrow: availableWidth < 350
     readonly property bool wide: availableWidth >= 560
@@ -344,6 +345,45 @@ ScrollView {
                         }
                     }
                 }
+            }
+        }
+        SidebarActionButton {
+            id: practice
+            objectName: "todayStudy"
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.minimumWidth: 0
+            actionStyle: "row"
+            colBackground: root.cardColor
+            implicitHeight: 64
+            buttonText: Translation.tr("German practice")
+            onClicked: root.openTool("practice")
+            contentItem: RowLayout {
+                spacing: 10
+                Rectangle {
+                    implicitWidth: 38
+                    implicitHeight: 38
+                    radius: 12
+                    color: Appearance.colors.colSecondaryContainer
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "school"
+                        iconSize: 22
+                        color: Appearance.colors.colOnSecondaryContainer
+                    }
+                }
+                ColumnLayout {
+                    spacing: 2
+                    SidebarSectionTitle { text: practice.buttonText }
+                    SidebarDetail {
+                        text: Translation.tr("%1 due · %2 reviewed today").arg(StudyDeck.dueCount).arg(StudyDeck.reviewedToday)
+                        maximumLineCount: 1
+                        elide: Text.ElideRight
+                    }
+                }
+                SidebarDetail { visible: !root.narrow; Layout.fillWidth: false; text: "Ctrl+G" }
+                MaterialSymbol { text: "chevron_right"; iconSize: 20; color: Appearance.colors.colPrimary }
             }
         }
         GridLayout {

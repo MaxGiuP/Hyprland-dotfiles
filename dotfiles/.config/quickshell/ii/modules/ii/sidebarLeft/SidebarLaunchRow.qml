@@ -5,6 +5,10 @@ import qs.modules.common.widgets
 
 SidebarActionButton {
     property string subtitle: ""
+    property string shortcutLabel: ""
+    Accessible.description: shortcutLabel || subtitle
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
     property bool external: false
     id: button
     Layout.fillWidth: true
@@ -32,6 +36,20 @@ SidebarActionButton {
                 text: button.subtitle
                 font.pixelSize: 13
                 wrapMode: Text.Wrap
+                color: Appearance.m3colors.m3onSurfaceVariant
+            }
+        }
+        Rectangle {
+            visible: button.shortcutLabel !== "" && button.width >= 236
+            implicitWidth: shortcutText.implicitWidth + 14
+            implicitHeight: 23
+            radius: 7
+            color: Qt.alpha(Appearance.m3colors.m3outline, 0.12)
+            StyledText {
+                id: shortcutText
+                anchors.centerIn: parent
+                text: button.shortcutLabel
+                font.pixelSize: 12
                 color: Appearance.m3colors.m3onSurfaceVariant
             }
         }

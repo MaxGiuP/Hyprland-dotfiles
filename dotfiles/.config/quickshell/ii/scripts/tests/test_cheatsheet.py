@@ -60,6 +60,12 @@ class Shortcuts(unittest.TestCase):
         self.assertNotIn('Custom', self.read(SAMPLE, '-- ' + include))
         self.assertEqual(self.read(SAMPLE, '  ' + include)['Custom'], ['Super','E'])
 
+    def test_disabled_lua_blocks(self):
+        disabled = '--[=[\n' + SAMPLE + '\n]=]\n'
+        enabled = '-- #!\n-- ##! Practice\nraw_bind([[Super+Ctrl]], [[G]], [[exec]], [[learn]], nil) -- German practice'
+        include = '--[[\ndofile(os.getenv("HOME") .. "/.config/hypr/hyprland/keybinds.user.lua")\n]]'
+        self.assertEqual(self.read(disabled + enabled, include), {'German practice': ['Super', 'Ctrl', 'G']})
+
     def test_plain_config_does_not_swap(self):
         self.assertEqual(self.read('-- #!\n-- ##! Keys\nbind([[Super+Ctrl]], [[F]], [[exec]], [[foo]]) -- Plain')['Plain'],
                          ['Super', 'Ctrl', 'F'])

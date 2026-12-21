@@ -339,11 +339,33 @@ def get_lua_keybind(line: str, swap: bool = False):
         return None
     return KeyBinding(parse_mods(mods, swap and match[1] == "bind"), key, dispatcher, params, comment)
 
+def without_disabled_blocks(content: str) -> str:
+    """Ignore line-leading Lua block comments while preserving shortcut annotations."""
+    lines = []
+    end = None
+    for line in content.splitlines():
+        while True:
+            stripped = line.lstrip()
+            if end is None and stripped.startswith("--["):
+                end = lua_long_bracket_end(stripped, 2)
+            if end is None:
+                lines.append(line)
+                break
+            _, closing, line = line.partition(end)
+            if not closing:
+                break
+            end = None
+    return "\n".join(lines)
+
+
 def parse_keys(path: str):
     content = read_content(path)
     if not content or content == "error":
         return "error"
-    swap = bool(re.search(r"(?m)^\s*if has_super and has_alt ~= has_ctrl then", content))
+    if str(path).endswith(".lua"):
+        content = without_disabled_blocks(content)
+    swap = bool(re.search(r"(?m)^\s*local\s+function\s+bind\s*\(", content)
+                and re.search(r"(?m)^\s*if has_super and has_alt ~= has_ctrl then", content))
     result = Section([], [], "")
     stack = [(0, result)]
     for line in content.splitlines():
@@ -376,7 +398,7 @@ def active_keys(path: Path):
     root = parse_keys(str(path))
     if root == "error":
         return Section([], [], "")
-    entrypoint = read_content(str(path.parent.parent / "hyprland.lua"))
+    entrypoint = without_disabled_blocks(read_content(str(path.parent.parent / "hyprland.lua")))
     if re.search(r"""(?m)^\s*dofile\s*\([^\n]*keybinds\.user\.lua["']\s*\)""", entrypoint):
         user = parse_keys(str(path.with_name("keybinds.user.lua")))
         if user != "error":

@@ -37,7 +37,18 @@ Item {
     function snapshot() { return {result} }
     function restore(saved) { result = saved.result }
 }''')
-    for name in ['Translator', 'KdeConnect', 'AiHarness', 'AgentDesk']:
+    put(LEFT / 'Translator.qml', """import QtQuick
+Item {
+    objectName: "translatorFixture"
+    signal savePhrase(string source, string translation, string sourceLang, string targetLang)
+    signal openPractice()
+    property string saveFeedback
+    property string draft
+    function snapshot() { return {draft} }
+    function restore(saved) {draft = saved.draft}
+}""")
+    put(LEFT / 'StudyPage.qml', 'import QtQuick\nItem {objectName:"practiceFixture"; signal openTranslator()}')
+    for name in ['KdeConnect', 'AiHarness', 'AgentDesk']:
         put(LEFT / (name + '.qml'), 'import QtQuick\nItem { property var scopeRoot }')
     put(LEFT / 'DashboardWidgets.qml', 'import QtQuick\nItem { property bool panelActive; property var cardIds: []; property bool featured; signal showNews() }')
     put(LEFT / 'SidebarNewsCard.qml', 'import QtQuick\nItem { property bool panelActive; property bool expanded }')
@@ -73,6 +84,12 @@ Item {
             property QtObject states: QtObject { property QtObject sidebar: QtObject { property string leftTab:"today" }}''',
     })
     module('qs/services', {
+        'StudyDeck': '''
+            property int dueCount:5
+            property int reviewedToday:0
+            property string feedback
+            function savePhrase(a,b,c,d){feedback = [a,b,c,d].join("|"); return true}
+        ''',
         'TaskBoard': '''
             property var cards:[{title:"Long task ".repeat(15),key:"local:1",updatedAt:Date.now()}]
             property string error

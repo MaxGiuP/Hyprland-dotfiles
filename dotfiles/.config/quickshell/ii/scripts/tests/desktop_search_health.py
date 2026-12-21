@@ -40,7 +40,7 @@ class DesktopSearch(unittest.TestCase):
         test = ROOT / 'tests/expansion_launcher_qml'
         env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software')
         runner = '/usr/lib/qt6/bin/qmltestrunner'
-        subprocess.run([runner,'-input',str(test)],
+        subprocess.run([runner,'-import',str(test/'imports'),'-input',str(test)],
                        env=env, check=True, timeout=15)
 
 

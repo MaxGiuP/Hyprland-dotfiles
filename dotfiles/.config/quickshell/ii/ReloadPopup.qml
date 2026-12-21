@@ -14,13 +14,13 @@ Scope {
 		target: Quickshell
 
 		function onReloadCompleted() {
-			Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/ii-shell-guard", "saved"])
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/ii-shell-guard", "saved"])
 			root.failed = false;
 			popupLoader.loading = true;
 		}
 
 		function onReloadFailed(error: string) {
-			Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/ii-shell-guard", "failed"])
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/ii-shell-guard", "failed"])
 			// Close any existing popup before making a new one.
 			popupLoader.active = false;
 

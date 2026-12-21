@@ -130,16 +130,7 @@ Item { // Wrapper
                 horizontalCenter: parent.horizontalCenter
             }
             spacing: 0
-
-            // clip: true
-            layer.enabled: root.showResults
-            layer.effect: OpacityMask {
-                maskSource: Rectangle {
-                    width: searchWidgetContent.width
-                    height: searchWidgetContent.height
-                    radius: searchWidgetContent.radius
-                }
-            }
+            clip: true
 
             SearchBar {
                 id: searchBar

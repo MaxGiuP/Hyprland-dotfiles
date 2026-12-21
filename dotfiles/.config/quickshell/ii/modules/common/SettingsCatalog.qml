@@ -22,6 +22,13 @@ QtObject {
         { id: "gaming", displayName: Translation.tr("Gaming"), description: Translation.tr("Performance, overlays and controllers"), icon: "sports_esports", component: "modules/settings/GamingConfig.qml" },
         { id: "services", displayName: Translation.tr("Services"), description: Translation.tr("Search, integrations and data paths"), icon: "widgets", component: "modules/settings/ServicesConfig.qml" },
         { id: "hyprland", displayName: Translation.tr("Hyprland"), description: Translation.tr("Keybinds, rules and configuration"), icon: "deployed_code", component: "modules/settings/HyprConfig.qml" },
+        { id: "bar-layout", displayName: Translation.tr("Bar layout"), description: Translation.tr("Arrange modules and monitor overrides"), icon: "view_quilt", component: "modules/settings/BarLayoutEditor.qml" },
+        { id: "presets", displayName: Translation.tr("Desktop presets"), description: Translation.tr("Save, preview and restore portable desktop styles"), icon: "save", component: "modules/settings/DesktopPresetsConfig.qml" },
+        { id: "audio-scenes", displayName: Translation.tr("Audio routing & scenes"), description: Translation.tr("Application outputs, profiles and saved scenes"), icon: "speaker_group", component: "modules/settings/AudioScenesConfig.qml" },
+        { id: "clipboard", displayName: Translation.tr("Clipboard & privacy"), description: Translation.tr("Favourites, capture policy and retention"), icon: "content_paste", component: "modules/settings/ClipboardPrivacyConfig.qml" },
+        { id: "system-tools", displayName: Translation.tr("Processes, VPN & drives"), description: Translation.tr("Search processes and manage connections or removable media"), icon: "monitoring", component: "modules/settings/SystemToolsConfig.qml" },
+        { id: "focus-tools", displayName: Translation.tr("Timed quiet & presentation"), description: Translation.tr("Temporary quiet and opt-in sharing privacy"), icon: "notifications_paused", component: "modules/settings/FocusToolsConfig.qml" },
+        { id: "file-search", displayName: Translation.tr("Indexed file search"), description: Translation.tr("Opt-in scoped filename and content search"), icon: "manage_search", component: "modules/settings/FileSearchConfig.qml" },
         { id: "sidebar-widgets", displayName: Translation.tr("Sidebar dashboard"), description: Translation.tr("Weather, headlines, watchlist and card order"), icon: "dashboard_customize", component: "modules/settings/SidebarWidgetsConfig.qml" }
     ]
 

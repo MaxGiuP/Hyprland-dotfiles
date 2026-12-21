@@ -15,7 +15,9 @@ Singleton {
     readonly property var scenes: legacyScenes.map(legacy => savedScenes.find(s => s.id === legacy.id) ?? legacy).concat(savedScenes.filter(s => !legacyScenes.some(l => l.id === s.id)))
     property string lastScene: ""
     property string lastError: ""
-
+    property string pendingScene: ""
+    property int requestSerial: 0
+    property var pendingRequests: ({})
     readonly property var appRules: Config.options.desktopExpansion?.audio?.appRules ?? []
     function setRule(match, sink, volume, label) {
         if (!match) return;
@@ -25,7 +27,20 @@ Singleton {
         top.audio = Object.assign({}, top.audio ?? {}, {appRules: rules});
         Config.options.desktopExpansion = top;
     }
-
+    function save(scene) {
+        if (!scene.id || !scene.name || !scene.output) { lastError = Translation.tr("A scene requires a name and an output"); return false; }
+        const top = Object.assign({}, Config.options.desktopExpansion ?? {});
+        top.audio = Object.assign({}, top.audio ?? {});
+        top.audio.scenes = savedScenes.filter(s => s.id !== scene.id).concat([JSON.parse(JSON.stringify(scene))]);
+        Config.options.desktopExpansion = top;
+        lastError = ""; return true;
+    }
+    function remove(id) {
+        const top = Object.assign({}, Config.options.desktopExpansion ?? {});
+        top.audio = Object.assign({}, top.audio ?? {});
+        top.audio.scenes = savedScenes.filter(s => s.id !== id);
+        Config.options.desktopExpansion = top;
+    }
     function apply(sceneId) {
         const scene = scenes.find(s => s.id === sceneId);
         if (!scene) { lastError = Translation.tr("Scene not found"); return; }

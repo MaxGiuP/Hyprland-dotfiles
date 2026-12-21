@@ -41,16 +41,9 @@ Scope {
             id: screenScope
             required property ShellScreen modelData
             readonly property bool sidebarOpen: GlobalStates.sidebarRightOpen && modelData.name === GlobalStates.sidebarRightScreen
-            property bool panelVisible: sidebarOpen
-
-            Timer {
-                id: panelUnmapTimer
-                interval: Appearance.reduceMotion ? 0 : 160
-                repeat: false
-                onTriggered: {
-                    if (!screenScope.sidebarOpen)
-                        screenScope.panelVisible = false;
-                }
+            PanelTransition {
+                id: reveal
+                open: screenScope.sidebarOpen
             }
 
             PanelWindow {
@@ -109,31 +102,6 @@ Scope {
                     y: Appearance.sizes.hyprlandGapsOut
                     width: root.sidebarWidth - Appearance.sizes.hyprlandGapsOut - Appearance.sizes.elevationMargin
                     height: Math.max(0, parent.height - 2 * Appearance.sizes.hyprlandGapsOut)
-
-                    states: State {
-                        name: "open"
-                        when: screenScope.sidebarOpen
-                        PropertyChanges { target: sidebarContentLoader; x: Appearance.sizes.elevationMargin }
-                    }
-                    transitions: [
-                        Transition {
-                            to: "open"
-                            NumberAnimation {
-                                property: "x"
-                                duration: Appearance.reduceMotion ? 0 : 160
-                                easing.type: Easing.OutCubic
-                            }
-                        },
-                        Transition {
-                            from: "open"
-                            to: ""
-                            NumberAnimation {
-                                property: "x"
-                                duration: Appearance.reduceMotion ? 0 : 140
-                                easing.type: Easing.InCubic
-                            }
-                        }
-                    ]
 
                     focus: screenScope.sidebarOpen
                     activeFocusOnTab: true

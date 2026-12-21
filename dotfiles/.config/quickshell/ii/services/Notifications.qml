@@ -11,6 +11,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "../modules/common/functions/NotificationCode.js" as NotificationCode
+import "../modules/common/functions/NotificationRouting.js" as NotificationRouting
 import Quickshell.Services.Notifications
 import Linmax.NotificationActivation 1.0
 
@@ -216,10 +217,13 @@ Singleton {
     }
 
     property bool silent: Config.options?.notifications?.doNotDisturb ?? false
-    readonly property bool effectiveSilent: silent
+    readonly property bool effectiveSilent: silent || DndController.quiet
     onSilentChanged: {
-        if (Config.ready && Config.options.notifications.doNotDisturb !== root.silent)
-            Config.options.notifications.doNotDisturb = root.silent;
+        if (Config.ready) {
+            DndController.manualChanged();
+            if (Config.options.notifications.doNotDisturb !== root.silent)
+                Config.options.notifications.doNotDisturb = root.silent;
+        }
     }
     readonly property int unread: list.filter(notif => notif.unread).length
     property double timeoutNow: Date.now()

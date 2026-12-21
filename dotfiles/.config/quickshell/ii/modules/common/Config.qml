@@ -132,11 +132,6 @@ Singleton {
             id: configOptionsJsonAdapter
 
             property var desktopExpansion: ({})
-            property JsonObject gaming: JsonObject {
-                property bool automaticGameMode: true
-                property bool requestPerformance: true
-                property bool deferBackgroundWork: true
-            }
 
             property string panelFamily: "ii" // "ii", "waffle"
 

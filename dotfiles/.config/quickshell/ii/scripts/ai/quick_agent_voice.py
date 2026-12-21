@@ -596,7 +596,7 @@ def resolve_mic_source(allow_bluetooth: bool = True) -> str:
             check=False,
         )
         candidate = (res.stdout or "").strip()
-        if candidate and not candidate.endswith(".monitor"):
+        if candidate and not candidate.startswith("@") and not candidate.endswith(".monitor"):
             default_src = candidate
     except Exception:
         pass
@@ -625,7 +625,7 @@ def resolve_mic_source(allow_bluetooth: bool = True) -> str:
     except Exception:
         pass
 
-    if default_src and not is_bluetooth_source(default_src):
+    if default_src and not is_bluetooth_source(default_src) and default_src in non_bt_sources:
         return default_src
 
     # Check if any physical non-Bluetooth mic port is actually plugged in (not 'not available').
@@ -892,7 +892,9 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     pcm_buffer = bytearray()
     consecutive_ffmpeg_failures = 0
     next_ffmpeg_retry = 0.0
-    mic_source = resolve_mic_source()
+    next_idle_source_probe = 0.0
+    cached_idle_source = ""
+    mic_source = resolve_mic_source(allow_bluetooth=False)
     bt_capture_active = False
     bt_audio_gen = 0
 
@@ -920,14 +922,23 @@ def run_daemon(initial_wake_enabled: bool) -> int:
 
     def ensure_audio_state() -> None:
         nonlocal ffmpeg_proc, pcm_buffer, mic_source, next_ffmpeg_retry
+        nonlocal next_idle_source_probe, cached_idle_source
         nonlocal bt_capture_active, bt_audio_gen
         # Only allow grabbing a Bluetooth headset mic during explicit recording (push-to-talk or active Live Mode),
-        # NEVER during background idle wake-word listening (which ruins A2DP stereo, jumps volume, and pauses videos).
+        # NEVER during background idle wake-word listening (which ruins A2DP/BAP 48kHz Hi-Fi stereo).
         if mode == "recording":
             desired_source = resolve_mic_source(allow_bluetooth=True)
             need_mic = bool(desired_source)
         elif wake_enabled and not wake_muted:
-            desired_source = resolve_mic_source(allow_bluetooth=False)
+            now_mono = time.monotonic()
+            if ffmpeg_proc is not None and ffmpeg_proc.poll() is None and cached_idle_source:
+                desired_source = cached_idle_source
+            elif now_mono >= next_idle_source_probe:
+                next_idle_source_probe = now_mono + 3.0
+                cached_idle_source = resolve_mic_source(allow_bluetooth=False)
+                desired_source = cached_idle_source
+            else:
+                desired_source = cached_idle_source
             need_mic = bool(desired_source)
         else:
             desired_source = ""

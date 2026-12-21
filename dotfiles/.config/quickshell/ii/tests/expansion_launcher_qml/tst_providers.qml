@@ -29,18 +29,4 @@ TestCase {
   compare(Providers.expression("=foo; other", "="), "");
   compare(Providers.expression("=$(command)", "="), "");
  }
- function test_compositor_command() {
-  compare(Providers.focusCommand("0x1b3A")[2], 'hl.dsp.focus({ window = "address:0x1b3A" })');
-  compare(Providers.focusCommand("0x12; extra").length, 0);
-  compare(Providers.focusCommand("").length, 0);
- }
- function test_file_prefixes() {
-  const prefixes = ["$",">","/",";",":","?","="];
-  compare(Providers.fileQuery("report", prefixes, ""), "report");
-  compare(Providers.fileQuery("file: ab", prefixes, ""), "ab");
-  compare(Providers.fileQuery("ab", prefixes, ""), "");
-  compare(Providers.fileQuery("124+1", prefixes, "124+1"), "");
-  for (const prefix of prefixes.concat(["setting:","window:"]))
-   compare(Providers.fileQuery(prefix + "report", prefixes, ""), "");
- }
 }

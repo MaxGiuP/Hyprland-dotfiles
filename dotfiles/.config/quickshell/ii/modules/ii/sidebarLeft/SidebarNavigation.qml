@@ -3,15 +3,15 @@ import QtQuick
 QtObject {
     id: root
     required property var sidebarState
-    property string surface: "today"
+    property string surface: "agent"
     property string subpage: ""
-    readonly property var surfaces: ["today", "tasks", "news", "tools", "assist"]
+    readonly property var surfaces: ["agent", "today", "tasks", "news", "tools"]
     function restore() {
         const saved = sidebarState.leftTab;
-        if (["calculator", "translator", "kde-connect"].includes(saved)) {
+        if (["calculator", "translator", "practice", "kde-connect"].includes(saved)) {
             open("tools", saved);
-        } else if (["agents", "ai"].includes(saved)) {
-            open("assist", saved);
+        } else if (["assist", "agents", "ai"].includes(saved)) {
+            select("agent");
         } else {
             select(saved);
         }
@@ -20,7 +20,7 @@ QtObject {
         open(id, "");
     }
     function open(id, page) {
-        surface = surfaces.includes(id) ? id : "today";
+        surface = surfaces.includes(id) ? id : "agent";
         subpage = page;
         const destination = page || surface;
         if (sidebarState.leftTab !== destination) sidebarState.leftTab = destination;

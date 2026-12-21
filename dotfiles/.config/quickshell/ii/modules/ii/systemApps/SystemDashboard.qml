@@ -25,6 +25,19 @@ Item {
         interval: 60000
         onTriggered: if (Date.now() - SystemHealth.lastRefresh > 5000) SystemHealth.refresh()
     }
+    onHealthVisibleChanged: {
+        if (healthVisible) {
+            ResourceUsage.setConsumerDemand(root, true, ["resources"])
+            SystemMetrics.setConsumerDemand(root, true, ["gpu", "network"])
+        } else {
+            ResourceUsage.releaseConsumer(root)
+            SystemMetrics.releaseConsumer(root)
+        }
+    }
+    Component.onDestruction: {
+        ResourceUsage.releaseConsumer(root)
+        SystemMetrics.releaseConsumer(root)
+    }
     readonly property var tabs: [
         { name: Translation.tr("Today"), icon: "today" },
         { name: Translation.tr("Modes"), icon: "tune" },

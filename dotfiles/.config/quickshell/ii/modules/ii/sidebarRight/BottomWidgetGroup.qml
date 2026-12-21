@@ -60,9 +60,20 @@ Rectangle {
         Persistent.states.sidebar.bottomGroup.tab = Math.max(0, Math.min(index, tabs.length - 1));
     }
 
+    function openTab(index) {
+        Persistent.states.sidebar.bottomGroup.collapsed = false;
+        selectTab(index);
+    }
+
+    function stepTab(delta) {
+        Persistent.states.sidebar.bottomGroup.collapsed = false;
+        const count = tabs.length;
+        selectTab((selectedTab + delta + count) % count);
+    }
+
     Keys.onPressed: event => {
         if ((event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) && event.modifiers === Qt.ControlModifier) {
-            root.selectTab(root.selectedTab + (event.key === Qt.Key_PageDown ? 1 : -1));
+            root.stepTab(event.key === Qt.Key_PageDown ? 1 : -1);
             event.accepted = true;
         }
     }
@@ -77,7 +88,7 @@ Rectangle {
         CalendarHeaderButton {
             Layout.margins: 10
             forceCircle: true
-            tooltipText: Translation.tr("Expand")
+            tooltipText: Translation.tr("Expand (Ctrl+B)")
             Accessible.name: tooltipText
             onClicked: Persistent.states.sidebar.bottomGroup.collapsed = false
             contentItem: MaterialSymbol {
@@ -116,7 +127,7 @@ Rectangle {
             CalendarHeaderButton {
                 anchors.horizontalCenter: parent.horizontalCenter
                 forceCircle: true
-                tooltipText: Translation.tr("Collapse")
+                tooltipText: Translation.tr("Collapse (Ctrl+B)")
                 Accessible.name: tooltipText
                 onClicked: Persistent.states.sidebar.bottomGroup.collapsed = true
                 contentItem: MaterialSymbol {
@@ -138,6 +149,9 @@ Rectangle {
                     buttonText: modelData.name
                     iconName: modelData.icon
                     selected: root.selectedTab === index
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 450
+                    ToolTip.text: modelData.name + "  ·  Ctrl+" + (index + 1)
                     onClicked: root.selectTab(index)
                     onStepRequested: delta => {
                         root.selectTab(index + delta);
@@ -149,21 +163,23 @@ Rectangle {
 
         Loader {
             id: tabStack
+            readonly property bool animatePage: !Appearance.reduceMotion && visible
+            onAnimatePageChanged: if (!animatePage && pageFade.running) pageFade.complete()
             anchors.left: rail.right
             anchors.leftMargin: 8
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.right: parent.right
             source: root.tabs[root.selectedTab].widget
-            onLoaded: if (!Appearance.reduceMotion) pageFade.restart()
+            onLoaded: if (animatePage) pageFade.restart()
             NumberAnimation {
                 id: pageFade
                 target: tabStack
                 property: "opacity"
-                from: 0
+                from: 0.35
                 to: 1
-                duration: 110
-                easing.type: Easing.OutQuad
+                duration: 145
+                easing.type: Easing.OutCubic
             }
         }
     }

@@ -139,11 +139,28 @@ Source Output #3522
     assert not qa_voice.has_active_antigravity_mic_stream(other_stream)
 
 
-def test_bluetooth_source_never_used_for_background_wake():
+def test_bluetooth_source_never_used_for_background_wake(monkeypatch):
     assert qa_voice.is_bluetooth_source("bluez_input.80:99:E7:F0:7D:6F")
     assert not qa_voice.is_bluetooth_source("alsa_input.pci-0000_00_1f.3.pro-input-0")
     assert qa_voice.classify_voice_action("start live mode") == {"kind": "control", "action": "live_on", "arg": ""}
     assert qa_voice.classify_voice_action("end call") == {"kind": "control", "action": "live_off", "arg": ""}
+
+    # When PipeWire has no real Audio/Source (e.g. bap-sink without loopback), `pactl get-default-source`
+    # returns literal "@DEFAULT_SOURCE@" — must NEVER be treated as a physical mic during idle wake.
+    class FakeRes:
+        def __init__(self, out: str):
+            self.returncode = 0
+            self.stdout = out
+
+    def fake_run(cmd, **kwargs):
+        if cmd[:2] == ["pactl", "get-default-source"]:
+            return FakeRes("@DEFAULT_SOURCE@\n")
+        if cmd[:4] == ["pactl", "list", "short", "sources"]:
+            return FakeRes("341487\tbluez_output.80_99_E7_F0_7D_6F.1.monitor\tPipeWire\ts24-32le 2ch 48000Hz\tRUNNING\n")
+        return FakeRes("[]")
+
+    monkeypatch.setattr(qa_voice.subprocess, "run", fake_run)
+    assert qa_voice.resolve_mic_source(allow_bluetooth=False) == ""
 
 
 def test_zero_llm_desktop_fast_parser():

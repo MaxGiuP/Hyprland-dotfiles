@@ -291,8 +291,10 @@ Singleton {
     }
     function isEditableAppNode(node) {
         const properties = node.properties;
+        const appName = String(properties["application.name"] ?? "").toLowerCase();
         return String(properties["node.virtual"]).toLowerCase() !== "true"
-            && String(properties["node.dont-reconnect"]).toLowerCase() !== "true";
+            && String(properties["node.dont-reconnect"]).toLowerCase() !== "true"
+            && appName !== "cava";
     }
     // Keep tracking independent of properties populated by PwObjectTracker.
     readonly property list<var> trackedOutputAppNodes: root.appNodes(true)

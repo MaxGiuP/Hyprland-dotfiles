@@ -83,7 +83,7 @@ Singleton {
             }
 
             property JsonObject sidebar: JsonObject {
-                property string leftTab: "today"
+                property string leftTab: "agent"
                 property bool agentDeskIntroduced: false
                 property JsonObject bottomGroup: JsonObject {
                     property bool collapsed: false

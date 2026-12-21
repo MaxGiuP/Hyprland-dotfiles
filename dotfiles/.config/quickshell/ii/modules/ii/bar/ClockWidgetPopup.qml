@@ -16,17 +16,20 @@ StyledPopup {
 
     function getUpcomingSummary() {
         const upcomingItems = UnifiedAgenda.upcomingEvents;
+
         if (upcomingItems.length === 0) {
             return Translation.tr("No upcoming events");
         }
 
         const visibleItems = upcomingItems.slice(0, 8);
         let summary = visibleItems.map((item, index) => {
-            const date = AgendaDates.displayDate(item.timestamp, item.allDay);
-            const datePart = date.toLocaleDateString(Translation.locale, "dd MMM");
-            const timePart = item.allDay
+            const ts = item.timestamp;
+            const dateOnly = !!item.allDay || !!item.dateOnly;
+            const date = AgendaDates.displayDate(ts, dateOnly);
+            const datePart = ts > 0 ? date.toLocaleDateString(Translation.locale, "dd MMM yyyy") : "";
+            const timePart = dateOnly
                 ? Translation.tr("All day")
-                : date.toLocaleTimeString(Translation.locale, "HH:mm");
+                : ts > 0 ? date.toLocaleTimeString(Translation.locale, "HH:mm") : "";
             const when = [datePart, timePart].filter(part => part.length > 0).join(" ");
             return `  ${index + 1}. ${item.title}${when.length > 0 ? ` • ${when}` : ""}`;
         }).join("\n");

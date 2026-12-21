@@ -196,14 +196,7 @@ Rectangle {
                         Layout.preferredWidth: root.expanded && root.width >= 320 ? 94 : 72
                         Layout.preferredHeight: root.expanded && root.width >= 320 ? 74 : 54
                         visible: articleImage.status === Image.Ready && root.width >= 260
-                        layer.enabled: visible
-                        layer.effect: OpacityMask {
-                            maskSource: Rectangle {
-                                width: articleImage.width
-                                height: articleImage.height
-                                radius: Appearance.rounding.small
-                            }
-                        }
+                        clip: true
                         Image {
                             id: articleImage
                             objectName: "newsImage_" + headline.index
@@ -214,6 +207,14 @@ Rectangle {
                             sourceSize: Qt.size(256, 160)
                             fillMode: Image.PreserveAspectCrop
                             Accessible.ignored: true
+                            layer.enabled: true
+                            layer.effect: OpacityMask {
+                                maskSource: Rectangle {
+                                    width: articleImage.width
+                                    height: articleImage.height
+                                    radius: Appearance.rounding.small
+                                }
+                            }
                         }
                     }
                 }

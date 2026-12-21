@@ -66,6 +66,43 @@ TestCase {
         verify(AgendaDates.eventIntersectsRange(event, rangeStart, rangeEnd));
     }
 
+    function test_sameDayAndMonthInAnotherYear_data() {
+        return [
+            { tag: "timed-2023", year: 2023, allDay: false },
+            { tag: "all-day-2023", year: 2023, allDay: true },
+            { tag: "timed-2026", year: 2026, allDay: false },
+            { tag: "all-day-2026", year: 2026, allDay: true },
+            { tag: "timed-2027", year: 2027, allDay: false },
+            { tag: "all-day-2027", year: 2027, allDay: true },
+        ];
+    }
+
+    function test_sameDayAndMonthInAnotherYear(data) {
+        const event = {
+            startAt: data.allDay ? Date.UTC(data.year, 9, 18)
+                : localDate(data.year, 9, 18, 12).getTime(),
+            endAt: data.allDay ? Date.UTC(data.year, 9, 19)
+                : localDate(data.year, 9, 18, 13).getTime(),
+            allDay: data.allDay,
+        };
+        const selectedDay = localDate(2026, 9, 18);
+        compare(AgendaDates.eventIntersectsDate(event, selectedDay), data.year === 2026);
+        compare(AgendaDates.eventIntersectsRange(event,
+            localDate(2026, 9, 18, 0), localDate(2026, 9, 19, 0)), data.year === 2026);
+        compare(AgendaDates.eventEndsAfterDate(event, selectedDay), data.year >= 2026);
+    }
+
+    function test_eventSpanningNewYearRemainsVisibleUntilItsEnd() {
+        const event = {
+            startAt: Date.UTC(2025, 11, 31),
+            endAt: Date.UTC(2026, 0, 2),
+            allDay: true,
+        };
+        verify(AgendaDates.eventIntersectsDate(event, localDate(2026, 0, 1)));
+        verify(AgendaDates.eventEndsAfterDate(event, localDate(2026, 0, 1)));
+        verify(!AgendaDates.eventEndsAfterDate(event, localDate(2026, 0, 2)));
+    }
+
     function test_weekWindowCrossesNewYearWithoutMatchingOtherYears() {
         const window = AgendaDates.dayWindow(localDate(2026, 11, 31), 7);
         compare(window.start, localDate(2026, 11, 31, 0).getTime());

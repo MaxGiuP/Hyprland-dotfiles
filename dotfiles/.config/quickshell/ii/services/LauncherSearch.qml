@@ -17,12 +17,22 @@ Singleton {
     id: root
 
     property string query: ""
-    // Bound file lookups to standard folders. Never inspect contents or maintain an index.
-    readonly property string directFileQuery: Providers.fileQuery(root.query,
-        [Config.options.search.prefix.action, Config.options.search.prefix.app,
-         Config.options.search.prefix.clipboard, Config.options.search.prefix.emojis,
-         Config.options.search.prefix.math, Config.options.search.prefix.shellCommand,
-         Config.options.search.prefix.webSearch], root.mathExpression)
+    FileLauncherModel {
+        id: fileLauncher
+        query: root.query
+        prefixes: [Config.options.search.prefix.action, Config.options.search.prefix.app,
+            Config.options.search.prefix.clipboard, Config.options.search.prefix.emojis,
+            Config.options.search.prefix.math, Config.options.search.prefix.shellCommand,
+            Config.options.search.prefix.webSearch]
+    }
+    // Only the opt-in index can search file contents. A direct name search
+    // is limited to standard folders and honors an explicit opt-out.
+    readonly property string directFileQuery: {
+        if (FileSearch.enabled || fileLauncher.searchText.length < 2) return "";
+        if (root.query.startsWith("file:")) return fileLauncher.searchText;
+        if (FileSearch.preferences.enabled === false || root.mathExpression) return "";
+        return fileLauncher.searchText.length >= 3 ? fileLauncher.searchText : "";
+    }
     onDirectFileQueryChanged: {
         directFiles.matches = [];
         fileTimer.stop();
@@ -47,20 +57,21 @@ Singleton {
             onStreamFinished: {
                 if (directFiles.term !== root.directFileQuery) return;
                 try {
-                    directFiles.matches = JSON.parse(text);
+                    directFiles.matches = JSON.parse(text).map(path => ({path}));
                 } catch (_) { directFiles.matches = []; }
             }
         }
     }
     function fileResults() {
-        return directFiles.matches.slice(0, 10).map(path => resultComp.createObject(null, {
-            id: "file:" + path,
-            name: path.split("/").pop(),
-            comment: path,
-            type: Translation.tr("File"),
+        const rows = FileSearch.enabled ? fileLauncher.results : directFiles.matches;
+        return rows.slice(0, 10).map(file => resultComp.createObject(null, {
+            id: "file:" + file.path,
+            name: file.title || file.path.split("/").pop(),
+            comment: file.preview || file.path,
+            type: FileSearch.enabled ? Translation.tr("Indexed file") : Translation.tr("File"),
             verb: Translation.tr("Open"),
             iconName: "text-x-generic", iconType: LauncherSearchResult.IconType.System,
-            execute: () => Quickshell.execDetached(["xdg-open", path])
+            execute: () => Quickshell.execDetached(["xdg-open", file.path])
         }));
     }
 
@@ -234,11 +245,6 @@ Singleton {
         });
     }
 
-    function focusWindow(address) {
-        const command = Providers.focusCommand(address);
-        if (command.length) Quickshell.execDetached(command);
-    }
-
     function windowResults(text) {
         return Providers.windows(HyprlandData.windowList, text).slice(0, 12).map(win => resultComp.createObject(null, {
             id: "window:" + win.address,
@@ -246,7 +252,7 @@ Singleton {
             comment: `${win.class} · ${Translation.tr("Workspace %1").arg(win.workspace?.id ?? "?")}`,
             type: Translation.tr("Window"), verb: Translation.tr("Focus"),
             iconName: AppSearch.guessIcon(win.class), iconType: LauncherSearchResult.IconType.System,
-            execute: () => root.focusWindow(win.address)
+            execute: () => WindowActions.focus(win.address)
         }));
     }
     function settingResults(text) {
@@ -255,7 +261,7 @@ Singleton {
             name: entry.label, comment: entry.pageName,
             type: Translation.tr("Setting"), verb: Translation.tr("Open"),
             iconName: entry.icon || "settings", iconType: LauncherSearchResult.IconType.Material,
-            execute: () => GlobalStates.openSettingsPage(entry.pageId, entry.subTab, entry.sectionId)
+            execute: () => Quickshell.execDetached(["bash", Quickshell.shellPath("helpers/expansion_launcher_settings.sh"), Quickshell.shellPath("settings.qml"), entry.pageId, String(entry.subTab), entry.sectionId])
         }));
     }
     readonly property string mathExpression: Providers.expression(query, Config.options.search.prefix.math)
@@ -425,16 +431,14 @@ Singleton {
                 Quickshell.clipboardText = answer;
             }
         }) : null;
-        const appQuery = StringUtils.cleanPrefix(root.query, Config.options.search.prefix.app);
-        const appHits = AppSearch.fuzzyQuery(appQuery).slice(0, root.appResultLimit);
-        const needle = appQuery.trim().toLowerCase();
-        const direct = [], fuzzy = [];
-        for (const entry of appHits) {
-            const matches = entry.name.toLowerCase().includes(needle);
-            (matches ? direct : fuzzy).push(root.createAppResultObject(entry));
-        }
-        const directAppCount = direct.length;
-        const appResultObjects = direct.concat(fuzzy);
+        const appHits = AppSearch.overviewQuery(
+            StringUtils.cleanPrefix(root.query, Config.options.search.prefix.app),
+            AppLaunch.desktopLaunchCounts, Persistent.states.drawer.recentAppIds)
+            .slice(0, root.appResultLimit);
+        const appResultObjects = appHits
+            .map(hit => root.createAppResultObject(hit.entry));
+        const firstFuzzyApp = appHits.findIndex(hit => hit.relevance === 0);
+        const directAppCount = firstFuzzyApp === -1 ? appHits.length : firstFuzzyApp;
         const shellDestinationObjects = root.fuzzyShellDestinations(root.query)
             .filter(destination => !appResultObjects.some(app => app.name === destination.name))
             .map(destination => {

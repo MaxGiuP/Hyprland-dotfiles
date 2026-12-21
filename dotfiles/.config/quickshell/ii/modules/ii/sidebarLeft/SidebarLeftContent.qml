@@ -22,11 +22,16 @@ Item {
     readonly property string currentSurface: navigation.surface
     readonly property string currentSubpage: navigation.subpage
     readonly property bool compact: width < 560 || height < 370
+    readonly property var drafts: scopeRoot?.sidebarDrafts ?? ({})
+    property bool quickToolsOpen: false
+    property Item previousFocus: null
+    readonly property bool toolsActive: currentSurface === "tools" && currentSubpage === ""
     property var pendingTaskView: null
     property bool restoring: false
     readonly property var tools: [
         {id:"calculator", title:Translation.tr("Calculator"), icon:"calculate", inline:true},
-        ...(translatorEnabled ? [{id:"translator", title:Translation.tr("Translator"), icon:"translate", inline:true}] : []),
+        ...(translatorEnabled ? [{id:"translator", title:Translation.tr("Translator"), icon:"translate", shortcut:"Ctrl+T", inline:true}] : []),
+        {id:"practice", title:Translation.tr("German practice"), icon:"school", shortcut:"Ctrl+G", keywords:"deutsch german vokabeln vocabulary flashcards", inline:true},
         {id:"kde-connect", title:Translation.tr("KDE Connect"), icon:"devices", inline:true},
         {id:"clipboard", title:Translation.tr("Clipboard"), icon:"content_paste"},
         {id:"audio-scenes", title:Translation.tr("Audio scenes"), icon:"speaker_group"},
@@ -40,21 +45,20 @@ Item {
         {id:"settings", title:Translation.tr("Settings"), icon:"settings", page:"home"}
     ].filter(tool => tool.inline || tool.id === "settings" || SettingsCatalog.pages.some(page => page.id === (tool.page || tool.id)))
     readonly property var sections: [
+        {id:"agent", title:Translation.tr("Agent"), icon:"auto_awesome"},
         {id:"today", title:Translation.tr("Today"), icon:"today"},
         {id:"tasks", title:Translation.tr("Tasks"), icon:"checklist"},
         {id:"news", title:Translation.tr("News"), icon:"newspaper"},
-        {id:"tools", title:Translation.tr("Tools"), icon:"grid_view"},
-        {id:"assist", title:Translation.tr("Assist"), icon:"assistant"}
+        {id:"tools", title:Translation.tr("Tools"), icon:"grid_view"}
     ]
     readonly property string pageTitle: {
-        if (currentSubpage === "agents") return Translation.tr("Agent desk");
-        if (currentSubpage === "ai") return Translation.tr("AI workspace");
         const page = currentSubpage ? tools.find(tool => tool.id === currentSubpage) : sections.find(s => s.id === currentSurface);
         return page?.title ?? "";
     }
     SidebarNavigation { id: navigation; sidebarState: Persistent.states.sidebar }
     function restorePersistedTab() {
         if (!Persistent.ready || restoring) return;
+        closeFinder(false);
         restoring = true;
         navigation.restore();
         if (navigation.subpage === "translator" && !translatorEnabled) navigation.back();
@@ -62,9 +66,19 @@ Item {
         restoring = false;
     }
     function selectSurface(id) {
+        if (id === "translator" && !translatorEnabled) return false;
+        closeFinder(false);
+        if (id === "translator" || id === "practice") {
+            openTool(id);
+            if (pageLoader.status === Loader.Ready) focusActiveItem();
+            return true;
+        }
         if (id === "events" || id === "activity") {
             openTaskView(id);
             return true;
+        }
+        if (id === "assist" || id === "agents" || id === "ai") {
+            id = "agent";
         }
         if (!navigation.surfaces.includes(id)) return false;
         railFocusIndex = -1;
@@ -85,36 +99,108 @@ Item {
             pendingTaskView = null;
         }
     }
-    onCurrentSurfaceChanged: if (currentSurface !== "tasks") pendingTaskView = null
+    onCurrentSurfaceChanged: {
+        closeFinder(false);
+        if (currentSurface !== "tasks") pendingTaskView = null;
+    }
+    onCurrentSubpageChanged: closeFinder(false)
+    onPanelActiveChanged: if (!panelActive) closeFinder(false)
+    // A transient finder keeps the editor and its selection mounted until an
+    // inline tool is chosen. Escape returns to exactly where the user was.
+    function focusFinder() {
+        if (toolsActive && pageLoader.status === Loader.Ready) {
+            pageLoader.item.focusSearch();
+        } else if (quickToolsOpen) {
+            finder.item?.focusSearch();
+        } else {
+            previousFocus = root.Window.window?.activeFocusItem ?? null;
+            quickToolsOpen = true;
+        }
+    }
+    function closeFinder(restore) {
+        if (!quickToolsOpen) return;
+        quickToolsOpen = false;
+        if (restore && previousFocus?.visible && previousFocus?.enabled)
+            previousFocus.forceActiveFocus(Qt.ShortcutFocusReason);
+        else if (restore) focusActiveItem();
+        previousFocus = null;
+    }
     function step(delta) { navigation.step(delta); }
+    function cycleSurface(delta) {
+        const list = navigation.surfaces;
+        const idx = Math.max(0, list.indexOf(currentSurface));
+        selectSurface(list[(idx + delta + list.length) % list.length]);
+    }
     function focusActiveItem() {
-        const item = pageLoader.item;
+        const item = quickToolsOpen ? finder.item : pageLoader.item;
         if (item?.focusActiveItem) item.focusActiveItem();
         else if (item?.forceActiveFocus) item.forceActiveFocus();
     }
     function openTool(id) {
+        closeFinder(false);
         railFocusIndex = -1;
         if (id === "tasks") { openTaskView("board"); return; }
         const tool = tools.find(item => item.id === id);
         if (!tool) return;
-        if (tool.inline) navigation.open("tools", id);
+        if (currentSubpage === id) focusActiveItem();
+        else if (tool.inline) navigation.open("tools", id);
         else GlobalStates.openSettingsPage(tool.page || id, tool.sub ?? -1);
     }
     Component.onCompleted: Qt.callLater(restorePersistedTab)
     Connections { target: Persistent; function onReadyChanged() { root.restorePersistedTab(); } }
     Connections { target: Persistent.states.sidebar; function onLeftTabChanged() { root.restorePersistedTab(); } }
+    Connections {
+        target: GlobalStates
+        function onSidebarLeftNavigationSerialChanged() {
+            const requested = GlobalStates.sidebarLeftTabRequest;
+            if (requested === "events" || requested === "activity") {
+                root.selectSurface(requested);
+            } else {
+                root.restorePersistedTab();
+            }
+        }
+    }
     onAiEnabledChanged: if (!aiEnabled && navigation.subpage === "ai") navigation.back()
     onTranslatorEnabledChanged: if (!translatorEnabled && navigation.subpage === "translator") navigation.back()
+    Shortcut {
+        sequence: "Ctrl+K"
+        enabled: root.panelActive
+        onActivated: root.focusFinder()
+    }
+    Shortcut {
+        sequence: "Ctrl+T"
+        enabled: root.panelActive && root.translatorEnabled
+        onActivated: root.selectSurface("translator")
+    }
+    Shortcut {
+        sequence: "Ctrl+G"
+        enabled: root.panelActive
+        onActivated: root.selectSurface("practice")
+    }
+    Keys.onShortcutOverride: event => {
+        if (event.key === Qt.Key_Escape && (root.quickToolsOpen || root.currentSubpage !== ""))
+            event.accepted = true;
+    }
     Keys.onPressed: event => {
         if (event.modifiers === Qt.ControlModifier && [Qt.Key_PageUp, Qt.Key_PageDown].includes(event.key)) {
-            root.step(event.key === Qt.Key_PageDown ? 1 : -1);
+            root.cycleSurface(event.key === Qt.Key_PageDown ? 1 : -1);
+            event.accepted = true;
+        } else if (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_Tab) {
+            root.cycleSurface(1);
+            event.accepted = true;
+        } else if (event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && (event.key === Qt.Key_Backtab || event.key === Qt.Key_Tab)) {
+            root.cycleSurface(-1);
+            event.accepted = true;
+        } else if (event.matches(StandardKey.Find) && root.quickToolsOpen) {
+            root.focusFinder();
             event.accepted = true;
         } else if (event.matches(StandardKey.Find) && pageLoader.item?.focusSearch) {
             pageLoader.item.focusSearch();
             event.accepted = true;
-        } else if (event.modifiers === Qt.AltModifier && event.key === Qt.Key_Left && root.currentSubpage) {
+        } else if ((event.modifiers === Qt.AltModifier && event.key === Qt.Key_Left || event.key === Qt.Key_Escape) && (root.currentSubpage || root.quickToolsOpen)) {
             root.railFocusIndex = -1;
-            navigation.back();
+            if (root.quickToolsOpen) root.closeFinder(true);
+            else navigation.back();
             event.accepted = true;
         }
     }
@@ -156,6 +242,16 @@ Item {
                     buttonText: modelData.title
                     iconName: modelData.icon
                     selected: root.currentSurface === modelData.id
+                    readonly property string shortcutLabel: "Ctrl+" + (index + 1)
+                    Accessible.description: shortcutLabel
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 450
+                    ToolTip.text: buttonText + "  ·  " + shortcutLabel
+                    Shortcut {
+                        sequence: "Ctrl+" + (index + 1)
+                        enabled: root.panelActive
+                        onActivated: root.selectSurface(modelData.id)
+                    }
                     onClicked: root.selectSurface(modelData.id)
                     onStepRequested: delta => {
                         const next = Math.max(0, Math.min(destinations.count - 1, index + delta));
@@ -175,7 +271,7 @@ Item {
             spacing: 2
             SidebarActionButton {
                 objectName: "sidebarBack"
-                visible: root.currentSubpage !== ""
+                visible: root.currentSubpage !== "" && !root.quickToolsOpen
                 actionStyle: "text"
                 iconOnly: true
                 iconName: "arrow_back"
@@ -189,7 +285,7 @@ Item {
                 objectName: "sidebarTitle"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: root.pageTitle
+                text: root.quickToolsOpen ? Translation.tr("Tools") : root.pageTitle
                 font.pixelSize: 20
                 font.weight: Font.DemiBold
                 color: Appearance.m3colors.m3onSurface
@@ -197,14 +293,18 @@ Item {
             }
             SidebarActionButton {
                 objectName: "toggleToolSearch"
-                visible: root.currentSurface === "tools" && !root.currentSubpage
+                visible: root.toolsActive || root.quickToolsOpen || root.width >= (root.currentSubpage ? 425 : 350)
                 enabled: pageLoader.status === Loader.Ready
                 actionStyle: "row"
                 iconOnly: true
                 iconName: "search"
-                toggled: visible && (pageLoader.item?.searchOpen ?? false)
-                buttonText: Translation.tr("Search") + " (Ctrl+F)"
-                onClicked: pageLoader.item.toggleSearch()
+                toggled: root.quickToolsOpen || (root.toolsActive && (pageLoader.item?.searchOpen ?? false))
+                buttonText: Translation.tr("Search tools…") + " (Ctrl+K)"
+                onClicked: {
+                    if (root.quickToolsOpen) root.closeFinder(true);
+                    else if (root.toolsActive) pageLoader.item.toggleSearch();
+                    else root.focusFinder();
+                }
             }
             SidebarActionButton {
                 objectName: "sidebarPin"
@@ -242,27 +342,32 @@ Item {
             Layout.fillHeight: true
             radius: Appearance.rounding.normal
             color: Appearance.colors.colLayer1
+            border.width: 1
+            border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.65)
             clip: true
             Loader {
                 id: pageLoader
+                readonly property bool animatePage: !Appearance.reduceMotion && root.panelActive && visible
+                onAnimatePageChanged: if (!animatePage && pageEnter.running) pageEnter.complete()
+                transform: Translate { y: Math.round((1 - pageLoader.opacity) * 8) }
                 objectName: "sidebarPageLoader"
                 anchors.fill: parent
                 asynchronous: true
+                visible: !root.quickToolsOpen
                 sourceComponent: {
+                    if (root.currentSubpage === "practice") return practicePage;
                     if (root.currentSubpage === "calculator") return calculatorPage;
                     if (root.currentSubpage === "translator" && root.translatorEnabled) return translatorPage;
                     if (root.currentSubpage === "kde-connect") return kdePage;
-                    if (root.currentSubpage === "agents") return agentsPage;
-                    if (root.currentSubpage === "ai" && root.aiEnabled) return aiPage;
+                    if (root.currentSurface === "agent") return agentPage;
                     if (root.currentSurface === "today") return todayPage;
                     if (root.currentSurface === "tasks") return tasksPage;
                     if (root.currentSurface === "news") return newsPage;
-                    if (root.currentSurface === "tools") return toolsPage;
-                    return assistPage;
+                    return toolsPage;
                 }
                 onLoaded: {
                     root.applyTaskView();
-                    pageEnter.restart();
+                    if (animatePage) pageEnter.restart();
                     const requestedRailFocus = root.railFocusIndex;
                     root.railFocusIndex = -1;
                     if (root.panelActive) Qt.callLater(() => {
@@ -274,18 +379,31 @@ Item {
                     id: pageEnter
                     target: pageLoader
                     property: "opacity"
-                    from: 0
+                    from: 0.35
                     to: 1
-                    duration: Appearance.reduceMotion ? 0 : 130
-                    easing.type: Easing.OutQuad
+                    duration: 145
+                    easing.type: Easing.OutCubic
                 }
+            }
+            Loader {
+                id: finder
+                anchors.fill: parent
+                active: root.quickToolsOpen
+                sourceComponent: toolsPage
+                onLoaded: item.focusSearch()
             }
         }
     }
 
     Component {
+        id: agentPage
+        VoiceAgentPage {}
+    }
+    Component {
         id: todayPage
         TodayPage {
+            quickDraft: root.drafts.today ?? ""
+            onQuickDraftChanged: root.drafts.today = quickDraft
             panelActive: root.panelActive
             onOpenTool: id => root.openTool(id)
             onOpenNews: root.selectSurface("news")
@@ -307,7 +425,13 @@ Item {
             }
         }
     }
-    Component { id: tasksPage; TaskBoardPage {} }
+    Component {
+        id: tasksPage
+        TaskBoardPage {
+            quickDraft: root.drafts.tasks ?? ""
+            onQuickDraftChanged: root.drafts.tasks = quickDraft
+        }
+    }
     Component {
         id: calculatorPage
         Calculator {
@@ -323,10 +447,22 @@ Item {
             }
         }
     }
-    Component { id: translatorPage; Translator {} }
+    Component {
+        id: translatorPage
+        Translator {
+            id: translator
+            saveFeedback: StudyDeck.feedback
+            onSavePhrase: (source, translated, fromLang, toLang) => StudyDeck.savePhrase(source, translated, fromLang, toLang)
+            onOpenPractice: root.selectSurface("practice")
+            Component.onCompleted: if (root.drafts.translator) restore(root.drafts.translator)
+            Component.onDestruction: if (root?.drafts) root.drafts.translator = translator.snapshot()
+        }
+    }
+    Component {
+        id: practicePage
+        StudyPage { onOpenTranslator: root.selectSurface("translator") }
+    }
     Component { id: kdePage; KdeConnect {} }
-    Component { id: agentsPage; AgentDesk { scopeRoot: root.scopeRoot } }
-    Component { id: aiPage; AiHarness {} }
 
     Component {
         id: toolsPage
@@ -345,7 +481,7 @@ Item {
             }
             readonly property string query: search.text.trim().toLowerCase()
             readonly property var matches: query ? root.tools.filter(tool =>
-                tool.title.toLowerCase().includes(query) || tool.id.includes(query)) : root.tools
+                tool.title.toLowerCase().includes(query) || tool.id.includes(query) || tool.keywords?.includes(query)) : root.tools
             function focusActiveItem() {
                 if (searchOpen) search.forceActiveFocus();
                 else toolButtons.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason);
@@ -357,10 +493,32 @@ Item {
                 search.selectAll();
             }
             function toggleSearch() {
+                if (root.quickToolsOpen) return root.closeFinder(true);
                 if (!searchOpen) return focusSearch();
                 searchOpen = false;
                 search.clear();
                 focusActiveItem();
+            }
+            function move(index, key) {
+                const columns = toolGrid.columns;
+                let next = index;
+                if (key === Qt.Key_Home) next = 0;
+                else if (key === Qt.Key_End) next = toolButtons.count - 1;
+                else if (key === Qt.Key_Down) next = Math.min(index + columns, toolButtons.count - 1);
+                else if (key === Qt.Key_Up) next = index - columns;
+                else if (key === Qt.Key_Left && index % columns) --next;
+                else if (key === Qt.Key_Right && (index + 1) % columns) ++next;
+                else return false;
+                if (next < 0 && searchOpen) focusSearch();
+                else toolButtons.itemAt(next)?.forceActiveFocus(Qt.TabFocusReason);
+                return true;
+            }
+            function reveal(button) {
+                const top = button.mapToItem(contentItem, 0, 0).y;
+                const bottom = top + button.height;
+                if (top < contentItem.contentY) contentItem.contentY = top;
+                else if (bottom > contentItem.contentY + availableHeight)
+                    contentItem.contentY = bottom - availableHeight;
             }
             ColumnLayout {
                 width: toolsView.availableWidth
@@ -368,6 +526,9 @@ Item {
                 SidebarInput {
                     id: search
                     objectName: "toolsSearch"
+                    // During filtering the result grid can briefly occupy y=0
+                    // before its next layout pass. Keep the input clickable.
+                    z: 1
                     visible: toolsView.searchOpen
                     iconName: "search"
                     placeholderText: Translation.tr("Search tools…")
@@ -382,6 +543,7 @@ Item {
                     Layout.topMargin: 12
                 }
                 GridLayout {
+                    id: toolGrid
                     Layout.fillWidth: true
                     columns: width >= 530 ? 2 : 1
                     uniformCellWidths: true
@@ -392,6 +554,13 @@ Item {
                         model: toolsView.matches
                         delegate: SidebarLaunchRow {
                             required property var modelData
+                            required property int index
+                            shortcutLabel: modelData.shortcut ?? ""
+                            Keys.onPressed: event => {
+                                if (event.modifiers === Qt.NoModifier)
+                                    event.accepted = toolsView.move(index, event.key);
+                            }
+                            onActiveFocusChanged: if (activeFocus) toolsView.reveal(this)
                             objectName: "tool_" + modelData.id
                             buttonText: modelData.title
                             iconName: modelData.icon
@@ -399,42 +568,6 @@ Item {
                             onClicked: root.openTool(modelData.id)
                         }
                     }
-                }
-            }
-        }
-    }
-    Component {
-        id: assistPage
-        ScrollView {
-            id: assistView
-            contentWidth: availableWidth
-            clip: true
-            padding: 12
-            function focusActiveItem() { agents.forceActiveFocus(Qt.TabFocusReason); }
-            ColumnLayout {
-                width: assistView.availableWidth
-                spacing: 8
-                SidebarLaunchRow {
-                    id: agents
-                    iconName: "smart_toy"
-                    buttonText: Translation.tr("Agent desk")
-                    subtitle: Translation.tr("Review active sessions and resume work")
-                    onClicked: navigation.open("assist", "agents")
-                }
-                SidebarLaunchRow {
-                    objectName: "assistantAi"
-                    iconName: "chat"
-                    visible: root.aiEnabled
-                    buttonText: Translation.tr("AI workspace")
-                    subtitle: Translation.tr("Start a chat or continue a conversation")
-                    onClicked: navigation.open("assist", "ai")
-                }
-                StyledText {
-                    visible: !root.aiEnabled
-                    text: Translation.tr("AI is disabled by policy. Agent desk remains available.")
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Appearance.m3colors.m3onSurfaceVariant
                 }
             }
         }

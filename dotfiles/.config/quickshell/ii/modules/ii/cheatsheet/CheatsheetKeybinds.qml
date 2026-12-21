@@ -59,6 +59,20 @@ Item {
         placeholderText: Translation.tr("Search shortcuts") + "  ·  Ctrl+F"
         Accessible.name: Translation.tr("Search shortcuts")
         Keys.onEscapePressed: event => event.accepted = root.clearSearch()
+        Keys.onPressed: event => {
+            if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+            const page = Math.max(40, viewport.height - 40)
+            let delta
+            switch (event.key) {
+            case Qt.Key_Up: delta = -40; break
+            case Qt.Key_Down: delta = 40; break
+            case Qt.Key_PageUp: delta = -page; break
+            case Qt.Key_PageDown: delta = page; break
+            default: return
+            }
+            viewport.contentY = Math.max(0, Math.min(viewport.contentHeight - viewport.height, viewport.contentY + delta))
+            event.accepted = true
+        }
         onTextChanged: {
             if (!text.length) {
                 root.fullWidth = 360;

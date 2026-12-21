@@ -11,7 +11,8 @@ Singleton {
 
     readonly property bool automatic: Config.options.gaming.automaticGameMode
     readonly property bool gamePresent: GameWindows.present
-    readonly property bool active: overrides.manual || (automatic && gamePresent && !overrides.suppressed)
+    readonly property bool profileActive: loaded && DesktopModes.currentMode === "gaming"
+    readonly property bool active: profileActive || overrides.manual || (automatic && gamePresent && !overrides.suppressed)
     readonly property bool ready: loaded && Config.ready && GameWindows.ready
     readonly property bool deferBackgroundWork: ready && active && Config.options.gaming.deferBackgroundWork
     property bool loaded: false
@@ -35,7 +36,10 @@ Singleton {
         stdinEnabled: true
     }
 
-    GamePowerHold { gameActive: root.ready && root.active && Config.options.gaming.requestPerformance }
+    // One profile hold, even when a detected game and the desktop profile overlap.
+    GamePowerHold {
+        gameActive: root.ready && root.active && (root.profileActive || Config.options.gaming.requestPerformance)
+    }
 
     function load() { loaded = true }
 
@@ -43,6 +47,7 @@ Singleton {
         if (active) {
             overrides.suppressed = automatic && gamePresent
             overrides.manual = false
+            if (profileActive) DesktopModes.apply("balanced")
         } else if (automatic && gamePresent) {
             overrides.suppressed = false
         } else {

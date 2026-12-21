@@ -92,6 +92,15 @@ MouseArea { // Notification group area
         }
     }
 
+    onClicked: (mouse) => {
+        if (mouse.button === Qt.LeftButton)
+            root.handleLeftClick(mouse.x, mouse.y);
+        else if (mouse.button === Qt.RightButton)
+            root.toggleExpanded();
+        else if (mouse.button === Qt.MiddleButton)
+            root.destroyWithAnimation();
+    }
+
     // A new message can arrive under a pointer already in this group.
     onNotificationsChanged: {
         if (popup && containsMouse)

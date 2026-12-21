@@ -27,10 +27,18 @@ Rectangle {
         Basic.ScrollView {
             id: scroll
             Layout.fillWidth: true
-            sourceComponent: StyledTextArea { // Input area
-                id: inputTextArea
-                WritingField { editor: inputTextArea }
-                placeholderText: root.placeholderText
+            Layout.minimumWidth: 0
+            Layout.preferredHeight: Math.max(94, Math.min(root.maxHeight, area.implicitHeight))
+            contentWidth: availableWidth
+            clip: true
+            Basic.ScrollBar.horizontal.policy: Basic.ScrollBar.AlwaysOff
+            Basic.TextArea {
+                id: area
+                WritingField { editor: area }
+                readOnly: !root.isInput
+                selectByMouse: true
+                Keys.onTabPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText
                 font.family: Appearance.font?.family?.main ?? Qt.application.font.family

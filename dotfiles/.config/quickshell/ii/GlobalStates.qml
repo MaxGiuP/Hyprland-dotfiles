@@ -425,6 +425,14 @@ Singleton {
         root.openSidebarLeft(preferredScreen)
     }
 
+    function openKdeConnect(preferredScreen = "", focusContext = null) {
+        if (focusContext !== null && focusContext !== undefined) {
+            root.kdeConnectFocusRequest = focusContext
+            root.kdeConnectNavigationSerial += 1
+        }
+        root.openSidebarLeftTab("kde-connect", preferredScreen)
+    }
+
     function resolvedSidebarRightScreen(preferredScreen = "") {
         return root.sidebarScreen(preferredScreen, root.sidebarRightScreen)
     }

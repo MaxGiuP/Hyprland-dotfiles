@@ -10,6 +10,7 @@ ColumnLayout {
     id: root
     objectName: "taskBoardPage"
     spacing: 6
+    property alias quickDraft: capture.text
     property string currentTab: "board"
     property var selectedEvent: null
     property bool searchOpen: false

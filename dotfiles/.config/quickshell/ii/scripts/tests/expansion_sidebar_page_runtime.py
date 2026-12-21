@@ -1,7 +1,7 @@
 from expansion_sidebar_runtime import run
 run('''
  function find(o,n){if(o.objectName===n)return o;for(let c of o.children??[]){let v=find(c,n);if(v)return v;}return null;}
- QtObject {id:scope;property bool pin:false;property bool extend:false;property bool detach:false;property bool panelActive:true}
+ QtObject {id:scope;property bool pin:false}
  Window {visible:true;width:400;height:680;SidebarLeftContent {id:sidebar;anchors.fill:parent;scopeRoot:scope}}
  property int phase:0
  Timer {interval:300;running:true;repeat:true;onTriggered:{
