@@ -1159,6 +1159,23 @@ FocusScope {
                                                 : Appearance.colors.colPrimary
                                         }
 
+                                        Rectangle {
+                                            visible: (msgDelegate.modelData.autoTierLabel || "").length > 0
+                                            implicitHeight: 17
+                                            implicitWidth: tierTagText.implicitWidth + 10
+                                            radius: 8.5
+                                            color: Appearance.colors.colSecondaryContainer
+
+                                            StyledText {
+                                                id: tierTagText
+                                                anchors.centerIn: parent
+                                                text: `Auto · ${msgDelegate.modelData.autoTierLabel || ""}`
+                                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
+                                                font.weight: Font.Medium
+                                                color: Appearance.colors.colOnSecondaryContainer
+                                            }
+                                        }
+
                                         StyledText {
                                             visible: (msgDelegate.modelData.duration || 0) > 0 && !msgDelegate.modelData.streaming
                                             text: `${Number(msgDelegate.modelData.duration).toFixed(1)}s`

@@ -51,6 +51,8 @@ def test_voice_control_phrases_vs_real_utterances():
         "open in terminal": ("open_terminal", ""),
         "stop listening": ("disable_wake", ""),
         "switch to neon": ("switch_model", "neon"),
+        "switch to helium low": ("switch_model", "helium low"),
+        "use carbon high model": ("switch_model", "carbon high"),
         "switch model to auto": ("switch_model", "auto"),
         "use claude model": ("switch_model", "claude"),
         "change to ollama": ("switch_model", "ollama"),

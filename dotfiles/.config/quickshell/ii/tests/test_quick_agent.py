@@ -110,3 +110,81 @@ def test_start_job_records_voice_and_live_transcript_flags(tmp_path, monkeypatch
     assert saved["messages"][0]["text"] == "Check my GPU temperature"
     assert saved["messages"][0]["fromVoice"] is True
     assert saved["messages"][0]["liveVoice"] is True
+
+
+def test_smart_4_tier_auto_model_routing_and_chains():
+    all_agy = [
+        {"id": "gemini-helium-low", "label": "Gemini Helium (Low)", "provider": "agy"},
+        {"id": "gemini-helium-medium", "label": "Gemini Helium (Medium)", "provider": "agy"},
+        {"id": "gemini-helium-high", "label": "Gemini Helium (High)", "provider": "agy"},
+        {"id": "gemini-4-hydrogen-low", "label": "Gemini Hydrogen (Low)", "provider": "agy"},
+        {"id": "gemini-4-neon-low", "label": "Gemini Neon (Low)", "provider": "agy"},
+        {"id": "gemini-4-neon-medium", "label": "Gemini Neon (Medium)", "provider": "agy"},
+        {"id": "gemini-4-neon-high", "label": "Gemini Neon (High)", "provider": "agy"},
+        {"id": "gemini-4-carbon-low", "label": "Gemini Carbon (Low)", "provider": "agy"},
+        {"id": "gemini-4-carbon-medium", "label": "Gemini Carbon (Medium)", "provider": "agy"},
+        {"id": "gemini-4-carbon-high", "label": "Gemini Carbon (High)", "provider": "agy"},
+        {"id": "claude-sonnet-5-5-medium", "label": "Claude Sonnet 5.5 (Medium)", "provider": "agy"},
+        {"id": "claude-opus-5-5-high", "label": "Claude Opus 5.5 (High)", "provider": "agy"},
+    ]
+
+    # 1. Basic questions -> Helium Low
+    for basic_q in (
+        "Hey, how are you?",
+        "What is the capital of Italy?",
+        "How do you say frequency inverter in German?",
+        "What is 15 percent of 340?",
+        "Why do leaves change color in autumn?",
+    ):
+        tier, _ = quick_agent.route_auto_tier(basic_q, allow_jev_network=False)
+        assert tier == "basic", f"Expected basic tier for {basic_q!r}, got {tier}"
+        chain = quick_agent.build_fallback_chain("auto", all_agy, [], auto_tier=tier)
+        assert chain[0]["id"] == "gemini-helium-low"
+
+    # 2. Routine local/system checks -> Neon Low
+    tier_std, _ = quick_agent.route_auto_tier("Check my CPU, RAM, and disk space usage", allow_jev_network=False)
+    assert tier_std == "standard"
+    chain_std = quick_agent.build_fallback_chain("auto", all_agy, [], auto_tier=tier_std)
+    assert chain_std[0]["id"] == "gemini-4-neon-low"
+
+    # 3. Coding / config edits / clinical differentials -> Neon Medium
+    for coding_q in (
+        "Edit VoiceAgentPage.qml and write a pytest unit test for the new button",
+        "Give me the pathophysiology and differential diagnosis of acute pulmonary embolism",
+    ):
+        tier_cod, _ = quick_agent.route_auto_tier(coding_q, allow_jev_network=False)
+        assert tier_cod == "coding", f"Expected coding tier for {coding_q!r}, got {tier_cod}"
+        chain_cod = quick_agent.build_fallback_chain("auto", all_agy, [], auto_tier=tier_cod)
+        assert chain_cod[0]["id"] == "gemini-4-neon-medium"
+
+    # 4. Deep debugging / architecture / kernel patches -> Neon High / Carbon High
+    tier_deep, _ = quick_agent.route_auto_tier(
+        "Find the root cause of the race condition and invent a patch across our multi-file architecture",
+        allow_jev_network=False,
+    )
+    assert tier_deep == "deep"
+    chain_deep = quick_agent.build_fallback_chain("auto", all_agy, [], auto_tier=tier_deep)
+    assert chain_deep[0]["id"] == "gemini-4-neon-high"
+    assert chain_deep[1]["id"] == "gemini-4-carbon-high"
+
+
+def test_discover_models_cached_avoids_repeated_agy_spawns(tmp_path, monkeypatch):
+    cache_file = tmp_path / "models_cache.json"
+    calls = {"agy": 0, "ollama": 0}
+
+    def fake_agy(_bin, timeout=6.0):
+        calls["agy"] += 1
+        return [{"id": "gemini-helium-low", "label": "Gemini Helium (Low)", "provider": "agy"}]
+
+    def fake_ollama(timeout=1.0):
+        calls["ollama"] += 1
+        return []
+
+    monkeypatch.setattr(quick_agent, "list_agy_models", fake_agy)
+    monkeypatch.setattr(quick_agent, "list_ollama_models", fake_ollama)
+
+    m1, _ = quick_agent.discover_models_cached("/usr/bin/agy", force_refresh=False, cache_path=cache_file)
+    m2, _ = quick_agent.discover_models_cached("/usr/bin/agy", force_refresh=False, cache_path=cache_file)
+    assert m1 == m2
+    assert calls["agy"] == 1
+    assert calls["ollama"] == 1

@@ -28,7 +28,7 @@ Singleton {
     property string lastSwitchNotice: ""
     property string conversationId: ""
     property var availableModels: [
-        { id: "auto", label: "Auto (Smart Fallback)", provider: "auto" }
+        { id: "auto", label: "Auto (Smart Router)", provider: "auto" }
     ]
     property var messages: []
     property string _seenCompletedJobId: ""
@@ -543,16 +543,15 @@ Singleton {
         } else if (act === "switch_model") {
             let chosen = null;
             if (val === "auto") {
-                chosen = { id: "auto", label: "Auto (Smart Fallback)" };
+                chosen = { id: "auto", label: "Auto (Smart Router)" };
             } else {
+                const tokens = val.split(/\s+/).filter(Boolean);
                 for (let i = 0; i < root.availableModels.length; ++i) {
                     const m = root.availableModels[i];
-                    if (!m)
+                    if (!m || m.id === "auto")
                         continue;
-                    const mid = String(m.id || "").toLowerCase();
-                    const lbl = String(m.label || "").toLowerCase();
-                    const prov = String(m.provider || "").toLowerCase();
-                    if ((val === "ollama" && prov === "ollama") || mid.includes(val) || lbl.includes(val)) {
+                    const hay = `${String(m.id || "")} ${String(m.label || "")} ${String(m.provider || "")}`.toLowerCase();
+                    if (tokens.every(tok => hay.includes(tok))) {
                         chosen = m;
                         break;
                     }

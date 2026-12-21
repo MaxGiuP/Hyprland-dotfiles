@@ -136,8 +136,8 @@ EXACT_CONTROLS: dict[str, set[str]] = {
 }
 
 SWITCH_MODEL_RE = re.compile(
-    r"^(?:switch|change|set)\s+(?:model\s+)?to\s+(auto|neon|carbon|helium|hydrogen|claude|ollama)$"
-    r"|^use\s+(auto|neon|carbon|helium|hydrogen|claude|ollama)\s+model$"
+    r"^(?:switch|change|set)\s+(?:model\s+)?to\s+((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)$"
+    r"|^use\s+((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)(?:\s+model)?$"
 )
 
 NON_WORD_RE = re.compile(r"[^\w\s]")
