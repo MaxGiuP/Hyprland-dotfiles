@@ -158,6 +158,16 @@ ContentSection {
     }
 
     ContentSubsection {
+        title: Translation.tr("Utilities")
+        ConfigSwitch {
+            buttonIcon: "more_horiz"
+            text: Translation.tr("Group occasional tools in a utilities menu")
+            checked: Config.options.bar.utilButtons.groupUtilities
+            onCheckedChanged: Config.options.bar.utilButtons.groupUtilities = checked
+        }
+    }
+
+    ContentSubsection {
         title: Translation.tr("Notifications")
 
         ConfigSwitch {
@@ -231,6 +241,18 @@ ContentSection {
                 checked: Config.options.bar.utilButtons.showKeyboardToggle
                 onCheckedChanged: {
                     Config.options.bar.utilButtons.showKeyboardToggle = checked;
+                }
+            }
+        }
+
+        ConfigRow {
+            uniform: true
+            ConfigSwitch {
+                buttonIcon: "wallpaper"
+                text: Translation.tr("Change wallpaper")
+                checked: Config.options.bar.utilButtons.showWallpaperPicker
+                onCheckedChanged: {
+                    Config.options.bar.utilButtons.showWallpaperPicker = checked;
                 }
             }
         }

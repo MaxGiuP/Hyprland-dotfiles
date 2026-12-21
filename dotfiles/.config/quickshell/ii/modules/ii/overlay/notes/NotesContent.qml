@@ -13,6 +13,20 @@ OverlayBackground {
     id: root
 
     property alias content: textInput.text
+    property bool taskCreated: false
+    function captureAsTask() {
+        const cursor = textInput.cursorPosition;
+        const before = root.content.lastIndexOf("\n", Math.max(0, cursor - 1));
+        const next = root.content.indexOf("\n", cursor);
+        const line = root.content.slice(before + 1, next < 0 ? root.content.length : next);
+        const selected = textInput.selectedText || line;
+        if (!TaskBoard.addNoteText(selected)) return false;
+        root.taskCreated = true;
+        taskFeedback.restart();
+        return true;
+    }
+    Timer { id: taskFeedback; interval: 2000; onTriggered: root.taskCreated = false }
+
     property bool pendingReload: false
     property var copyListEntries: []
     property string lastParsedCopylistText: ""
@@ -234,13 +248,30 @@ OverlayBackground {
             }
         }
 
-        StyledText {
-            id: statusLabel
+        RowLayout {
             Layout.fillWidth: true
             Layout.margins: 16
-            horizontalAlignment: Text.AlignRight
-            text: saveDebounce.running ? Translation.tr("Saving...") : Translation.tr("Saved    ")
-            color: Appearance.colors.colSubtext
+            spacing: 8
+            RippleButton {
+                objectName: "noteToTask"
+                implicitWidth: 120
+                implicitHeight: 36
+                enabled: !root.isClickthrough && root.content.trim().length > 0
+                buttonRadius: 18
+                onClicked: root.captureAsTask()
+                contentItem: StyledText {
+                    text: root.taskCreated ? Translation.tr("Task created") : Translation.tr("Add to tasks")
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+            StyledText {
+                id: statusLabel
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                text: saveDebounce.running ? Translation.tr("Saving...") : Translation.tr("Saved")
+                color: Appearance.colors.colSubtext
+            }
         }
     }
 

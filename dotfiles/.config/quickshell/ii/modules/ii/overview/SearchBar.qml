@@ -117,6 +117,7 @@ RowLayout {
             Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "region", "search"]);
         }
         text: "image_search"
+        Accessible.name: Translation.tr("Google Lens")
         StyledToolTip {
             text: Translation.tr("Google Lens")
         }
@@ -137,7 +138,7 @@ RowLayout {
         colText: toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
         background: MaterialShape {
             RotationAnimation on rotation {
-                running: songRecButton.toggled
+                running: GlobalStates.overviewOpen && songRecButton.toggled && !Appearance.reduceMotion
                 duration: 12000
                 easing.type: Easing.Linear
                 loops: Animation.Infinite
@@ -175,6 +176,7 @@ RowLayout {
                 GlobalStates.overviewOpen = true
         }
         text: "apps"
+        Accessible.name: Translation.tr("Drawer")
         StyledToolTip {
             text: Translation.tr("Drawer")
         }

@@ -47,10 +47,34 @@ function sanitizeSegments(payload, maximumSegments) {
         const pending = item.pending !== false || pairedSource.length < source.length
         // Older workers have no separator and retain their sentence-per-line layout.
         const separator = item.separator === " " || item.separator === "" ? item.separator : "\n"
+        const speaker = Number.isInteger(item.speaker) && item.speaker > 0 ? item.speaker : null
         result.push({ id, source, translated: pairedSource ? translated : "",
-            translated_source: pairedSource, pending, separator })
+            translated_source: pairedSource, pending, separator, speaker })
     }
     return result.reverse()
+}
+
+// Use the same exact source/target spans everywhere in the bilingual view.
+function matchingPairs(segments) {
+    const pairs = []
+    let lineBreak = false
+    for (const segment of segments) {
+        lineBreak = lineBreak || segment.separator === "\n"
+        if (!segment.translated)
+            continue
+        const separator = !pairs.length ? "" : (lineBreak ? "\n" : " ")
+        pairs.push({
+            id: segment.id,
+            source: segment.translated_source,
+            translated: segment.translated,
+            translated_source: segment.translated_source,
+            pending: segment.pending,
+            speaker: segment.speaker,
+            separator
+        })
+        lineBreak = false
+    }
+    return pairs
 }
 
 function escapeRichText(text) {
@@ -138,40 +162,79 @@ function colorForId(id, palette, background, minimumContrast) {
     return contrastAdjustedColor(palette[colorIndex(id, palette.length)], background, minimumContrast)
 }
 
-function markup(segments, translated, palette, background, neutralColor, minimumContrast) {
-    const neutral = contrastAdjustedColor(neutralColor, background, minimumContrast)
-    const lines = []
-    let lineBreak = false
+function displaySegments(segments, translated) {
+    const speakerFlow = segments.some(segment => segment.speaker && (!translated || segment.translated))
+    const displayed = []
+    let lastSpeaker = null
+    let pendingBreak = false
     for (const segment of segments) {
-        lineBreak = lineBreak || segment.separator !== " " && segment.separator !== ""
-        const completed = segment.translated.length > 0
-        if (translated && !completed)
+        pendingBreak = pendingBreak || (segment.separator !== " " && segment.separator !== "")
+        if (translated && !segment.translated.length)
             continue
-        const color = completed ? colorForId(segment.id, palette, background, minimumContrast) : neutral
-        const separator = lines.length ? (lineBreak ? "<br>" : " ") : ""
+
+        // A short, unlabelled fragment does not imply a change of voice.
+        const speakerChanged = segment.speaker && lastSpeaker && segment.speaker !== lastSpeaker
+        const lineBreak = speakerFlow ? speakerChanged : pendingBreak
+        const separator = displayed.length ? (lineBreak ? "\n" : " ") : ""
+        displayed.push({ segment, separator, speakerChanged })
+        if (segment.speaker)
+            lastSpeaker = segment.speaker
+        pendingBreak = false
+    }
+    return displayed
+}
+
+function speakerPrefix(item, label) {
+    return label && item.speakerChanged ? label.replace("%1", String(item.segment.speaker)) + ": " : ""
+}
+
+// Never attach the current live suffix to an older translation. Copy the
+// displayed text at the moment the reader pauses so speaker updates can continue.
+function reviewPairs(segments) {
+    return segments.filter(item => item.pending === false && item.source
+            && item.translated && item.source === item.translated_source)
+        .map(item => ({id:item.id, source:item.source, translated:item.translated}))
+}
+
+function preparePalette(palette, background, neutralColor, minimumContrast) {
+    return {
+        neutral: contrastAdjustedColor(neutralColor, background, minimumContrast),
+        colors: palette.map(candidate => contrastAdjustedColor(candidate, background, minimumContrast))
+    }
+}
+
+function markup(segments, translated, palette, background, neutralColor, minimumContrast, speakerLabel = "") {
+    return renderSegments(segments, translated,
+        preparePalette(palette, background, neutralColor, minimumContrast), speakerLabel, false)
+}
+
+function renderSegments(segments, translated, palette, speakerLabel, styled) {
+    // StyledText provides reliable line counts and avoids a full HTML document.
+    // Its supported color tag is <font>, unlike the RichText screen reader.
+    const wrap = (color, text) => styled ? `<font color="${color}">${text}</font>`
+        : `<span style="color:${color};">${text}</span>`
+    const lines = []
+    for (const item of displaySegments(segments, translated)) {
+        const segment = item.segment
+        const completed = segment.translated.length > 0
+        const color = completed ? palette.colors[colorIndex(segment.id, palette.colors.length)] : palette.neutral
+        const separator = item.separator === "\n" ? "<br>" : item.separator
+        const label = escapeRichText(speakerPrefix(item, speakerLabel))
         if (!translated && completed && segment.translated_source.length < segment.source.length) {
             const prefix = escapeRichText(segment.translated_source)
             const suffix = escapeRichText(segment.source.slice(segment.translated_source.length))
-            lines.push(`${separator}<span style="color:${color};">${prefix}</span><span style="color:${neutral};">${suffix}</span>`)
+            lines.push(separator + wrap(color, label + prefix) + wrap(palette.neutral, suffix))
         } else {
             const text = translated ? segment.translated : segment.source
-            lines.push(`${separator}<span style="color:${color};">${escapeRichText(text)}</span>`)
+            lines.push(separator + wrap(color, label + escapeRichText(text)))
         }
-        lineBreak = false
     }
     return lines.join("")
 }
 
-function plainText(segments, translated) {
-    const parts = []
-    let lineBreak = false
-    for (const segment of segments) {
-        lineBreak = lineBreak || segment.separator !== " " && segment.separator !== ""
-        if (translated && !segment.translated.length)
-            continue
-        const separator = parts.length ? (lineBreak ? "\n" : " ") : ""
-        parts.push(separator + (translated ? segment.translated : segment.source))
-        lineBreak = false
-    }
-    return parts.join("")
+function plainText(segments, translated, speakerLabel = "") {
+    return displaySegments(segments, translated).map(item => {
+        const text = translated ? item.segment.translated : item.segment.source
+        return item.separator + speakerPrefix(item, speakerLabel) + text
+    }).join("")
 }

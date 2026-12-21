@@ -3,6 +3,7 @@ import qs.modules.common.widgets
 import qs.services 1.0 as Services
 import QtQuick
 import QtQuick.Layouts
+import qs.services
 
 StyledPopup {
     id: root
@@ -142,7 +143,7 @@ StyledPopup {
             anchors.top: parent.top
             spacing: 8
 
-            StyledPopupHeaderRow { icon: "network_check"; label: "Net" }
+            StyledPopupHeaderRow { icon: "network_check"; label: Translation.tr("Net") }
 
             Column {
                 spacing: 4

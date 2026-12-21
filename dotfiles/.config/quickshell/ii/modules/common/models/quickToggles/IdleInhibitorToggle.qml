@@ -14,5 +14,7 @@ QuickToggleModel {
     mainAction: () => {
         Idle.toggleInhibit()
     }
-    tooltipText: Translation.tr("Keep system awake")
+    tooltipText: toggled
+        ? Translation.tr("Automatic lock, display off and sleep paused")
+        : Translation.tr("Pause automatic lock, display off and sleep")
 }

@@ -12,7 +12,7 @@ ContentSection {
         StyledText {
 Layout.fillWidth: true
 wrapMode: Text.Wrap
-color: Appearance.colors.colSubtext
+color: Appearance.m3colors.m3onSurfaceVariant
 text: Translation.tr("Open KDE's KNewStuff catalogs directly from here to download new global themes, icons, cursors, color schemes, GTK themes, and window decorations.")
         }
 

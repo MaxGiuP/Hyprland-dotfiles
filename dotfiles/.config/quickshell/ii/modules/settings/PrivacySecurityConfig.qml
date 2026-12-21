@@ -153,7 +153,7 @@ ContentPage {
             visible: root.portalPermissions.length === 0
             Layout.fillWidth: true
             text: root.permissionStatus
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             horizontalAlignment: Text.AlignHCenter
         }
 
@@ -196,7 +196,7 @@ ContentPage {
                         StyledText {
                             Layout.fillWidth: true
                             text: `${modelData.table} · ${modelData.resource}`
-                            color: Appearance.colors.colSubtext
+                            color: Appearance.m3colors.m3onSurfaceVariant
                             font.pixelSize: Appearance.font.pixelSize.small
                             elide: Text.ElideMiddle
                         }
@@ -204,7 +204,7 @@ ContentPage {
 
                     StyledText {
                         text: modelData.permission || Translation.tr("Stored")
-                        color: Appearance.colors.colSubtext
+                        color: Appearance.m3colors.m3onSurfaceVariant
                         font.pixelSize: Appearance.font.pixelSize.small
                     }
                 }
@@ -222,7 +222,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             text: Translation.tr("These are permissions enforced through XDG portals. Unsandboxed applications are not covered by a universal Linux permission layer.")
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
             wrapMode: Text.Wrap
         }
@@ -248,7 +248,7 @@ ContentPage {
                     anchors.margins: 10
                     MaterialSymbol { text: "verified_user"; iconSize: 22; color: Appearance.colors.colOnLayer1 }
                     StyledText { Layout.fillWidth: true; text: Translation.tr("Secure Boot"); color: Appearance.colors.colOnLayer1 }
-                    StyledText { text: root.secureBootStatus; color: Appearance.colors.colSubtext }
+                    StyledText { text: root.secureBootStatus; color: Appearance.m3colors.m3onSurfaceVariant }
                 }
             }
 
@@ -264,7 +264,7 @@ ContentPage {
                     anchors.margins: 10
                     MaterialSymbol { text: "encrypted"; iconSize: 22; color: Appearance.colors.colOnLayer1 }
                     StyledText { Layout.fillWidth: true; text: Translation.tr("System disk encryption"); color: Appearance.colors.colOnLayer1 }
-                    StyledText { text: root.encryptedRootStatus; color: Appearance.colors.colSubtext }
+                    StyledText { text: root.encryptedRootStatus; color: Appearance.m3colors.m3onSurfaceVariant }
                 }
             }
         }

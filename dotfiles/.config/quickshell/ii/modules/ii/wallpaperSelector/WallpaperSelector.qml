@@ -76,6 +76,10 @@ Scope {
             root.toggleWallpaperSelector();
         }
 
+        function open(): void {
+            GlobalStates.wallpaperSelectorOpen = true;
+        }
+
         function random(): void {
             Wallpapers.randomFromCurrentFolder();
         }
@@ -83,7 +87,7 @@ Scope {
 
     GlobalShortcut {
         name: "wallpaperSelectorToggle"
-        description: "Toggle wallpaper selector"
+        description: Translation.tr("Toggle wallpaper selector")
         onPressed: {
             root.toggleWallpaperSelector();
         }
@@ -91,7 +95,7 @@ Scope {
 
     GlobalShortcut {
         name: "wallpaperSelectorRandom"
-        description: "Select random wallpaper in current folder"
+        description: Translation.tr("Select random wallpaper in current folder")
         onPressed: {
             Wallpapers.randomFromCurrentFolder();
         }

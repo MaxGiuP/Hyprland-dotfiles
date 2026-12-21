@@ -28,19 +28,26 @@ RippleButton {
     onPressed: {
         GlobalStates.toggleSidebarLeft(preferredScreen);
     }
+    altAction: () => QuickAgent.triggerVoiceCommand()
 
     Connections {
-        target: Ai
-        function onResponseFinished() {
-            if (GlobalStates.sidebarLeftOpen) return;
-            root.showPing = true;
+        target: QuickAgent
+        function onUnreadDoneChanged() {
+            root.showPing = QuickAgent.unreadDone || QuickAgent.running || QuickAgent.voiceListening;
+        }
+        function onRunningChanged() {
+            root.showPing = QuickAgent.unreadDone || QuickAgent.running || QuickAgent.voiceListening;
+        }
+        function onVoiceListeningChanged() {
+            root.showPing = QuickAgent.unreadDone || QuickAgent.running || QuickAgent.voiceListening;
         }
     }
 
     Connections {
         target: GlobalStates
         function onSidebarLeftOpenChanged() {
-            root.showPing = false;
+            if (GlobalStates.sidebarLeftOpen)
+                root.showPing = QuickAgent.running || QuickAgent.voiceListening;
         }
     }
 

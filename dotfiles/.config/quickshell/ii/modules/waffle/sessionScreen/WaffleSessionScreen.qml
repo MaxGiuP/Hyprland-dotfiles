@@ -94,7 +94,7 @@ Scope {
 
     GlobalShortcut {
         name: "sessionToggle"
-        description: "Toggles session screen on press"
+        description: Translation.tr("Toggles session screen on press")
 
         onPressed: {
             GlobalStates.sessionOpen = !GlobalStates.sessionOpen;
@@ -103,7 +103,7 @@ Scope {
 
     GlobalShortcut {
         name: "sessionOpen"
-        description: "Opens session screen on press"
+        description: Translation.tr("Opens session screen on press")
 
         onPressed: {
             GlobalStates.sessionOpen = true
@@ -112,7 +112,7 @@ Scope {
 
     GlobalShortcut {
         name: "sessionClose"
-        description: "Closes session screen on press"
+        description: Translation.tr("Closes session screen on press")
 
         onPressed: {
             GlobalStates.sessionOpen = false

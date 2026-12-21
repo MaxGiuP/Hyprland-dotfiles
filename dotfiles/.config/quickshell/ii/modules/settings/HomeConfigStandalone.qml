@@ -22,7 +22,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Translation.tr("Display, audio, connectivity, theme, language, accessibility, privacy, services, and Hyprland settings are still available from the navigation panel on the left.")
         }
     }
@@ -34,7 +34,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Translation.tr("If you are looking for the quick dashboard widgets from the main shell home page, open the shell-integrated settings view instead of the standalone app.")
         }
     }

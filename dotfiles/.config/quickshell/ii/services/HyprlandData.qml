@@ -22,6 +22,11 @@ Singleton {
     property var workspaceById: ({})
     property var activeWorkspace: null
     property var monitors: []
+    // Output layout changes can arrive without a raw Hyprland IPC event.
+    readonly property var screenGeometry: Quickshell.screens.map(screen => [
+        screen.x, screen.y, screen.width, screen.height, screen.devicePixelRatio, screen.orientation
+    ])
+    onScreenGeometryChanged: Qt.callLater(root.updateMonitors)
     property var layers: ({})
     property bool clientsReady: false
     property bool monitorsReady: false

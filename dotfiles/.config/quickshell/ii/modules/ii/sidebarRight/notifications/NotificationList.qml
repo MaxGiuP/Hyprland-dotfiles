@@ -8,6 +8,13 @@ import QtQuick.Layouts
 Item {
     id: root
 
+    function focusNotifications() {
+        if (listview.count > 0)
+            return listview.focusNotificationAt(0);
+        silentButton.forceActiveFocus(Qt.TabFocusReason);
+        return true;
+    }
+
     NotificationListView { // Scrollable window
         id: listview
         anchors.left: parent.left
@@ -38,11 +45,15 @@ Item {
         }
 
         NotificationStatusButton {
+            id: silentButton
             Layout.fillWidth: false
             buttonIcon: "notifications_paused"
             toggled: Notifications.silent
             onClicked: () => {
                 Notifications.silent = !Notifications.silent;
+            }
+            StyledToolTip {
+                text: Translation.tr("Do not disturb (Ctrl+M)")
             }
         }
         NotificationStatusButton {
@@ -51,10 +62,14 @@ Item {
             buttonText: Translation.tr("%1 notifications").arg(Notifications.list.length)
         }
         NotificationStatusButton {
+            id: clearAllButton
             Layout.fillWidth: false
             buttonIcon: "delete_sweep"
             onClicked: () => {
                 Notifications.discardAllNotifications()
+            }
+            StyledToolTip {
+                text: Translation.tr("Clear all (Ctrl+Shift+Backspace)")
             }
         }
     }

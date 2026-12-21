@@ -138,7 +138,7 @@ Scope {
 
     GlobalShortcut {
         name: "osdTrigger"
-        description: "Triggers OSD display"
+        description: Translation.tr("Triggers OSD display")
 
         onPressed: root.trigger()
     }

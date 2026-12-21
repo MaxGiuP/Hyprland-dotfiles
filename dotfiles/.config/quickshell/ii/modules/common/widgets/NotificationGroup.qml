@@ -14,6 +14,8 @@ import Quickshell.Services.Notifications
  */
 MouseArea { // Notification group area
     id: root
+    activeFocusOnTab: !popup
+    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
     property var notificationGroup
     property var notifications: notificationGroup?.notifications ?? []
     property int notificationCount: notifications.length
@@ -56,15 +58,32 @@ MouseArea { // Notification group area
         destroyAnimation.running = true;
     }
 
-    function handleLeftClick() {
+    function notificationForClickPosition(clickX, clickY) {
+        if (root.notificationCount === 0)
+            return null;
+        if (clickX !== undefined && clickY !== undefined && root.multipleNotifications && notificationsColumn.count > 1) {
+            const pt = root.mapToItem(notificationsColumn, clickX, clickY);
+            if (pt.x >= 0 && pt.x <= notificationsColumn.width && pt.y >= 0 && pt.y <= notificationsColumn.height) {
+                const hit = notificationsColumn.itemAt(
+                    notificationsColumn.contentX + Math.min(Math.max(4, pt.x), Math.max(4, notificationsColumn.width - 4)),
+                    notificationsColumn.contentY + pt.y
+                );
+                if (hit?.notificationObject?.notificationId)
+                    return hit.notificationObject;
+            }
+        }
+        return root.notifications[root.notificationCount - 1] ?? null;
+    }
+
+    function handleLeftClick(clickX, clickY) {
         if (root.notificationCount === 0) return;
 
-        const latestNotif = root.notifications[root.notificationCount - 1];
-        if (!latestNotif) return;
+        const targetNotif = root.notificationForClickPosition(clickX, clickY);
+        if (!targetNotif) return;
         const popupNotificationIds = root.popup
             ? root.notifications.map((notif) => notif.notificationId)
             : [];
-        if (!Notifications.activateNotification(latestNotif.notificationId, root)) return;
+        if (!Notifications.activateNotification(targetNotif.notificationId, root)) return;
 
         if (popupNotificationIds.length > 0) {
             popupNotificationIds.forEach((notificationId) => {
@@ -117,12 +136,54 @@ MouseArea { // Notification group area
         root.expanded = !root.expanded;
     }
 
+    Keys.onPressed: event => {
+        if (root.popup) return;
+        if (event.modifiers === Qt.NoModifier) {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                root.handleLeftClick();
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Space || event.key === Qt.Key_E) {
+                root.toggleExpanded();
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Right) {
+                if (!root.expanded) root.toggleExpanded();
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Left) {
+                if (root.expanded) root.toggleExpanded();
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace || event.key === Qt.Key_X) {
+                const list = root.qmlParent;
+                const nextIdx = Math.max(0, (root.index ?? 0) - 1);
+                root.destroyWithAnimation();
+                if (list?.focusNotificationAt) Qt.callLater(() => list.focusNotificationAt(nextIdx));
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
+                if (root.qmlParent?.stepNotificationFocus?.(root.index ?? 0, 1))
+                    event.accepted = true;
+            } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
+                if (root.qmlParent?.stepNotificationFocus?.(root.index ?? 0, -1))
+                    event.accepted = true;
+            } else if (event.key === Qt.Key_Home) {
+                if (root.qmlParent?.focusNotificationAt?.(0))
+                    event.accepted = true;
+            } else if (event.key === Qt.Key_End) {
+                if (root.qmlParent?.focusNotificationAt?.((root.qmlParent?.count ?? 1) - 1))
+                    event.accepted = true;
+            }
+        }
+    }
+
     DragManager { // Drag manager
         id: dragManager
         anchors.fill: parent
         interactive: !expanded
         automaticallyReset: false
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        cursorShape: dragging
+            ? Qt.ClosedHandCursor
+            : ((root.latest && Notifications.canActivateNotification(root.latest.notificationId))
+                ? Qt.PointingHandCursor
+                : Qt.ArrowCursor)
 
         onPressed: mouse => {
             if (mouse.button === Qt.RightButton) 
@@ -131,7 +192,7 @@ MouseArea { // Notification group area
 
         onClicked: (mouse) => {
             if (mouse.button === Qt.LeftButton)
-                root.handleLeftClick();
+                root.handleLeftClick(mouse.x, mouse.y);
             if (mouse.button === Qt.MiddleButton) 
                 root.destroyWithAnimation();
         }
@@ -162,9 +223,20 @@ MouseArea { // Notification group area
         id: background
         anchors.left: parent.left
         width: parent.width
-        color: popup ? Appearance.colors.colBackgroundSurfaceContainer : Appearance.colors.colLayer2
+        color: popup
+            ? Appearance.colors.colBackgroundSurfaceContainer
+            : (root.containsMouse ? Appearance.colors.colLayer2Hover : Appearance.colors.colLayer2)
+        border.width: root.activeFocus ? 2 : 1
+        border.color: root.activeFocus
+            ? Appearance.colors.colPrimary
+            : ColorUtils.transparentize(Appearance.colors.colOutlineVariant, popup ? 0.25 : 0.6)
         radius: Appearance.rounding.normal
         anchors.leftMargin: root.xOffset
+
+        Behavior on color {
+            enabled: !Appearance.reduceMotion
+            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+        }
 
         Behavior on anchors.leftMargin {
             enabled: !dragManager.dragging
@@ -287,7 +359,7 @@ MouseArea { // Notification group area
                         altAction: () => { root.toggleExpanded() }
 
                         StyledToolTip {
-                            text: Translation.tr("Tip: right-clicking a group\nalso expands it")
+                            text: Translation.tr("Tip: right-click or press Space\nto expand a group")
                         }
                     }
                 }

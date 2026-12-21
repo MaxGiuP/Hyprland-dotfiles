@@ -13,6 +13,30 @@ StyledListView { // Scrollable window
 
     spacing: 3
 
+    function focusNotificationAt(idx) {
+        if (count <= 0) return false;
+        const clamped = Math.max(0, Math.min(count - 1, idx));
+        currentIndex = clamped;
+        positionViewAtIndex(clamped, ListView.Contain);
+        const target = itemAtIndex(clamped);
+        if (target) {
+            target.forceActiveFocus(Qt.TabFocusReason);
+            return true;
+        }
+        Qt.callLater(() => {
+            const deferred = itemAtIndex(clamped);
+            if (deferred) deferred.forceActiveFocus(Qt.TabFocusReason);
+        });
+        return true;
+    }
+
+    function stepNotificationFocus(fromIndex, delta) {
+        if (count <= 0) return false;
+        const next = fromIndex + delta;
+        if (next < 0 || next >= count) return false;
+        return focusNotificationAt(next);
+    }
+
     model: ScriptModel {
         values: root.customAppNameList !== null ? root.customAppNameList :
                 (root.popup ? Notifications.popupAppNameList : Notifications.appNameList)

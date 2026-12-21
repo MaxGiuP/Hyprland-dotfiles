@@ -31,8 +31,8 @@ Scope {
 
     readonly property var layouts: [
         {
-            name: "Dwindle", command: "dwindle", icon: "account_tree",
-            description: "Adaptive split tree",
+            name: Translation.tr("Dwindle"), command: "dwindle", icon: "account_tree",
+            description: Translation.tr("Adaptive split tree"),
             preview: [
                 { x: 0.00, y: 0.00, w: 0.58, h: 1.00 },
                 { x: 0.62, y: 0.00, w: 0.38, h: 0.46 },
@@ -40,8 +40,8 @@ Scope {
             ]
         },
         {
-            name: "Dwindle Columns", command: "dwindle-columns", icon: "vertical_split",
-            description: "Always split windows side by side",
+            name: Translation.tr("Dwindle Columns"), command: "dwindle-columns", icon: "vertical_split",
+            description: Translation.tr("Always split windows side by side"),
             preview: [
                 { x: 0.00, y: 0.00, w: 0.30, h: 1.00 },
                 { x: 0.34, y: 0.00, w: 0.30, h: 1.00 },
@@ -49,8 +49,8 @@ Scope {
             ]
         },
         {
-            name: "Dwindle Rows", command: "dwindle-rows", icon: "splitscreen",
-            description: "Always split windows above and below",
+            name: Translation.tr("Dwindle Rows"), command: "dwindle-rows", icon: "splitscreen",
+            description: Translation.tr("Always split windows above and below"),
             preview: [
                 { x: 0.00, y: 0.00, w: 1.00, h: 0.30 },
                 { x: 0.00, y: 0.34, w: 1.00, h: 0.30 },
@@ -58,8 +58,8 @@ Scope {
             ]
         },
         {
-            name: "Master", command: "master", icon: "view_sidebar",
-            description: "Primary pane with a stack",
+            name: Translation.tr("Master"), command: "master", icon: "view_sidebar",
+            description: Translation.tr("Primary pane with a stack"),
             preview: [
                 { x: 0.00, y: 0.00, w: 0.62, h: 1.00 },
                 { x: 0.66, y: 0.00, w: 0.34, h: 0.46 },
@@ -67,8 +67,8 @@ Scope {
             ]
         },
         {
-            name: "Top Master", command: "master-top", icon: "view_agenda",
-            description: "Primary pane above a lower stack",
+            name: Translation.tr("Top Master"), command: "master-top", icon: "view_agenda",
+            description: Translation.tr("Primary pane above a lower stack"),
             preview: [
                 { x: 0.00, y: 0.00, w: 1.00, h: 0.58 },
                 { x: 0.00, y: 0.62, w: 0.46, h: 0.38 },
@@ -76,8 +76,8 @@ Scope {
             ]
         },
         {
-            name: "Center Master", command: "master-center", icon: "view_column",
-            description: "Primary pane centered between stacks",
+            name: Translation.tr("Center Master"), command: "master-center", icon: "view_column",
+            description: Translation.tr("Primary pane centered between stacks"),
             preview: [
                 { x: 0.00, y: 0.00, w: 0.22, h: 1.00 },
                 { x: 0.26, y: 0.00, w: 0.48, h: 1.00 },
@@ -85,8 +85,8 @@ Scope {
             ]
         },
         {
-            name: "Scroller", command: "scroller", icon: "view_column_2",
-            description: "Horizontal scrolling columns",
+            name: Translation.tr("Scroller"), command: "scroller", icon: "view_column_2",
+            description: Translation.tr("Horizontal scrolling columns"),
             preview: [
                 { x: 0.00, y: 0.00, w: 0.46, h: 1.00 },
                 { x: 0.50, y: 0.00, w: 0.46, h: 1.00 },
@@ -94,8 +94,8 @@ Scope {
             ]
         },
         {
-            name: "Monocle", command: "monocle", icon: "crop_16_9",
-            description: "Focus the active window",
+            name: Translation.tr("Monocle"), command: "monocle", icon: "crop_16_9",
+            description: Translation.tr("Focus the active window"),
             preview: [ { x: 0.00, y: 0.00, w: 1.00, h: 1.00 } ]
         }
     ]
@@ -117,9 +117,10 @@ Scope {
 
     Loader {
         id: layoutSwitcherLoader
-        // Keep the component loaded, but unmap its Wayland surface while closed
-        // so it cannot leave an invisible pointer-input region behind.
-        active: true
+        // Shortcut, IPC, target selection and query remain in the outer Scope.
+        // Only the dialog and its delegates are destroyed while closed.
+        active: root.isOpen
+        onLoaded: root.selectCurrentLayout(root.currentLayoutCommand)
 
         sourceComponent: PanelWindow {
             id: panelWindow
@@ -215,7 +216,7 @@ Scope {
                     spacing: 8
 
                     Text {
-                        text: "Choose layout"
+                        text: Translation.tr("Choose layout")
                         color: Appearance.colors.colOnLayer0
                         font.family: Appearance.font.family.main
                         font.pixelSize: Appearance.font.pixelSize.title
@@ -223,7 +224,7 @@ Scope {
                     }
 
                     Text {
-                        text: "Arrow keys to select · Enter to apply · Esc to cancel"
+                        text: Translation.tr("Arrow keys to select · Enter to apply · Esc to cancel")
                         color: Appearance.colors.colSubtext
                         font.family: Appearance.font.family.main
                         font.pixelSize: Appearance.font.pixelSize.small
@@ -379,14 +380,17 @@ Scope {
             id: currentLayoutCollector
             onStreamFinished: {
                 const command = currentLayoutCollector.text.trim();
-                const index = root.layouts.findIndex(layout => layout.command === command);
-                if (index < 0)
-                    return;
-
-                root.currentLayoutCommand = command;
-                layoutSwitcherLoader.item.selectedIndex = index;
+                root.selectCurrentLayout(command);
             }
         }
+    }
+
+    function selectCurrentLayout(command) {
+        const index = root.layouts.findIndex(layout => layout.command === command);
+        if (index < 0) return;
+        root.currentLayoutCommand = command;
+        if (layoutSwitcherLoader.item)
+            layoutSwitcherLoader.item.selectedIndex = index;
     }
 
     function refreshCurrentLayout() {
@@ -418,7 +422,7 @@ Scope {
 
     GlobalShortcut {
         name: "layoutSwitcherToggle"
-        description: "Choose window layout"
+        description: Translation.tr("Choose window layout")
         onPressed: root.toggle()
     }
 }

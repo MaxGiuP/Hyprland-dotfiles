@@ -8,6 +8,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
 import Quickshell.Io
+import qs.services
 
 // Small shell utilities exposed as real windows. They share the same services
 // as their sidebar versions, so an active timer remains identical everywhere.
@@ -59,7 +60,7 @@ Scope {
 
     UtilityWindow {
         id: calculatorWindow
-        title: "Quickshell Calculator"
+        title: Translation.tr("Quickshell Calculator")
         width: 520
         height: 760
         minimumWidth: 440
@@ -127,7 +128,7 @@ Scope {
 
     UtilityWindow {
         id: dashboardWindow
-        title: "Quickshell System Dashboard"
+        title: Translation.tr("Quickshell System Dashboard")
         width: 980
         height: 760
         minimumWidth: 760
@@ -147,7 +148,7 @@ Scope {
 
     UtilityWindow {
         id: timersWindow
-        title: "Quickshell Timers"
+        title: Translation.tr("Quickshell Timers")
         width: 620
         height: 560
         minimumWidth: 500
@@ -183,7 +184,7 @@ Scope {
                         }
 
                         StyledText {
-                            text: "Timers"
+                            text: Translation.tr("Timers")
                             font.pixelSize: Appearance.font.pixelSize.large
                             font.weight: Font.DemiBold
                             color: Appearance.colors.colOnLayer1
@@ -192,7 +193,7 @@ Scope {
                         Item { Layout.fillWidth: true }
 
                         StyledText {
-                            text: "Space: start/pause   R: reset   L: lap"
+                            text: Translation.tr("Space: start/pause   R: reset   L: lap")
                             color: Appearance.colors.colSubtext
                             font.pixelSize: Appearance.font.pixelSize.small
                         }

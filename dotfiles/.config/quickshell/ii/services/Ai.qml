@@ -256,15 +256,6 @@ Singleton {
     // - api_format: The API format of the model. Can be "openai" or "gemini". Default is "openai".
     // - extraParams: Extra parameters to be passed to the model. This is a JSON object.
     property var models: {
-        "ollama-default": aiModelComponent.createObject(this, {
-            "name": "Ollama Default (llama3.2:3b)",
-            "icon": "linux-symbolic",
-            "description": Translation.tr("Local fallback model"),
-            "homepage": "https://ollama.com",
-            "endpoint": "http://localhost:11434/v1/chat/completions",
-            "model": "llama3.2:3b",
-            "requires_key": false,
-        }),
         "gemini-3-flash-preview": aiModelComponent.createObject(this, {
             "name": "Gemini 3 Flash Preview",
             "icon": "google-gemini-symbolic",

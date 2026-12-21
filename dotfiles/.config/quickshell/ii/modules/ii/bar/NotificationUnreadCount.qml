@@ -5,6 +5,7 @@ import qs.modules.common.widgets
 
 Item {
     id: root
+    property color colText: Appearance.colors.colOnLayer0
     readonly property bool showUnreadCount: Config.options.bar.indicators.notifications.showUnreadCount
     readonly property int badgeHeight: 14
     readonly property int badgeHorizontalPadding: 4
@@ -21,14 +22,14 @@ Item {
         id: notificationIcon
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        text: Notifications.silent ? "notifications_paused" : "notifications"
+        text: Notifications.effectiveSilent ? "notifications_paused" : "notifications"
         iconSize: Appearance.font.pixelSize.larger
-        color: rightSidebarButton.colText
+        color: root.colText
     }
 
     Rectangle {
         id: notifPing
-        visible: !Notifications.silent && Notifications.unread > 0
+        visible: !Notifications.effectiveSilent && Notifications.unread > 0
         anchors {
             right: parent.right
             verticalCenter: parent.verticalCenter

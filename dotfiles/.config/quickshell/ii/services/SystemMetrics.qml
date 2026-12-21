@@ -12,6 +12,39 @@ import Quickshell.Io
 Singleton {
     id: root
 
+    // Enable only after ALL consumers register their effective visibility.
+    // Until then retain legacy sampling, so an unmigrated bar never freezes.
+    property bool demandTrackingEnabled: false
+    property var consumers: []
+    function setConsumerDemand(owner, visible, channels) {
+        if (!owner) return;
+        const next = consumers.filter(entry => entry.owner && entry.owner !== owner);
+        next.push({ owner: owner, visible: !!visible, channels: channels || [] });
+        consumers = next;
+    }
+    function releaseConsumer(owner) {
+        consumers = consumers.filter(entry => entry.owner && entry.owner !== owner);
+    }
+    function hasDemand(channel) {
+        if (!demandTrackingEnabled) return true;
+        return consumers.some(entry => entry.owner && entry.visible && entry.channels.indexOf(channel) >= 0);
+    }
+
+    readonly property bool networkDemand: hasDemand("network")
+    readonly property bool gpuDemand: hasDemand("gpu")
+    onNetworkDemandChanged: {
+        // Do not average traffic over the entire hidden period on resume.
+        lastNetMap = ({});
+        lastNetTimestamp = 0;
+    }
+    onGpuDemandChanged: {
+        if (gpuDemand) Qt.callLater(root.requestGpuRefresh);
+        else {
+            gpuRefreshPending = false;
+            gpuPollTimer.stop();
+        }
+    }
+
     property string gpuId: "0"
     property bool gpuAvailable: false
     property bool gpuDataReady: false
@@ -64,6 +97,7 @@ Singleton {
     signal gpuSample(int utilization, int memoryUsedMB, int memoryTotalMB, bool available)
 
     function requestGpuRefresh() {
+        if (!root.gpuDemand) return;
         if (gpuQuery.running) {
             root.gpuRefreshPending = true;
             return;
@@ -77,7 +111,7 @@ Singleton {
     }
 
     function scheduleNextGpuRefresh() {
-        if (gpuQuery.running)
+        if (gpuQuery.running || !root.gpuDemand)
             return;
         if (root.gpuRefreshPending)
             Qt.callLater(root.requestGpuRefresh);
@@ -99,7 +133,7 @@ Singleton {
         if (mismatch && !root.gpuMismatchNotified) {
             root.gpuMismatchNotified = true;
             Quickshell.execDetached([
-                "notify-send", "--urgency=critical", "--icon=nvidia",
+                "notify-send", "--urgency=critical", "--icon=nvidia", "-a", "Shell",
                 "GPU driver version mismatch",
                 "nvidia-smi failed. Reboot to reload the matching kernel module."
             ]);
@@ -188,7 +222,7 @@ Singleton {
     Timer {
         interval: 1000
         repeat: true
-        running: true
+        running: root.networkDemand
         triggeredOnStart: true
         onTriggered: netDeviceView.reload()
     }

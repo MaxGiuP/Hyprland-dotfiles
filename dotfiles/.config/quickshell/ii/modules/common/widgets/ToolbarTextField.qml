@@ -13,7 +13,7 @@ TextField {
     implicitWidth: 200
     padding: 10
 
-    placeholderTextColor: Appearance.colors.colSubtext
+    placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
     color: Appearance.colors.colOnLayer1
     font {
         family: Appearance.font.family.main

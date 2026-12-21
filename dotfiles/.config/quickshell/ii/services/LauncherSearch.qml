@@ -282,16 +282,16 @@ Singleton {
     function createAppResultObject(entry) {
         const cacheKey = `${entry.id}\u0000${entry.name}\u0000${entry.icon}`;
         const cached = root.appResultCache.get(cacheKey);
-        if (cached)
-            return cached;
+        if (cached?.entry === entry)
+            return cached.result;
 
         const result = resultComp.createObject(root, {
-            type: Translation.tr("App"),
+            type: Qt.binding(() => Translation.tr("App")),
             id: entry.id,
             name: entry.name,
             iconName: entry.icon,
             iconType: LauncherSearchResult.IconType.System,
-            verb: Translation.tr("Open"),
+            verb: Qt.binding(() => Translation.tr("Open")),
             execute: () => {
                 AppLaunch.launchDesktopEntry(entry);
             },
@@ -310,7 +310,8 @@ Singleton {
                 });
             })
         });
-        root.appResultCache.set(cacheKey, result);
+        root.appResultCache.set(cacheKey, {entry, result});
+        cached?.result.destroy();
         return result;
     }
 

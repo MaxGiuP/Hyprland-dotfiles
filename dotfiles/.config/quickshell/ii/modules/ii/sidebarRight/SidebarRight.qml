@@ -1,6 +1,7 @@
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.common.widgets
 import QtQuick
 import Quickshell.Io
 import Quickshell
@@ -55,7 +56,7 @@ Scope {
             PanelWindow {
                 id: panelWindow
                 screen: screenScope.modelData
-                visible: screenScope.panelVisible
+                visible: reveal.mapped
 
                 function hide() {
                     GlobalStates.closeSidebarRight();
@@ -65,9 +66,9 @@ Scope {
                 exclusionMode: ExclusionMode.Normal
                 implicitWidth: root.sidebarWidth
                 WlrLayershell.namespace: "quickshell:sidebarRight"
-                WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+                WlrLayershell.keyboardFocus: reveal.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
                 color: "transparent"
-                mask: Region { item: sidebarContentLoader }
+                mask: Region { item: reveal.open ? sidebarContentLoader : null }
 
                 anchors {
                     top: true
@@ -79,8 +80,6 @@ Scope {
                     target: screenScope
                     function onSidebarOpenChanged() {
                         if (screenScope.sidebarOpen) {
-                            panelUnmapTimer.stop();
-                            screenScope.panelVisible = true;
                             Qt.callLater(() => {
                                 if (!screenScope.sidebarOpen)
                                     return;
@@ -90,10 +89,6 @@ Scope {
                             });
                         } else {
                             GlobalFocusGrab.removeDismissable(panelWindow);
-                            // Keep the surface mapped until the 140 ms slide-out
-                            // finishes, then release its compositor buffers.
-                            screenScope.panelVisible = true;
-                            panelUnmapTimer.restart();
                         }
                     }
                 }
@@ -109,8 +104,8 @@ Scope {
                     // Keep it warm only when requested. Instantiating the full
                     // sidebar tree for every monitor was one of the shell's
                     // largest idle memory costs.
-                    active: screenScope.panelVisible || Config.options.sidebar.keepRightSidebarLoaded
-                    x: root.sidebarWidth
+                    active: reveal.mapped || Config.options.sidebar.keepRightSidebarLoaded
+                    x: Math.round(root.sidebarWidth - (root.sidebarWidth - Appearance.sizes.elevationMargin) * reveal.progress)
                     y: Appearance.sizes.hyprlandGapsOut
                     width: root.sidebarWidth - Appearance.sizes.hyprlandGapsOut - Appearance.sizes.elevationMargin
                     height: Math.max(0, parent.height - 2 * Appearance.sizes.hyprlandGapsOut)

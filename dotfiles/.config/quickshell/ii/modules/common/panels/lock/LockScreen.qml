@@ -351,6 +351,15 @@ Scope {
             return locked ? "locked" : "unlocked";
         }
 
+        // Atomic with respect to QML lock transitions: no external restart race.
+        function recoverGraphics(): string {
+            if (!root.startupInitialized || !lockRecovery.ready || locked || secure)
+                return "deferred";
+            console.warn("[LockScreen] Graphics recovery: unlocked failure exit");
+            Qt.exit(1); // Existing Restart=on-failure supervisor performs recovery.
+            return "accepted";
+        }
+
         function setIdleInhibited(inhibited: bool): void {
             Idle.toggleInhibit(inhibited);
         }
@@ -365,13 +374,13 @@ Scope {
 
     GlobalShortcut {
         name: "lock"
-        description: "Locks the screen"
+        description: Translation.tr("Locks the screen")
         onPressed: { root.lock() }
     }
 
     GlobalShortcut {
         name: "lockFocus"
-        description: "Re-focuses the lock screen. This is because Hyprland after waking up for whatever reason"
+        description: Translation.tr("Re-focuses the lock screen. This is because Hyprland after waking up for whatever reason")
             + "decides to keyboard-unfocus the lock screen"
         onPressed: { lockContext.shouldReFocus(); }
     }

@@ -16,6 +16,15 @@ Singleton {
     property bool sloppySearch: Config.options?.search.sloppy ?? false
     property real scoreThreshold: 0.2
     property list<string> entries: []
+    readonly property var favourites: ClipboardPrivacy.favourites
+    readonly property bool capturePaused: ClipboardPrivacy.preferences.paused ?? false
+    function pin(entry) { ClipboardPrivacy.pin(entry); }
+    function unpin(key) { ClipboardPrivacy.unpin(key); }
+    function copyFavourite(key) { ClipboardPrivacy.copyPin(key); }
+    Connections {
+        target: ClipboardPrivacy
+        function onUpdated() { root.refresh(); }
+    }
     readonly property var preparedEntries: entries.map(a => ({
         name: Fuzzy.prepare(`${a.replace(/^\s*\S+\s+/, "")}`),
         entry: a
@@ -47,7 +56,6 @@ Singleton {
     }
 
     function refresh() {
-        readProc.buffer = []
         readProc.running = true
     }
 
@@ -95,19 +103,14 @@ Singleton {
     }
 
     function deleteEntry(entry) {
-        deleteProc.deleteEntry(entry);
-    }
-
-    Process {
-        id: wipeProc
-        command: [root.cliphistBinary, "wipe"]
-        onExited: (exitCode, exitStatus) => {
-            root.refresh();
-        }
+        if (root.cliphistBinary === "cliphist") ClipboardPrivacy.deleteEntry(entry);
+        else deleteProc.deleteEntry(entry);
     }
 
     function wipe() {
-        wipeProc.running = true;
+        // Never use a broad database wipe: independently stored pins must survive.
+        if (root.cliphistBinary === "cliphist") ClipboardPrivacy.wipeUnpinned();
+        else ClipboardPrivacy.lastError = "Pin-safe wipe is unavailable for this clipboard backend";
     }
 
     Connections {
@@ -131,6 +134,8 @@ Singleton {
         property list<string> buffer: []
 
         command: [root.cliphistBinary, "list"]
+
+        onStarted: readProc.buffer = []
 
         stdout: SplitParser {
             onRead: (line) => {

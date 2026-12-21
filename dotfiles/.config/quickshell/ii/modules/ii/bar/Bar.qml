@@ -290,7 +290,7 @@ Scope {
 
     GlobalShortcut {
         name: "barToggle"
-        description: "Toggles bar on press"
+        description: Translation.tr("Toggles bar on press")
 
         onPressed: {
             GlobalStates.barOpen = !GlobalStates.barOpen;
@@ -299,7 +299,7 @@ Scope {
 
     GlobalShortcut {
         name: "barOpen"
-        description: "Opens bar on press"
+        description: Translation.tr("Opens bar on press")
 
         onPressed: {
             GlobalStates.barOpen = true;
@@ -308,7 +308,7 @@ Scope {
 
     GlobalShortcut {
         name: "barClose"
-        description: "Closes bar on press"
+        description: Translation.tr("Closes bar on press")
 
         onPressed: {
             GlobalStates.barOpen = false;

@@ -7,12 +7,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell.Widgets
 
-/**
- * Material 3 slider. See https://m3.material.io/components/sliders/overview
- * It doesn't exactly match the spec because it does not make sense to have stuff on a computer that fucking huge.
- * Should be at 3/4 scale...
- */
-
+// Material slider with a display-only transition for keyboard and external changes.
 Slider {
     id: root
 
@@ -47,44 +42,46 @@ Slider {
     property real handleMargins: 4
     property real trackDotSize: 3
     property bool usePercentTooltip: true
-    property string tooltipContent: usePercentTooltip ? `${Math.round(((value - from) / (to - from)) * 100)}%` : `${Math.round(value)}`
+    property string tooltipContent: usePercentTooltip ? `${Math.round(position * 100)}%` : `${Math.round(value)}`
     property bool wavy: configuration === StyledSlider.Configuration.Wavy // If true, the progress bar will have a wavy fill effect
     property bool animateWave: true
     property real waveAmplitudeMultiplier: wavy ? 0.5 : 0
     property real waveFrequency: 6
-    property real waveFps: 60
+    property real waveFps: 30
 
     leftPadding: handleMargins
     rightPadding: handleMargins
-    property real effectiveDraggingWidth: width - leftPadding - rightPadding
+    property real effectiveDraggingWidth: Math.max(0, width - leftPadding - rightPadding)
 
     Layout.fillWidth: true
     from: 0
     to: 1
 
-    Behavior on value { // This makes the adjusted value (like volume) shift smoothly
-        SmoothedAnimation {
-            velocity: Appearance.animation.elementMoveFast.velocity
-        }
+    readonly property real displayedPosition: travel.value
+    AnimatedValue {
+        id: travel
+        destination: Number.isFinite(root.visualPosition) ? root.visualPosition : 0
+        enabled: root.visible && !root.pressed
+        duration: 135
     }
 
-    Behavior on handleMargins {
-        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+    AnimatedValue {
+        id: thickness
+        destination: root.handleWidth
+        enabled: root.visible
+        duration: 95
     }
 
     component TrackDot: Rectangle {
         required property real value
-        property real normalizedValue: (value - root.from) / (root.to - root.from)
+        readonly property real normalizedValue: root.to !== root.from ? (value - root.from) / (root.to - root.from) : 0
+        visible: normalizedValue >= 0 && normalizedValue <= 1
         anchors.verticalCenter: parent.verticalCenter
         x: root.handleMargins + (normalizedValue * root.effectiveDraggingWidth) - (root.trackDotSize / 2)
         width: root.trackDotSize
         height: root.trackDotSize
         radius: Appearance.rounding.full
-        color: normalizedValue > root.visualPosition ? root.dotColor : root.dotColorHighlighted
-
-        Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-        }
+        color: normalizedValue > root.displayedPosition ? root.dotColor : root.dotColorHighlighted
     }
 
     MouseArea {
@@ -104,7 +101,7 @@ Slider {
                 verticalCenter: parent.verticalCenter
                 left: parent.left
             }
-            width: root.handleMargins + (root.visualPosition * root.effectiveDraggingWidth) - (root.handleWidth / 2 + root.handleMargins)
+            width: Math.max(0, root.displayedPosition * root.effectiveDraggingWidth - thickness.value / 2)
             height: root.trackWidth
             visible: !root.wavy
             color: root.highlightColor
@@ -114,29 +111,20 @@ Slider {
             bottomRightRadius: root.unsharpenRadius
         }
 
-        WavyLine {
-            id: wavyFill
-            anchors {
-                verticalCenter: parent.verticalCenter
-                left: parent.left
-            }
-            frequency: root.waveFrequency
-            fullLength: root.width
-            color: root.highlightColor
-            amplitudeMultiplier: root.wavy ? 0.5 : 0
-            width: Math.max(0, root.handleMargins + (root.visualPosition * root.effectiveDraggingWidth) - (root.handleWidth / 2 + root.handleMargins))
-            height: root.trackWidth
-            visible: root.wavy
-
-            Connections {
-                target: root
-                function onValueChanged() { wavyFill.requestPaint(); }
-                function onHighlightColorChanged() { wavyFill.requestPaint(); }
-            }
-
-            FrameAnimation {
-                running: root.animateWave && root.wavy
-                onTriggered: wavyFill.requestPaint()
+        // Regular sliders never allocate a Canvas or a wave timer.
+        Loader {
+            active: root.wavy
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            sourceComponent: WavyLine {
+                frequency: root.waveFrequency
+                fullLength: root.width
+                color: root.highlightColor
+                amplitudeMultiplier: root.waveAmplitudeMultiplier
+                animate: root.animateWave
+                fps: root.waveFps
+                width: Math.max(0, root.displayedPosition * root.effectiveDraggingWidth - thickness.value / 2)
+                height: root.trackWidth
             }
         }
 
@@ -146,7 +134,7 @@ Slider {
                 verticalCenter: parent.verticalCenter
                 right: parent.right
             }
-            width: root.handleMargins + ((1 - root.visualPosition) * root.effectiveDraggingWidth) - (root.handleWidth / 2 + root.handleMargins)
+            width: Math.max(0, (1 - root.displayedPosition) * root.effectiveDraggingWidth - thickness.value / 2)
             height: trackWidth
             color: root.trackColor
             topRightRadius: root.trackRadius
@@ -169,16 +157,12 @@ Slider {
     handle: Rectangle {
         id: handle
 
-        implicitWidth: root.handleWidth
+        implicitWidth: thickness.value
         implicitHeight: root.handleHeight
-        x: root.handleMargins + (root.visualPosition * root.effectiveDraggingWidth) - (root.handleWidth / 2)
+        x: root.handleMargins + root.displayedPosition * root.effectiveDraggingWidth - width / 2
         anchors.verticalCenter: parent.verticalCenter
         radius: Appearance.rounding.full
         color: root.handleColor
-
-        Behavior on implicitWidth {
-            animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
-        }
 
         StyledToolTip {
             extraVisibleCondition: root.pressed

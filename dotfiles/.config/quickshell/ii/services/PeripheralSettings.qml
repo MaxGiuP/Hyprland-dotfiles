@@ -17,6 +17,7 @@ Singleton {
     property var touchDevices: []
     property var pendingSettings: ({})
     property bool pendingInitialApply: false
+    property bool devicesRefreshPending: false
     readonly property string persistedHyprConfigPath: `${Directories.config}/hypr/hyprland/peripherals.lua`
     readonly property real mouseSensitivityMin: -1
     readonly property real mouseSensitivityMax: 1
@@ -357,7 +358,9 @@ Singleton {
     }
 
     function refreshDevices() {
-        if (!devicesProc.running)
+        if (devicesProc.running)
+            root.devicesRefreshPending = true;
+        else
             devicesProc.running = true;
     }
 
@@ -394,19 +397,27 @@ Singleton {
         id: devicesProc
         command: ["hyprctl", "-j", "devices"]
 
-        stdout: StdioCollector {
-            id: devicesCollector
+        stdout: StdioCollector { id: devicesCollector }
 
-            onStreamFinished: {
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode === 0 && exitStatus === 0) {
                 try {
-                    const parsed = JSON.parse(devicesCollector.text || "{}");
+                    const parsed = JSON.parse(devicesCollector.text);
+                    if (!Array.isArray(parsed?.mice) || !Array.isArray(parsed?.keyboards))
+                        throw new Error("missing device lists");
+
                     root.devices = parsed;
-                    root.mice = Array.isArray(parsed?.mice) ? parsed.mice : [];
-                    root.keyboards = Array.isArray(parsed?.keyboards) ? parsed.keyboards : [];
+                    root.mice = parsed.mice;
+                    root.keyboards = parsed.keyboards;
                     root.touchDevices = Array.isArray(parsed?.touch) ? parsed.touch : [];
                 } catch (error) {
                     console.warn(`[PeripheralSettings] Failed to parse hyprctl devices: ${error}`);
                 }
+            }
+
+            if (root.devicesRefreshPending) {
+                root.devicesRefreshPending = false;
+                Qt.callLater(root.refreshDevices);
             }
         }
     }
@@ -461,7 +472,8 @@ Singleton {
         target: Hyprland
 
         function onRawEvent(event) {
-            if (event.name === "deviceadded" || event.name === "deviceremoved" || event.name === "configreloaded")
+            if (event.name === "deviceadded" || event.name === "deviceremoved"
+                || event.name === "configreloaded" || event.name === "activelayout")
                 root.refreshDevices();
         }
     }

@@ -59,6 +59,10 @@ Singleton {
     property int settingsSubTabRequest: -1
     property string settingsSectionRequest: ""
     property int settingsNavigationSerial: 0
+    property string sidebarLeftTabRequest: ""
+    property int sidebarLeftNavigationSerial: 0
+    property var kdeConnectFocusRequest: null
+    property int kdeConnectNavigationSerial: 0
     property var barTopClearanceByScreen: ({})
     property var sidebarLeftPinnedReservationByScreen: ({})
 
@@ -408,8 +412,16 @@ Singleton {
     }
 
     function openCalculator(preferredScreen = "") {
-        if (Persistent.ready)
-            Persistent.states.sidebar.leftTab = "calculator"
+        root.openSidebarLeftTab("calculator", preferredScreen)
+    }
+
+    function openSidebarLeftTab(tab, preferredScreen = "") {
+        if (tab) {
+            root.sidebarLeftTabRequest = tab
+            if (Persistent.ready)
+                Persistent.states.sidebar.leftTab = tab
+            root.sidebarLeftNavigationSerial += 1
+        }
         root.openSidebarLeft(preferredScreen)
     }
 

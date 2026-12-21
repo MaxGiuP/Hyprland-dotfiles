@@ -19,8 +19,18 @@ ContentPage {
         && kdeLoader.status === Loader.Ready
         && kdeStoreLoader.status === Loader.Ready
 
+    readonly property bool failed: styleHubLoader.status === Loader.Error
+        || personalisationLoader.status === Loader.Error
+        || shellAppearanceLoader.status === Loader.Error
+        || gtkLoader.status === Loader.Error
+        || gnomeLoader.status === Loader.Error
+        || kdeLoader.status === Loader.Error
+        || kdeStoreLoader.status === Loader.Error
+
     function finishInitialLoadWhenSettled() {
-        if (root.initialRefreshStarted && root.sectionsReady && !DesktopThemeSettings.scanning)
+        // Theme/font discovery is background work, not a page-load dependency.
+        // A slow scanner must not hide already instantiated settings controls.
+        if (root.initialRefreshStarted && root.sectionsReady)
             readyTimer.restart()
     }
 

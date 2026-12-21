@@ -8,6 +8,23 @@ Canvas {
     property color color: Appearance?.colors.colPrimary ?? "#685496"
     property real lineWidth: 4
     property real fullLength: width
+    property real fps: 30
+    property bool animate: false
+    readonly property bool animating: animate && !Appearance.reduceMotion && visible
+        && Window.window?.visible === true && width > lineWidth && height > 0 && fps > 0
+
+    // A short wave does not need a frame callback for every monitor refresh.
+    Timer {
+        running: root.animating
+        interval: Math.max(16, Math.round(1000 / Math.max(1, root.fps)))
+        repeat: true
+        onTriggered: root.requestPaint()
+    }
+    onColorChanged: if (visible) requestPaint()
+    onVisibleChanged: if (visible) requestPaint()
+    onAnimatingChanged: if (visible) requestPaint()
+    onFrequencyChanged: if (visible) requestPaint()
+    onAmplitudeMultiplierChanged: if (visible) requestPaint()
 
     onPaint: {
         const paintWidth = Number(width);
@@ -25,7 +42,7 @@ Canvas {
 
         var amplitude = root.lineWidth * root.amplitudeMultiplier;
         var frequency = root.frequency;
-        var phase = Date.now() / 400.0;
+        var phase = root.animating ? Date.now() / 400.0 : 0;
         var centerY = paintHeight / 2;
 
         ctx.strokeStyle = root.color;

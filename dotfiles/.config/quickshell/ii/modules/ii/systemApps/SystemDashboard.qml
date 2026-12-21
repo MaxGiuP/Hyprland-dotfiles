@@ -26,11 +26,11 @@ Item {
         onTriggered: if (Date.now() - SystemHealth.lastRefresh > 5000) SystemHealth.refresh()
     }
     readonly property var tabs: [
-        { name: "Today", icon: "today" },
-        { name: "Modes", icon: "tune" },
-        { name: "Workspaces", icon: "grid_view" },
-        { name: "Privacy", icon: "shield_lock" },
-        { name: "Widgets", icon: "widgets" }
+        { name: Translation.tr("Today"), icon: "today" },
+        { name: Translation.tr("Modes"), icon: "tune" },
+        { name: Translation.tr("Workspaces"), icon: "grid_view" },
+        { name: Translation.tr("Privacy"), icon: "shield_lock" },
+        { name: Translation.tr("Widgets"), icon: "widgets" }
     ]
 
     function serviceStatusLabel(status) {
@@ -238,7 +238,7 @@ Item {
                         ContentSection {
                             Layout.fillWidth: true
                             icon: "task_alt"
-                            title: "Next up"
+                            title: Translation.tr("Next up")
                             Repeater {
                                 model: UnifiedAgenda.agendaItems.slice(0, 5)
                                 delegate: RowLayout {
@@ -249,7 +249,7 @@ Item {
                                     StyledText { visible: modelData.account.length > 0; text: modelData.account; color: Appearance.colors.colSubtext; font.pixelSize: Appearance.font.pixelSize.smaller }
                                 }
                             }
-                            StyledText { visible: UnifiedAgenda.agendaItems.length === 0; text: "Nothing pending."; color: Appearance.colors.colSubtext }
+                            StyledText { visible: UnifiedAgenda.agendaItems.length === 0; text: Translation.tr("Nothing pending."); color: Appearance.colors.colSubtext }
                         }
                     }
                 }
@@ -269,8 +269,8 @@ Item {
                         ContentSection {
                             Layout.fillWidth: true
                             icon: "tune"
-                            title: "Desktop modes"
-                            description: "Switch power, interruption, idle and shell behaviour together"
+                            title: Translation.tr("Desktop modes")
+                            description: Translation.tr("Switch power, interruption, idle and shell behaviour together")
                             GridLayout {
                                 Layout.fillWidth: true
                                 columns: width < 650 ? 1 : 2
@@ -293,8 +293,8 @@ Item {
                         ContentSection {
                             Layout.fillWidth: true
                             icon: "speaker_group"
-                            title: "Audio scenes"
-                            description: `Current output: ${Audio.currentSinkDisplayName}`
+                            title: Translation.tr("Audio scenes")
+                            description: Translation.tr("Current output: %1").arg(Audio.currentSinkDisplayName)
                             ConfigRow {
                                 uniform: true
                                 Repeater {
@@ -325,14 +325,14 @@ Item {
                         id: atlasColumn
                         width: parent.width
                         spacing: 12
-                        StyledText { text: "Workspace atlas"; font.pixelSize: Appearance.font.pixelSize.huge; font.weight: Font.DemiBold; color: Appearance.colors.colOnLayer0 }
-                        StyledText { text: "Your persistent workspaces are grouped by display bank. Click one to switch."; color: Appearance.colors.colSubtext }
+                        StyledText { text: Translation.tr("Workspace atlas"); font.pixelSize: Appearance.font.pixelSize.huge; font.weight: Font.DemiBold; color: Appearance.colors.colOnLayer0 }
+                        StyledText { text: Translation.tr("Your persistent workspaces are grouped by display bank. Click one to switch."); color: Appearance.colors.colSubtext }
 
                         Repeater {
                             model: [
-                                { name: "Primary • DP-1", start: 1 },
-                                { name: "Secondary • HDMI-A-1", start: 11 },
-                                { name: "TV • HDMI-A-2", start: 21 }
+                                { name: Translation.tr("Primary • DP-1"), start: 1 },
+                                { name: Translation.tr("Secondary • HDMI-A-1"), start: 11 },
+                                { name: Translation.tr("TV • HDMI-A-2"), start: 21 }
                             ]
                             delegate: ContentSection {
                                 required property var modelData
@@ -357,7 +357,7 @@ Item {
                                             contentItem: ColumnLayout {
                                                 anchors.centerIn: parent
                                                 StyledText { Layout.alignment: Qt.AlignHCenter; text: parent.parent.workspaceId; font.weight: Font.DemiBold; color: Appearance.colors.colOnLayer1 }
-                                                StyledText { Layout.alignment: Qt.AlignHCenter; text: `${HyprlandData.hyprlandClientsForWorkspace(parent.parent.workspaceId).length} windows`; font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colSubtext }
+                                                StyledText { Layout.alignment: Qt.AlignHCenter; text: Translation.tr("%1 windows").arg(HyprlandData.hyprlandClientsForWorkspace(parent.parent.workspaceId).length); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colSubtext }
                                             }
                                         }
                                     }
@@ -381,20 +381,20 @@ Item {
                         ContentSection {
                             Layout.fillWidth: true
                             icon: "shield_lock"
-                            title: "Privacy dashboard"
+                            title: Translation.tr("Privacy dashboard")
                             GridLayout {
                                 Layout.fillWidth: true
                                 columns: 2
                                 columnSpacing: 10
                                 rowSpacing: 10
-                                MetricCard { iconName: Privacy.screenSharing ? "screen_share" : "stop_screen_share"; label: "Screen sharing"; value: Privacy.screenSharing ? "Active" : "Inactive"; accent: Privacy.screenSharing ? Appearance.colors.colError : Appearance.colors.colPrimary }
-                                MetricCard { iconName: Privacy.micActive ? "mic" : "mic_off"; label: "Microphone use"; value: Privacy.micActive ? "In use" : "Idle"; accent: Privacy.micActive ? Appearance.colors.colError : Appearance.colors.colPrimary }
+                                MetricCard { iconName: Privacy.screenSharing ? "screen_share" : "stop_screen_share"; label: Translation.tr("Screen sharing"); value: Privacy.screenSharing ? Translation.tr("Active") : Translation.tr("Inactive"); accent: Privacy.screenSharing ? Appearance.colors.colError : Appearance.colors.colPrimary }
+                                MetricCard { iconName: Privacy.micActive ? "mic" : "mic_off"; label: Translation.tr("Microphone use"); value: Privacy.micActive ? Translation.tr("In use") : Translation.tr("Idle"); accent: Privacy.micActive ? Appearance.colors.colError : Appearance.colors.colPrimary }
                             }
                             ConfigRow {
                                 uniform: true
-                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: Audio.micMuted ? "mic_off" : "mic"; text: "Mute microphone"; checked: Audio.micMuted; onClicked: Audio.toggleMicMute() }
-                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: Notifications.silent ? "notifications_off" : "notifications"; text: "Do not disturb"; checked: Notifications.silent; onClicked: Notifications.silent = !Notifications.silent }
-                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: Idle.inhibit ? "bedtime_off" : "bedtime"; text: "Keep awake"; checked: Idle.inhibit; onClicked: Idle.toggleInhibit() }
+                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: Audio.micMuted ? "mic_off" : "mic"; text: Translation.tr("Mute microphone"); checked: Audio.micMuted; onClicked: Audio.toggleMicMute() }
+                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: Notifications.silent ? "notifications_off" : "notifications"; text: Translation.tr("Do not disturb"); checked: Notifications.silent; onClicked: Notifications.silent = !Notifications.silent }
+                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: Idle.inhibit ? "bedtime_off" : "bedtime"; text: Translation.tr("Keep awake"); checked: Idle.inhibit; onClicked: Idle.toggleInhibit() }
                             }
                         }
                     }
@@ -413,20 +413,20 @@ Item {
                         ContentSection {
                             Layout.fillWidth: true
                             icon: "widgets"
-                            title: "Widget studio"
-                            description: "Compose the desktop without opening the full settings app"
+                            title: Translation.tr("Widget studio")
+                            description: Translation.tr("Compose the desktop without opening the full settings app")
                             ConfigRow {
                                 uniform: true
-                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: "schedule"; text: "Desktop clock"; checked: Config.options.background.widgets.clock.enable; onClicked: Config.options.background.widgets.clock.enable = !Config.options.background.widgets.clock.enable }
-                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: "partly_cloudy_day"; text: "Desktop weather"; checked: Config.options.background.widgets.weather.enable; onClicked: Config.options.background.widgets.weather.enable = !Config.options.background.widgets.weather.enable }
-                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: "wb_cloudy"; text: "Bar weather"; checked: Config.options.bar.weather.enable; onClicked: Config.options.bar.weather.enable = !Config.options.bar.weather.enable }
-                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: "dock_to_bottom"; text: "Dock"; checked: Config.options.dock.enable; onClicked: Config.options.dock.enable = !Config.options.dock.enable }
+                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: "schedule"; text: Translation.tr("Desktop clock"); checked: Config.options.background.widgets.clock.enable; onClicked: Config.options.background.widgets.clock.enable = !Config.options.background.widgets.clock.enable }
+                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: "partly_cloudy_day"; text: Translation.tr("Desktop weather"); checked: Config.options.background.widgets.weather.enable; onClicked: Config.options.background.widgets.weather.enable = !Config.options.background.widgets.weather.enable }
+                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: "wb_cloudy"; text: Translation.tr("Bar weather"); checked: Config.options.bar.weather.enable; onClicked: Config.options.bar.weather.enable = !Config.options.bar.weather.enable }
+                                ConfigSwitch { Layout.fillWidth: true; buttonIcon: "dock_to_bottom"; text: Translation.tr("Dock"); checked: Config.options.dock.enable; onClicked: Config.options.dock.enable = !Config.options.dock.enable }
                             }
                             ConfigRow {
                                 uniform: true
-                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "schedule"; mainText: "Cookie clock"; toggled: Config.options.background.widgets.clock.style === "cookie"; onClicked: Config.options.background.widgets.clock.style = "cookie" }
-                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "digital_out_of_home"; mainText: "Digital clock"; toggled: Config.options.background.widgets.clock.style === "digital"; onClicked: Config.options.background.widgets.clock.style = "digital" }
-                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "settings"; mainText: "Full settings"; onClicked: Quickshell.execDetached(["qs", "-p", `${Directories.shellConfigPath}/settings.qml`]) }
+                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "schedule"; mainText: Translation.tr("Cookie clock"); toggled: Config.options.background.widgets.clock.style === "cookie"; onClicked: Config.options.background.widgets.clock.style = "cookie" }
+                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "digital_out_of_home"; mainText: Translation.tr("Digital clock"); toggled: Config.options.background.widgets.clock.style === "digital"; onClicked: Config.options.background.widgets.clock.style = "digital" }
+                                RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "settings"; mainText: Translation.tr("Full settings"); onClicked: Quickshell.execDetached(["qs", "-p", `${Directories.shellConfigPath}/settings.qml`]) }
                             }
                         }
                     }

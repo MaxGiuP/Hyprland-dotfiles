@@ -76,7 +76,7 @@ Singleton {
             "--image", pendingSwitchwallPath,
             "--mode", (pendingSwitchwallDarkMode ? "dark" : "light"),
             "--animation-settled"
-        ])
+        ].concat(FileUtils.isVideoWallpaper(pendingSwitchwallPath) ? [] : ["--theme-only"]))
         pendingSwitchwallPath = ""
     }
 
@@ -133,6 +133,12 @@ Singleton {
     function stageApply(path, darkMode = Appearance.m3colors.darkmode, wallpaperMode = "static") {
         if (!path || path.length === 0) return
         if (path === (Config.options.background.wallpaperPath ?? "")) {
+            // A new selection supersedes the preload even when it selects the
+            // currently displayed image. Late readiness/fallback must not apply
+            // the canceled request after this immediate commit.
+            pendingApplyPath = ""
+            preloadCommitFallbackTimer.stop()
+            preloadCleanupTimer.restart()
             root.commitApply(path, darkMode, wallpaperMode)
             return
         }

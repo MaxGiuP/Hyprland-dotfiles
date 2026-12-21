@@ -146,7 +146,7 @@ Scope { // Scope
 
     GlobalShortcut {
         name: "oskToggle"
-        description: "Toggles on screen keyboard on press"
+        description: Translation.tr("Toggles on screen keyboard on press")
 
         onPressed: {
             GlobalStates.oskOpen = !GlobalStates.oskOpen;
@@ -155,7 +155,7 @@ Scope { // Scope
 
     GlobalShortcut {
         name: "oskOpen"
-        description: "Opens on screen keyboard on press"
+        description: Translation.tr("Opens on screen keyboard on press")
 
         onPressed: {
             GlobalStates.oskOpen = true
@@ -164,7 +164,7 @@ Scope { // Scope
 
     GlobalShortcut {
         name: "oskClose"
-        description: "Closes on screen keyboard on press"
+        description: Translation.tr("Closes on screen keyboard on press")
 
         onPressed: {
             GlobalStates.oskOpen = false

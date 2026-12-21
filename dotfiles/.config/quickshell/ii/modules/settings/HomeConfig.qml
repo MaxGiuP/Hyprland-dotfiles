@@ -1,315 +1,441 @@
+pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import QtQuick.Window
-import Quickshell
-import Quickshell.Services.Pipewire
-import Quickshell.Bluetooth
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import "../ii/sidebarRight/calendar/agenda_dates.js" as AgendaDates
 
 ContentPage {
     id: root
     forceWidth: true
-    baseWidth: 760
-    readonly property bool settingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+    baseWidth: 1010
+    horizontalContentPadding: width < 530 ? 12 : 20
+
     property var settingsHost: null
-
-    readonly property var trackedOutputDevices: Audio.outputDevices.filter(d => d.name !== "qs_mono_out")
-    readonly property var realOutputDevices: Audio.selectableOutputDevices.filter(d => d.name !== "qs_mono_out")
-    readonly property var dashboardAgenda: UnifiedAgenda.agendaItems.slice(0, 7)
-    readonly property var dashboardMail: UnifiedAgenda.recentMail.slice(0, 10)
+    property bool pageActive: true
     property int dashboardTab: 0
-    readonly property var dashboardTabs: [
-        { name: Translation.tr("Overview"), icon: "space_dashboard" },
-        { name: Translation.tr("Agenda"), icon: "event_upcoming" },
-        { name: Translation.tr("Inbox"), icon: "all_inbox" },
-        { name: Translation.tr("Controls"), icon: "tune" },
+    property string taskDraft: ""
+    readonly property color surface: Appearance.m3colors.darkmode
+        ? Appearance.colors.colLayer1 : Qt.tint(Appearance.colors.colLayer0, "#d9ffffff")
+    readonly property color ink: Appearance.m3colors.m3onSurface
+    readonly property color muted: Appearance.m3colors.m3onSurfaceVariant
+    readonly property color accent: Appearance.colors.colPrimary
+    readonly property var tabs: [
+        { id: 0, label: Translation.tr("Overview"), icon: "space_dashboard" },
+        { id: 3, label: Translation.tr("Controls"), icon: "tune" },
+        { id: 1, label: Translation.tr("Agenda"), icon: "event_upcoming" },
+        { id: 2, label: Translation.tr("Inbox"), icon: "all_inbox" }
     ]
+    readonly property var shortcuts: [
+        "display", "peripherals", "personalisation", "language", "notifications", "sidebar-widgets",
+        "apps", "accounts", "accessibility", "privacy", "gaming", "hyprland"
+    ].map(key => SettingsCatalog.pages.find(page => page.id === key)).filter(Boolean)
 
-    function formatAgendaTime(timestamp, allDay = false) {
-        if (!timestamp) return Translation.tr("Any time")
-        const date = new Date(timestamp)
-        const today = new Date()
-        const sameDay = date.getFullYear() === today.getFullYear()
-            && date.getMonth() === today.getMonth()
-            && date.getDate() === today.getDate()
-        const day = sameDay ? Translation.tr("Today") : Translation.locale.toString(date, "ddd d MMM")
-        return allDay ? day : `${day} • ${Translation.locale.toString(date, "HH:mm")}`
+    function navigate(pageId, tab = -1, section = "") {
+        const host = settingsHost ?? Window.window
+        if (host?.applyNavigation)
+            host.applyNavigation(SettingsCatalog.indexOf(pageId), tab, section)
     }
 
-    function formatMailTime(timestamp) {
-        if (!timestamp) return ""
-        const date = new Date(timestamp)
-        const age = Date.now() - timestamp
-        return age < 24 * 60 * 60 * 1000
-            ? Translation.locale.toString(date, "HH:mm")
-            : Translation.locale.toString(date, "d MMM")
+    function dateLabel(item) {
+        if (!item.timestamp) return Translation.tr("Any time")
+        const allDay = !!(item.allDay || item.dateOnly)
+        const date = AgendaDates.displayDate(item.timestamp, allDay)
+        const day = date.toDateString() === new Date().toDateString()
+            ? Translation.tr("Today") : date.toLocaleString(Translation.locale, "ddd d MMM")
+        return allDay ? day : day + " · " + date.toLocaleString(Translation.locale, "HH:mm")
     }
 
-    function navigate(page, subTab = -1, sectionId = "") {
-        const host = root.settingsHost ?? Window.window
-        if (!host)
-            return
-        host.requestedSubTab = subTab
-        host.requestedSectionId = sectionId
-        host.currentPage = typeof page === "string" ? SettingsCatalog.indexOf(page) : page
+    onDashboardTabChanged: contentY = 0
+
+    component LabelText: StyledText {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        color: root.ink
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        font.weight: Font.Medium
     }
 
-    PwObjectTracker {
-        objects: root.trackedOutputDevices
+    component Detail: LabelText {
+        color: root.muted
+        font.pixelSize: Appearance.font.pixelSize.smaller
+        font.weight: Font.Normal
     }
 
-    ContentSection {
-        icon: "space_dashboard"
-        title: Translation.tr("Dashboard")
-        description: `${DateTime.longDate} • ${DateTime.time}`
-
-        SecondaryTabBar {
-            id: dashboardTabBar
-            Layout.fillWidth: true
-            currentIndex: root.dashboardTab
-            onCurrentIndexChanged: root.dashboardTab = currentIndex
-
-            Repeater {
-                model: root.dashboardTabs
-                delegate: SecondaryTabButton {
-                    required property var modelData
-                    buttonText: modelData.name
-                    buttonIcon: modelData.icon
-                }
-            }
+    component Heading: RowLayout {
+        id: heading
+        required property string title
+        property string note: ""
+        Layout.fillWidth: true
+        Layout.topMargin: 8
+        Layout.leftMargin: 3
+        Layout.rightMargin: 3
+        LabelText {
+            text: heading.title
+            font.pixelSize: Appearance.font.pixelSize.larger
+            font.weight: Font.DemiBold
         }
-
-        ConfigRow {
-            visible: root.dashboardTab === 0
-            preferredColumns: 4
-            collapseWidth: 720
-            uniform: true
-
-            HomeStatusButton {
-                iconName: SystemHealth.healthy ? "check_circle" : "monitor_heart"
-                label: Translation.tr("System")
-                value: SystemHealth.healthy ? Translation.tr("Healthy") : Translation.tr("Needs attention")
-                onClicked: root.dashboardTab = 3
-            }
-
-            HomeStatusButton {
-                iconName: "event"
-                label: Translation.tr("Agenda")
-                value: Translation.tr("%1 upcoming").arg(UnifiedAgenda.agendaItems.length)
-                onClicked: root.dashboardTab = 1
-            }
-
-            HomeStatusButton {
-                iconName: UnifiedAgenda.unreadCount > 0 ? "mark_email_unread" : "mail"
-                label: Translation.tr("Mail")
-                value: Translation.tr("%1 unread").arg(UnifiedAgenda.unreadCount)
-                onClicked: root.dashboardTab = 2
-            }
-
-            HomeStatusButton {
-                iconName: "task_alt"
-                label: Translation.tr("Tasks")
-                value: Translation.tr("%1 open").arg(UnifiedAgenda.openLocalTaskCount + UnifiedAgenda.openRemoteTaskCount)
-                onClicked: {
-                    root.dashboardTab = 1
-                    Qt.callLater(() => quickTaskInput.forceActiveFocus())
-                }
-            }
+        Detail {
+            Layout.fillWidth: false
+            Layout.maximumWidth: heading.width * 0.56
+            visible: !!heading.note
+            text: heading.note
+            horizontalAlignment: Text.AlignRight
         }
+    }
 
-        GridLayout {
-            visible: root.dashboardTab <= 2
-            Layout.fillWidth: true
-            columns: root.dashboardTab === 0 && width >= 740 ? 2 : 1
-            columnSpacing: 10
-            rowSpacing: 10
-            uniformCellWidths: true
+    component Grid: GridLayout {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        uniformCellWidths: true
+        columnSpacing: 8
+        rowSpacing: 8
+        columns: width >= 830 ? 3 : width >= 526 ? 2 : 1
+    }
 
-            DashboardPanel {
-                visible: root.dashboardTab === 0 || root.dashboardTab === 1
-                title: Translation.tr("Unified agenda")
-                iconName: "calendar_month"
+    component Action: T.AbstractButton {
+        id: button
+        property bool active: false
+        property color fillColor: root.surface
+        property color foreground: active ? Appearance.colors.colOnPrimary : root.ink
+        property real corner: 14
+        property string detail: ""
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        implicitWidth: implicitContentWidth + leftPadding + rightPadding
+        implicitHeight: Math.max(42, implicitContentHeight + topPadding + bottomPadding)
+        horizontalPadding: 12
+        verticalPadding: 8
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        opacity: enabled ? 1 : 0.56
+        Accessible.name: text
+        Accessible.description: detail
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        background: Rectangle {
+            radius: button.corner
+            color: button.active ? root.accent : button.down ? Appearance.colors.colSecondaryContainer
+                : button.hovered ? Appearance.colors.colLayer1Hover : button.fillColor
+            border.width: button.visualFocus ? 2 : 0
+            border.color: button.active ? Appearance.colors.colOnPrimary : root.accent
+            Behavior on color { ColorAnimation { duration: Appearance.reduceMotion ? 0 : 90 } }
+        }
+    }
 
-                Repeater {
-                    model: root.dashboardAgenda.slice(0, root.dashboardTab === 0 ? 3 : 7)
-                    delegate: Rectangle {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        implicitHeight: 48
-                        radius: Appearance.rounding.small
-                        color: Appearance.colors.colLayer2
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 6
-                            spacing: 8
-
-                            MaterialSymbol {
-                                text: modelData.kind === "event" ? "event" : modelData.source === "mail" ? "forward_to_inbox" : "check_box_outline_blank"
-                                iconSize: 18
-                                color: modelData.kind === "event" ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
-                                StyledText { Layout.fillWidth: true; text: modelData.title; color: Appearance.colors.colOnLayer1; elide: Text.ElideRight; font.weight: Font.Medium }
-                                StyledText { Layout.fillWidth: true; text: `${root.formatAgendaTime(modelData.timestamp, modelData.allDay)}${modelData.account ? ` • ${modelData.account}` : ""}`; color: Appearance.colors.colSubtext; font.pixelSize: Appearance.font.pixelSize.smaller; elide: Text.ElideRight }
-                            }
-
-                            RippleButton {
-                                visible: modelData.kind === "event" && !UnifiedAgenda.hasTaskForExternalId(`event:${modelData.externalId}`)
-                                implicitWidth: 32
-                                implicitHeight: 32
-                                buttonRadius: Appearance.rounding.full
-                                onClicked: UnifiedAgenda.addEventAsTask(modelData)
-                                contentItem: MaterialSymbol { anchors.centerIn: parent; text: "playlist_add"; iconSize: 18; color: Appearance.colors.colOnLayer1 }
-                            }
-                        }
-                    }
+    component Link: Action {
+        id: link
+        required property string symbol
+        property bool emphasized: false
+        property bool selected: false
+        Layout.fillHeight: true
+        verticalPadding: 12
+        ToolTip.visible: (hovered || visualFocus) && (name.truncated || subtitle.truncated)
+        ToolTip.delay: 420
+        ToolTip.text: [text, detail].filter(Boolean).join("\n")
+        contentItem: RowLayout {
+            spacing: 10
+            Rectangle {
+                Layout.preferredWidth: link.emphasized ? 38 : 24
+                Layout.preferredHeight: link.emphasized ? 38 : 24
+                radius: 13
+                color: link.emphasized ? Appearance.colors.colSecondaryContainer : "transparent"
+                scale: link.down ? 0.92 : link.hovered || link.visualFocus ? 1.07 : 1
+                Behavior on scale {
+                    NumberAnimation { duration: Appearance.reduceMotion ? 0 : 115; easing.type: Easing.OutCubic }
                 }
-
-                StyledText {
-                    visible: root.dashboardAgenda.length === 0
-                    Layout.fillWidth: true
-                    text: UnifiedAgenda.loading ? Translation.tr("Refreshing agenda…") : Translation.tr("Nothing upcoming")
-                    horizontalAlignment: Text.AlignHCenter
-                    color: Appearance.colors.colSubtext
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: link.symbol
+                    iconSize: 21
+                    color: link.emphasized ? Appearance.colors.colOnSecondaryContainer : root.accent
                 }
             }
-
-            DashboardPanel {
-                visible: root.dashboardTab === 0 || root.dashboardTab === 2
-                title: Translation.tr("Unified inbox")
-                iconName: "all_inbox"
-
-                Repeater {
-                    model: root.dashboardMail.slice(0, root.dashboardTab === 0 ? 3 : 10)
-                    delegate: Rectangle {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        implicitHeight: 48
-                        radius: Appearance.rounding.small
-                        color: modelData.read ? Appearance.colors.colLayer1 : Appearance.colors.colSecondaryContainer
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 6
-                            spacing: 8
-
-                            MaterialSymbol { text: modelData.starred ? "star" : modelData.read ? "mail" : "mark_email_unread"; iconSize: 18; color: modelData.read ? Appearance.colors.colSubtext : Appearance.colors.colOnSecondaryContainer }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
-                                StyledText { Layout.fillWidth: true; text: modelData.title; color: modelData.read ? Appearance.colors.colOnLayer1 : Appearance.colors.colOnSecondaryContainer; elide: Text.ElideRight; font.weight: modelData.read ? Font.Normal : Font.DemiBold }
-                                StyledText { Layout.fillWidth: true; text: `${modelData.author || modelData.provider} • ${modelData.account}`; color: modelData.read ? Appearance.colors.colSubtext : Appearance.colors.colOnSecondaryContainer; font.pixelSize: Appearance.font.pixelSize.smaller; elide: Text.ElideRight }
-                            }
-
-                            StyledText { text: root.formatMailTime(modelData.timestamp); color: Appearance.colors.colSubtext; font.pixelSize: Appearance.font.pixelSize.smaller }
-
-                            RippleButton {
-                                implicitWidth: 32
-                                implicitHeight: 32
-                                buttonRadius: Appearance.rounding.full
-                                enabled: !UnifiedAgenda.hasTaskForExternalId(`mail:${modelData.accountId}:${modelData.id}`)
-                                onClicked: UnifiedAgenda.addMailAsTask(modelData)
-                                contentItem: MaterialSymbol { anchors.centerIn: parent; text: parent.enabled ? "add_task" : "task_alt"; iconSize: 18; color: Appearance.colors.colOnLayer1 }
-                            }
-                        }
-                    }
-                }
-
-                StyledText {
-                    visible: root.dashboardMail.length === 0
-                    Layout.fillWidth: true
-                    text: UnifiedAgenda.mailError || Translation.tr("No indexed messages")
-                    horizontalAlignment: Text.AlignHCenter
-                    color: UnifiedAgenda.mailError ? Appearance.colors.colError : Appearance.colors.colSubtext
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 2
+                LabelText {
+                    id: name
+                    text: link.text
                     wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    font.weight: Font.DemiBold
+                }
+                Detail {
+                    id: subtitle
+                    visible: !!text
+                    text: link.detail
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                }
+            }
+            MaterialSymbol { text: link.selected ? "check_circle" : "chevron_right"; color: link.selected ? root.accent : root.muted; iconSize: 18 }
+        }
+    }
+
+    component Command: Action {
+        id: command
+        required property string symbol
+        property bool compact: false
+        property bool stateful: false
+        horizontalPadding: 8
+        corner: 13
+        Accessible.checkable: stateful
+        Accessible.checked: stateful && active
+        ToolTip.visible: (hovered || visualFocus) && (compact || label.truncated || !!detail)
+        ToolTip.delay: 420
+        ToolTip.text: detail || text
+        contentItem: Item {
+            implicitWidth: body.implicitWidth
+            implicitHeight: body.implicitHeight
+            RowLayout {
+                id: body
+                anchors.centerIn: parent
+                width: Math.min(parent.width, implicitWidth)
+                spacing: 7
+                MaterialSymbol {
+                    visible: !!command.symbol
+                    text: command.symbol
+                    iconSize: 19
+                    color: command.active ? command.foreground : root.accent
+                }
+                LabelText {
+                    id: label
+                    visible: !command.compact
+                    text: command.text
+                    color: command.foreground
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    horizontalAlignment: Text.AlignHCenter
                 }
             }
         }
+    }
 
+    component Record: Rectangle {
+        id: record
+        required property string symbol
+        property bool added: false
+        property bool unread: false
+        required property string text
+        required property string detail
+        required property string actionName
+        signal addRequested()
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        implicitHeight: recordRow.implicitHeight + 12
+        radius: 14
+        color: root.surface
         RowLayout {
-            visible: root.dashboardTab === 1
-            Layout.fillWidth: true
-            spacing: 8
-
-            MaterialTextField {
-                id: quickTaskInput
+            id: recordRow
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 6
+            spacing: 10
+            MaterialSymbol { text: record.symbol; iconSize: 20; color: record.unread ? root.accent : root.muted }
+            ColumnLayout {
                 Layout.fillWidth: true
-                placeholderText: Translation.tr("Add a task to the unified agenda")
-                onAccepted: {
-                    if (text.trim().length > 0) {
-                        Todo.addTask(text.trim())
-                        text = ""
+                Layout.minimumWidth: 0
+                spacing: 2
+                LabelText { text: record.text; font.weight: record.unread ? Font.DemiBold : Font.Medium }
+                Detail { text: record.detail }
+            }
+            Command {
+                objectName: record.actionName
+                Layout.fillWidth: false
+                implicitWidth: 40
+                implicitHeight: 40
+                fillColor: "transparent"
+                symbol: record.added ? "task_alt" : "add_task"
+                text: record.added ? Translation.tr("Done") : Translation.tr("Add as task")
+                Accessible.description: record.text
+                compact: true
+                enabled: !record.added
+                onClicked: record.addRequested()
+            }
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        spacing: 10
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: tabsGrid.implicitHeight + 8
+            radius: 17
+            color: Qt.alpha(Appearance.m3colors.m3outline, 0.12)
+            Grid {
+                id: tabsGrid
+                anchors.fill: parent
+                anchors.margins: 4
+                columns: width < 454 ? 2 : 4
+                columnSpacing: 3
+                rowSpacing: 3
+                Repeater {
+                    id: tabButtons
+                    model: root.tabs
+                    delegate: Command {
+                        required property var modelData
+                        required property int index
+                        objectName: "home_tab_" + modelData.id
+                        text: modelData.label
+                        symbol: width > 145 ? modelData.icon : ""
+                        active: root.dashboardTab === modelData.id
+                        fillColor: "transparent"
+                        stateful: true
+                        implicitHeight: 38
+                        onClicked: root.dashboardTab = modelData.id
+                        function move(delta) {
+                            const item = tabButtons.itemAt((index + delta + tabButtons.count) % tabButtons.count)
+                            item.forceActiveFocus(Qt.TabFocusReason)
+                            item.click()
+                        }
+                        Keys.onLeftPressed: move(-1)
+                        Keys.onRightPressed: move(1)
                     }
                 }
             }
+        }
 
-            DialogButton {
-                buttonText: Translation.tr("Add")
-                enabled: quickTaskInput.text.trim().length > 0
-                onClicked: {
-                    Todo.addTask(quickTaskInput.text.trim())
-                    quickTaskInput.text = ""
+        Heading {
+            visible: root.dashboardTab === 0
+            title: Translation.tr("At a glance")
+            note: width > 520 ? DateTime.longDate + " · " + DateTime.time : DateTime.time
+        }
+
+        Grid {
+            visible: root.dashboardTab === 0
+            columns: width >= 930 ? 4 : width >= 420 ? 2 : 1
+            Link {
+                objectName: "home_network"
+                emphasized: true
+                symbol: Network.wifi && Network.wifiEnabled
+                    ? (Network.wifiStatus === "connected" ? "wifi" : "signal_wifi_bad")
+                    : Network.ethernet ? "lan" : Network.wifiEnabled ? "wifi_find" : "wifi_off"
+                text: Translation.tr("Network")
+                detail: Network.wifi && Network.wifiEnabled ? (Network.networkName || Translation.tr("Connected"))
+                    : Network.ethernet ? Translation.tr("Ethernet connected")
+                    : Network.wifiEnabled ? Translation.tr("Not connected") : Translation.tr("Off")
+                onClicked: root.navigate("connectivity", 0, "networks")
+            }
+            Link {
+                objectName: "home_bluetooth"
+                emphasized: true
+                text: Translation.tr("Bluetooth")
+                symbol: BluetoothStatus.connected ? "bluetooth_connected" : BluetoothStatus.enabled ? "bluetooth" : "bluetooth_disabled"
+                detail: BluetoothStatus.connected ? (BluetoothStatus.firstActiveDevice?.name || Translation.tr("Connected"))
+                    : BluetoothStatus.enabled ? Translation.tr("Ready") : Translation.tr("Off")
+                onClicked: root.navigate("connectivity", 1, "devices")
+            }
+            Link {
+                objectName: "home_sound"
+                emphasized: true
+                text: Translation.tr("Audio")
+                symbol: Audio.muted ? "volume_off" : "volume_up"
+                detail: Audio.currentSinkDisplayName
+                onClicked: root.navigate("audio")
+            }
+            Link {
+                objectName: "home_health"
+                emphasized: true
+                text: Translation.tr("System")
+                symbol: SystemHealth.healthy ? "check_circle" : "monitor_heart"
+                detail: SystemHealth.healthy ? Translation.tr("Healthy")
+                    : SystemHealth.refreshing && !SystemHealth.lastRefresh ? Translation.tr("Checking…") : Translation.tr("Needs attention")
+                onClicked: root.navigate("system", 3)
+            }
+        }
+
+        Heading {
+            visible: root.dashboardTab === 3
+            title: Translation.tr("Quick controls")
+        }
+        Grid {
+            visible: root.dashboardTab === 0 || root.dashboardTab === 3
+            id: switches
+            readonly property bool textOnly: columns === 3 && width < 676
+            columns: width >= 576 ? 3 : 1
+            Command {
+                objectName: "home_quiet"
+                text: Translation.tr("Do not disturb")
+                symbol: switches.textOnly ? "" : Notifications.silent ? "notifications_off" : "notifications"
+                stateful: true
+                active: Notifications.silent
+                onClicked: Notifications.silent = !Notifications.silent
+            }
+            Command {
+                objectName: "home_mic"
+                text: Translation.tr("Mute microphone")
+                symbol: switches.textOnly ? "" : Audio.micMuted ? "mic_off" : "mic"
+                stateful: true
+                active: Audio.micMuted
+                onClicked: Audio.toggleMicMute()
+            }
+            Command {
+                objectName: "home_awake"
+                text: Translation.tr("Keep awake")
+                symbol: switches.textOnly ? "" : Idle.inhibit ? "bedtime_off" : "bedtime"
+                stateful: true
+                active: Idle.inhibit
+                onClicked: Idle.toggleInhibit()
+            }
+        }
+        Heading {
+            visible: root.dashboardTab === 0
+            title: Translation.tr("Common settings")
+        }
+        Grid {
+            visible: root.dashboardTab === 0
+            Repeater {
+                model: root.shortcuts
+                delegate: Link {
+                    required property var modelData
+                    objectName: "home_" + modelData.id
+                    symbol: modelData.icon
+                    text: modelData.displayName
+                    detail: modelData.description
+                    onClicked: root.navigate(modelData.id)
                 }
             }
-
         }
-
-        ConfigRow {
-            visible: root.dashboardTab <= 2
-            uniform: true
-            RippleButtonWithIcon { visible: root.dashboardTab === 0 || root.dashboardTab === 2; Layout.fillWidth: true; materialIcon: "mail"; mainText: Translation.tr("Open mail"); onClicked: UnifiedAgenda.openMail() }
-            RippleButtonWithIcon { visible: root.dashboardTab === 0 || root.dashboardTab === 2; Layout.fillWidth: true; materialIcon: "edit"; mainText: Translation.tr("Compose"); onClicked: UnifiedAgenda.openCompose() }
-            RippleButtonWithIcon { visible: root.dashboardTab === 0 || root.dashboardTab === 1; Layout.fillWidth: true; materialIcon: "calendar_month"; mainText: Translation.tr("Open calendar"); onClicked: UnifiedAgenda.openCalendar() }
-            RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "manage_accounts"; mainText: Translation.tr("Connected accounts"); onClicked: root.navigate("accounts") }
-            RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "refresh"; mainText: Translation.tr("Refresh all"); onClicked: UnifiedAgenda.refresh() }
+        Loader {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            visible: active
+            active: root.pageActive && root.dashboardTab !== 0
+            sourceComponent: root.dashboardTab === 3 ? modes : correspondence
         }
+    }
 
-        DashboardPanel {
-            visible: root.dashboardTab === 3
-            iconName: "tune"
-            title: Translation.tr("Desktop modes and privacy")
-
-            StyledText {
-                Layout.fillWidth: true
-                text: Translation.tr("Apply a scene or change interruption controls without leaving Settings")
-                color: Appearance.colors.colSubtext
-                wrapMode: Text.Wrap
-            }
-
-            GridLayout {
-                Layout.fillWidth: true
-                columns: width < 700 ? 2 : 3
-                columnSpacing: 8
-                rowSpacing: 8
-                uniformCellWidths: true
-
+    Component {
+        id: modes
+        ColumnLayout {
+            spacing: 10
+            Heading { title: Translation.tr("Desktop modes") }
+            Grid {
                 Repeater {
                     model: DesktopModes.modes
-                    delegate: RippleButtonWithIcon {
+                    delegate: Link {
                         required property var modelData
-                        Layout.fillWidth: true
-                        materialIcon: modelData.icon
-                        mainText: modelData.name
-                        toggled: DesktopModes.currentMode === modelData.id
+                        objectName: "home_mode_" + modelData.id
+                        text: modelData.name
+                        detail: modelData.detail
+                        symbol: modelData.icon
+                        selected: DesktopModes.currentMode === modelData.id
+                        Accessible.checkable: true
+                        Accessible.checked: selected
+                        fillColor: selected ? Appearance.colors.colSecondaryContainer : root.surface
                         onClicked: DesktopModes.apply(modelData.id)
                     }
                 }
-            }
-
-            ConfigRow {
-                uniform: true
-                ConfigSwitch { Layout.fillWidth: true; buttonIcon: Notifications.silent ? "notifications_off" : "notifications"; text: Translation.tr("Do not disturb"); checked: Notifications.silent; onClicked: Notifications.silent = !Notifications.silent }
-                ConfigSwitch { Layout.fillWidth: true; buttonIcon: Audio.micMuted ? "mic_off" : "mic"; text: Translation.tr("Mute microphone"); checked: Audio.micMuted; onClicked: Audio.toggleMicMute() }
-                ConfigSwitch { Layout.fillWidth: true; buttonIcon: Idle.inhibit ? "bedtime_off" : "bedtime"; text: Translation.tr("Keep awake"); checked: Idle.inhibit; onClicked: Idle.toggleInhibit() }
             }
         }
     }
@@ -932,17 +1058,113 @@ ContentPage {
         border.color: Appearance.colors.colOutlineVariant
 
         ColumnLayout {
-            id: panelColumn
-            anchors.fill: parent
-            anchors.margins: 10
-            spacing: 6
+            id: records
+            readonly property bool inbox: root.dashboardTab === 2
+            spacing: 8
+            Grid {
+                columns: width >= (records.inbox ? 820 : 608) ? (records.inbox ? 4 : 3) : width >= 430 ? 2 : 1
+                Command {
+                    text: records.inbox ? Translation.tr("Open mail") : Translation.tr("Open calendar")
+                    symbol: records.inbox ? "mail" : "calendar_month"
+                    onClicked: records.inbox ? UnifiedAgenda.openMail() : UnifiedAgenda.openCalendar()
+                }
+                Command {
+                    visible: records.inbox
+                    text: Translation.tr("Compose")
+                    symbol: "edit"
+                    onClicked: UnifiedAgenda.openCompose()
+                }
+                Command {
+                    text: Translation.tr("Connected accounts")
+                    symbol: "manage_accounts"
+                    onClicked: root.navigate("accounts")
+                }
+                Command {
+                    text: Translation.tr("Refresh all")
+                    symbol: "refresh"
+                    enabled: !UnifiedAgenda.loading
+                    onClicked: UnifiedAgenda.refresh()
+                }
+            }
 
+            Heading {
+                title: records.inbox ? Translation.tr("Inbox") : Translation.tr("Events")
+                note: records.inbox ? Translation.tr("%1 unread").arg(UnifiedAgenda.unreadCount)
+                    : Translation.tr("%1 days").arg(UnifiedAgenda.upcomingDays)
+            }
+            Repeater {
+                model: records.inbox ? UnifiedAgenda.recentMail.slice(0,10) : UnifiedAgenda.upcomingEvents.slice(0,7)
+                delegate: Record {
+                    required property var modelData
+                    actionName: records.inbox ? "home_mailRow" : "home_eventRow"
+                    text: modelData.title
+                    symbol: !records.inbox ? "event" : modelData.starred ? "star" : modelData.read ? "mail" : "mark_email_unread"
+                    unread: records.inbox && !modelData.read
+                    detail: [records.inbox ? modelData.author || modelData.provider : "", root.dateLabel(modelData), modelData.account].filter(Boolean).join(" · ")
+                    added: UnifiedAgenda.hasTaskForExternalId(records.inbox
+                        ? "mail:" + modelData.accountId + ":" + modelData.id : "event:" + modelData.externalId)
+                    onAddRequested: records.inbox ? UnifiedAgenda.addMailAsTask(modelData) : UnifiedAgenda.addEventAsTask(modelData)
+                }
+            }
+            Detail {
+                visible: (records.inbox ? UnifiedAgenda.recentMail : UnifiedAgenda.upcomingEvents).length === 0
+                text: UnifiedAgenda.loading ? Translation.tr("Refreshing agenda…")
+                    : UnifiedAgenda.mailError ? Translation.tr("QuickMail is unavailable.")
+                    : records.inbox ? Translation.tr("No indexed messages") : Translation.tr("No upcoming events")
+                wrapMode: Text.Wrap
+            }
+            Heading {
+                visible: !records.inbox
+                title: Translation.tr("Tasks")
+                note: Translation.tr("%1 open").arg(UnifiedAgenda.openLocalTaskCount + UnifiedAgenda.openRemoteTaskCount)
+            }
             RowLayout {
+                visible: !records.inbox
                 Layout.fillWidth: true
-                MaterialSymbol { text: dashboardPanel.iconName; iconSize: 20; color: Appearance.colors.colPrimary }
-                StyledText { Layout.fillWidth: true; text: dashboardPanel.title; color: Appearance.colors.colOnLayer1; font.weight: Font.DemiBold }
+                MaterialTextField {
+                    id: input
+                    objectName: "home_quickTask"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    placeholderText: Translation.tr("Add a task…")
+                    text: root.taskDraft
+                    onTextChanged: if (root.taskDraft !== text) root.taskDraft = text
+                    onAccepted: submit()
+                    function submit() {
+                        if (!text.trim()) return
+                        Todo.addTask(text.trim())
+                        clear()
+                    }
+                }
+                Command {
+                    Layout.fillWidth: false
+                    symbol: "add"
+                    text: Translation.tr("Add")
+                    compact: records.width < 430
+                    enabled: !!input.text.trim()
+                    onClicked: input.submit()
+                }
+            }
+            Repeater {
+                model: records.inbox ? [] : UnifiedAgenda.agendaItems.filter(item => item.kind === "task").slice(0,7)
+                delegate: Rectangle {
+                    id: task
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: taskRow.implicitHeight + 20
+                    radius: 14
+                    color: root.surface
+                    RowLayout {
+                        id: taskRow
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 10
+                        MaterialSymbol { text: "check_box_outline_blank"; color: root.muted; iconSize: 19 }
+                        LabelText { text: task.modelData.title }
+                        Detail { Layout.fillWidth: false; Layout.maximumWidth: task.width * 0.4; text: root.dateLabel(task.modelData) }
+                    }
+                }
             }
         }
     }
-
 }

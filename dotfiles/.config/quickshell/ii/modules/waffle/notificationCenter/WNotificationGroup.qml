@@ -14,7 +14,19 @@ MouseArea {
 
     required property var notificationGroup
     readonly property var notifications: notificationGroup?.notifications ?? []
+    readonly property var latest: root.notifications[root.notifications.length - 1] ?? null
     property bool expanded: false
+    cursorShape: (root.latest && Notifications.canActivateNotification(root.latest.notificationId))
+        ? Qt.PointingHandCursor
+        : Qt.ArrowCursor
+
+    onClicked: mouse => {
+        if (mouse.button === Qt.LeftButton && root.latest) {
+            const wasPopup = root.latest.popup ?? false;
+            if (Notifications.activateNotification(root.latest.notificationId, root) && wasPopup)
+                Notifications.timeoutNotification(root.latest.notificationId);
+        }
+    }
 
     implicitWidth: contentLayout.implicitWidth
     implicitHeight: contentLayout.implicitHeight

@@ -9,6 +9,32 @@ ContentSection {
         icon: "tune"
         title: Translation.tr("Shell appearance quick controls")
 
+        ContentSubsection {
+            title: Translation.tr("Desktop effects")
+            ConfigSelectionArray {
+                currentValue: Config.options.appearance.effects.preset
+                onSelected: newValue => Config.options.appearance.effects.preset = newValue
+                options: [
+                    { displayName: Translation.tr("Balanced"), icon: "balance", value: "balanced" },
+                    { displayName: Translation.tr("Full glass"), icon: "blur_on", value: "fullGlass" }
+                ]
+            }
+            StyledText {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Appearance.m3colors.m3onSurfaceVariant
+                font.pixelSize: Appearance.font.pixelSize.small
+                text: Translation.tr("Balanced uses lighter blur. Full glass restores richer blur. Both keep animations; Reduce motion remains a separate accessibility preference.")
+            }
+            StyledText {
+                Layout.fillWidth: true
+                visible: DesktopEffects.lastError.length > 0
+                text: DesktopEffects.lastError
+                color: Appearance.m3colors.m3error
+                wrapMode: Text.WordWrap
+            }
+        }
+
         ConfigRow {
 uniform: true
 

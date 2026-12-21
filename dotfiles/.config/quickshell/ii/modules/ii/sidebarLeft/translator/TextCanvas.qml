@@ -1,37 +1,31 @@
-import qs.services
+import QtQuick
+import QtQuick.Controls.Basic as Basic
+import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.common.functions
-import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
 
 Rectangle {
     id: root
-    property bool isInput: true // true for input, false for output
-    property string placeholderText
-    property string text: ""
-    property var inputTextArea: isInput ? inputLoader.item : undefined
-    readonly property string displayedText: isInput ? inputLoader.item.text : 
-        root.text.length > 0 ? outputLoader.item.text : ""
-    override default property alias actionButtons: actions.data
+    property bool isInput: true
+    property alias field: area
+    property alias actions: toolbar.data
+    property real maxHeight: 260
     Layout.fillWidth: true
-    implicitHeight: Math.max(150, inputColumn.implicitHeight)
-    color: Appearance.colors.colLayer2
-    radius: Appearance.rounding.normal
-    clip: true
-
-    signal inputTextChanged(); // Signal emitted when text changes
+    Layout.minimumWidth: 0
+    implicitHeight: column.implicitHeight + 18
+    radius: 18
+    color: !isInput ? Qt.tint(Appearance.colors.colLayer0, Qt.alpha(Appearance.colors.colPrimary, 0.095))
+        : Appearance.m3colors.darkmode ? Appearance.colors.colLayer2 : Qt.tint(Appearance.colors.colLayer0, "#c9ffffff")
+    border.width: area.activeFocus ? 1 : 0
+    border.color: Appearance.colors.colPrimary
 
     ColumnLayout {
-        id: inputColumn
+        id: column
         anchors.fill: parent
-        spacing: 0
-
-        Loader {
-            id: inputLoader
-            active: root.isInput
-            visible: root.isInput
+        anchors.margins: 9
+        spacing: 6
+        Basic.ScrollView {
+            id: scroll
             Layout.fillWidth: true
             sourceComponent: StyledTextArea { // Input area
                 id: inputTextArea
@@ -39,50 +33,22 @@ Rectangle {
                 placeholderText: root.placeholderText
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colOnLayer1
-                padding: 15
+                font.family: Appearance.font?.family?.main ?? Qt.application.font.family
+                font.pixelSize: root.isInput ? 18 : 20
+                font.weight: root.isInput ? Font.Normal : Font.Medium
+                padding: 7
+                color: Appearance.m3colors.m3onSurface
+                placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
+                selectionColor: Appearance.colors.colPrimary
+                selectedTextColor: Appearance.colors.colOnPrimary
+                Accessible.name: placeholderText
                 background: null
-                onTextChanged: root.inputTextChanged()
             }
         }
-
-        Loader {
-            id: outputLoader
-            active: !root.isInput
-            visible: !root.isInput
+        RowLayout {
+            id: toolbar
             Layout.fillWidth: true
-            sourceComponent: StyledText { // Output area
-                id: outputTextArea
-                padding: 15
-                wrapMode: Text.Wrap
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: root.text.length > 0 ? Appearance.colors.colOnLayer1 : Appearance.colors.colSubtext
-                text: root.text.length > 0 ? root.text : root.placeholderText
-            }
-        }
-
-        Item { Layout.fillHeight: true } 
-
-        RowLayout { // Status row
-            Layout.fillWidth: true
-            Layout.margins: 10
-            spacing: 10
-
-            Loader {
-                active: root.isInput
-                visible: root.isInput
-                Layout.leftMargin: 10
-                sourceComponent: Text {
-                    text: Translation.tr("%1 characters").arg(inputLoader.item.text.length)
-                    color: Appearance.colors.colOnLayer1
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                }
-            }
-            Item { Layout.fillWidth: true }
-            ButtonGroup {
-                id: actions
-            }
+            spacing: 3
         }
     }
 }

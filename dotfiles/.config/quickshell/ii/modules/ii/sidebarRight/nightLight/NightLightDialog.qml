@@ -1,6 +1,7 @@
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.ii.sidebarRight
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import QtQuick
@@ -11,7 +12,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 
-WindowDialog {
+SidebarDialog {
     id: root
     property var screen: root.QsWindow.window?.screen
     property var brightnessMonitor: Brightness.getMonitorForScreen(screen)

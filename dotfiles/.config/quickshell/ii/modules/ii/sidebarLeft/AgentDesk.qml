@@ -12,39 +12,23 @@ FocusScope {
     required property var scopeRoot
     focus: true
 
-    readonly property var sessions: HyprlandData.windowList.filter(window => {
-        const windowClass = `${window?.class ?? ""}`.toLowerCase();
-        const title = `${window?.title ?? ""}`;
-        const terminal = windowClass.indexOf("kitty") !== -1
-            || windowClass.indexOf("foot") !== -1
-            || windowClass.indexOf("alacritty") !== -1
-            || windowClass.indexOf("wezterm") !== -1;
-        return terminal && (title.indexOf(` | ${SystemInfo.username}`) !== -1
-            || /(^|\s)(codex|claude code|gemini cli)(\s|$)/i.test(title));
-    }).sort((left, right) => {
-        const activityDifference = Number(root.isWorking(right)) - Number(root.isWorking(left));
-        if (activityDifference !== 0)
-            return activityDifference;
-        const workspaceDifference = Number(left?.workspace?.id ?? 0) - Number(right?.workspace?.id ?? 0);
-        if (workspaceDifference !== 0)
-            return workspaceDifference;
-        return root.cleanTitle(left).localeCompare(root.cleanTitle(right));
+    property string selectedProvider: "hermes"
+    readonly property var selectedInfo: discovery.providers.find(p => p.id === selectedProvider) ?? ({})
+    readonly property var sessions: discovery.sessions.map(agent => {
+        const window = agent.kind === "child" ? null : HyprlandData.windowList.find(w => (agent.ancestors ?? [agent.pid]).indexOf(Number(w.pid)) !== -1);
+        return Object.assign({}, agent, {address: window?.address ?? "", workspace: window?.workspace ?? {}});
     })
-    readonly property int workingCount: sessions.filter(session => root.isWorking(session)).length
-    readonly property int waitingCount: Math.max(0, sessions.length - workingCount)
-
-    function isWorking(session) {
-        return /^[\u2800-\u28ff]/.test(`${session?.title ?? ""}`.trim());
+    readonly property int workingCount: sessions.filter(s => s.status === "working").length
+    readonly property int waitingCount: sessions.filter(s => s.status === "waiting").length
+    AgentDeskDiscovery { id: discovery; active: root.visible && (root.scopeRoot?.visible ?? false) }
+    function isWorking(session) { return session.status === "working"; }
+    function cleanTitle(session) { return Translation.tr(session.provider) + (session.kind === "child" ? " · " + Translation.tr("Delegated child") : " · PID " + session.pid); }
+    function statusText(session) {
+        if (session.status === "working") return Translation.tr("Working");
+        if (session.status === "waiting") return Translation.tr("Waiting");
+        if (session.status === "recent") return Translation.tr("Recent activity · unconfirmed");
+        return Translation.tr("Running · activity unknown");
     }
-
-    function cleanTitle(session) {
-        let title = `${session?.title ?? ""}`.trim();
-        title = title.replace(/^[\u2800-\u28ff]\s*/, "");
-        title = title.replace(/^([✓✔])\s*/, "");
-        title = title.replace(/\s+\|\s+[^|]+$/, "");
-        return title || Translation.tr("Untitled agent session");
-    }
-
     function focusActiveItem() {
         if (sessionList.count > 0)
             sessionList.currentIndex = 0;
@@ -64,19 +48,9 @@ FocusScope {
             GlobalStates.closeSidebarLeft();
     }
 
-    function launchCodex(resume) {
-        const home = Quickshell.env("HOME") || "/home/linmax";
-        const command = resume ? "codex resume" : "codex";
-        Quickshell.execDetached([
-            `${home}/.config/hypr/hyprland/scripts/launch_first_available.sh`,
-            `kitty -1 ${command}`,
-            `foot ${command}`,
-            `alacritty -e ${command}`,
-            `wezterm start -- ${command}`,
-            `konsole -e ${command}`
-        ]);
-        if (!(scopeRoot?.pin ?? false))
-            GlobalStates.closeSidebarLeft();
+    function launchAgent(resume) {
+        if (!selectedInfo.installed || (resume && !selectedInfo.resume)) return;
+        discovery.launch(selectedProvider, resume);
     }
 
     ColumnLayout {
@@ -113,9 +87,9 @@ FocusScope {
                     color: Appearance.colors.colOnLayer1
                 }
                 StyledText {
-                    text: Translation.tr("Codex work across your desktop")
+                    text: Translation.tr("Local agents and delegated work")
                     font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                 }
             }
         }
@@ -149,12 +123,12 @@ FocusScope {
                 text: Translation.tr("Sessions")
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: Font.DemiBold
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
             }
             StyledText {
                 text: `${root.sessions.length}`
                 font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
             }
         }
 
@@ -168,13 +142,16 @@ FocusScope {
 
             delegate: RippleButton {
                 id: sessionButton
+                objectName: "agentSession_" + modelData.id
+                opacity: 1
                 required property var modelData
                 width: ListView.view.width
-                implicitHeight: 76
+                implicitHeight: 92
                 buttonRadius: Appearance.rounding.small
                 colBackground: Appearance.colors.colLayer2
                 colBackgroundHover: Appearance.colors.colLayer2Hover
                 onClicked: root.focusSession(modelData)
+                enabled: /^0x[0-9a-f]+$/i.test(modelData.address)
 
                 contentItem: RowLayout {
                     spacing: 10
@@ -216,28 +193,26 @@ FocusScope {
                             color: Appearance.colors.colOnLayer2
                         }
 
-                        RowLayout {
-                            spacing: 5
+                        ColumnLayout {
+                            spacing: 2
                             MaterialSymbol {
                                 text: "space_dashboard"
                                 iconSize: 14
-                                color: Appearance.colors.colSubtext
+                                color: Appearance.m3colors.m3onSurfaceVariant
                             }
                             StyledText {
-                                text: Translation.tr("Workspace %1").arg(sessionButton.modelData?.workspace?.id ?? "–")
+                                text: sessionButton.modelData.address ? Translation.tr("Workspace %1").arg(sessionButton.modelData?.workspace?.id ?? "–") : Translation.tr("Background · no window")
                                 font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: Appearance.colors.colSubtext
+                                color: Appearance.m3colors.m3onSurfaceVariant
                             }
                             Rectangle {
                                 implicitWidth: 4
                                 implicitHeight: 4
                                 radius: 2
-                                color: Appearance.colors.colSubtext
+                                color: Appearance.m3colors.m3onSurfaceVariant
                             }
                             StyledText {
-                                text: root.isWorking(sessionButton.modelData)
-                                    ? Translation.tr("Working")
-                                    : Translation.tr("Ready")
+                                text: root.statusText(sessionButton.modelData)
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 font.weight: Font.Medium
                                 color: root.isWorking(sessionButton.modelData)
@@ -250,7 +225,7 @@ FocusScope {
                     MaterialSymbol {
                         text: "arrow_outward"
                         iconSize: 17
-                        color: Appearance.colors.colSubtext
+                        color: Appearance.m3colors.m3onSurfaceVariant
                     }
                 }
             }
@@ -275,11 +250,11 @@ FocusScope {
                 Layout.alignment: Qt.AlignHCenter
                 text: "smart_toy"
                 iconSize: 46
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
             }
             StyledText {
                 Layout.alignment: Qt.AlignHCenter
-                text: Translation.tr("No Codex sessions open")
+                text: Translation.tr("No agents detected")
                 font.pixelSize: Appearance.font.pixelSize.normal
                 color: Appearance.colors.colOnLayer1
             }
@@ -288,28 +263,61 @@ FocusScope {
                 Layout.maximumWidth: 250
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: Translation.tr("Start one below and it will appear here automatically.")
+                text: Translation.tr("Recognized agents appear automatically. Custom agents can register.")
                 font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
             }
         }
 
+        StyledText { Layout.fillWidth: true; visible: discovery.error.length > 0; text: Translation.tr(discovery.error); wrapMode: Text.Wrap; color: Appearance.colors.colOnLayer1 }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 4
+            Repeater {
+                model: discovery.providers
+                delegate: RippleButton {
+                    required property var modelData
+                    implicitWidth: 84; implicitHeight: 32
+                    colBackground: root.selectedProvider === modelData.id ? Appearance.colors.colPrimaryContainer : Appearance.colors.colLayer2
+                    onClicked: root.selectedProvider = modelData.id
+                    contentItem: StyledText { text: Translation.tr(modelData.id); horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; color: root.selectedProvider === modelData.id ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2 }
+                }
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
 
-            RippleButtonWithIcon {
+            RippleButton {
                 id: newSessionButton
+                objectName: "agentNewSession"
+                opacity: 1
                 Layout.fillWidth: true
-                materialIcon: "add"
-                mainText: Translation.tr("New session")
-                onClicked: root.launchCodex(false)
+                buttonText: Translation.tr("New session")
+                implicitHeight: 40
+                colBackground: Appearance.colors.colLayer2
+                contentItem: RowLayout {
+                    spacing: 8
+                    MaterialSymbol { text: "add"; iconSize: 20; color: Appearance.m3colors.m3onSurfaceVariant }
+                    StyledText { text: Translation.tr("New session"); color: Appearance.m3colors.m3onSurface; Layout.fillWidth: true }
+                }
+                enabled: root.selectedInfo.installed === true
+                onClicked: root.launchAgent(false)
             }
-            RippleButtonWithIcon {
+            RippleButton {
+                objectName: "agentResumeSession"
+                opacity: 1
                 Layout.fillWidth: true
-                materialIcon: "history"
-                mainText: Translation.tr("Resume")
-                onClicked: root.launchCodex(true)
+                buttonText: Translation.tr("Resume")
+                implicitHeight: 40
+                colBackground: Appearance.colors.colLayer2
+                contentItem: RowLayout {
+                    spacing: 8
+                    MaterialSymbol { text: "history"; iconSize: 20; color: Appearance.m3colors.m3onSurfaceVariant }
+                    StyledText { text: Translation.tr("Resume"); color: Appearance.m3colors.m3onSurface; Layout.fillWidth: true }
+                }
+                enabled: root.selectedInfo.installed === true && root.selectedInfo.resume === true
+                onClicked: root.launchAgent(true)
             }
         }
     }
@@ -345,7 +353,7 @@ FocusScope {
                 StyledText {
                     text: parent.parent.parent.label
                     font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                 }
             }
         }

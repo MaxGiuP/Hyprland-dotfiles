@@ -8,6 +8,18 @@ import qs.services
 Item {
     id: root
 
+    function diagnosticState() {
+        return {
+            subTab: tabBar.currentIndex,
+            interfaceStatus: interfaceLoader.status,
+            styleStatus: styleLoader.status,
+            customisationReady: !!(styleLoader.item && styleLoader.item.ready),
+            sectionsReady: !!(styleLoader.item && styleLoader.item.sectionsReady),
+            customisationFailed: !!(styleLoader.status === Loader.Error
+                || (styleLoader.item && styleLoader.item.failed))
+        }
+    }
+
     function applySubTab(subTab, sectionId) {
         tabBar.currentIndex = Math.max(0, Math.min(subTab, 1))
         navTimer.sectionId = sectionId
@@ -71,6 +83,8 @@ Item {
             Item {
                 readonly property bool customisationRequested: swipeView.currentIndex === 1
                 property bool customisationActivated: false
+                readonly property bool customisationFailed: styleLoader.status === Loader.Error
+                    || (styleLoader.status === Loader.Ready && styleLoader.item && styleLoader.item.failed)
                 readonly property bool customisationReady: styleLoader.status === Loader.Ready
                     && styleLoader.item
                     && styleLoader.item.ready
@@ -95,11 +109,12 @@ Item {
                 }
 
                 Rectangle {
+                    objectName: "personalisationLoading"
                     anchors.fill: parent
                     z: 10
-                    visible: styleLoader.status === Loader.Null
+                    visible: !parent.customisationFailed && (styleLoader.status === Loader.Null
                         || styleLoader.status === Loader.Loading
-                        || (styleLoader.status === Loader.Ready && !parent.customisationReady)
+                        || (styleLoader.status === Loader.Ready && !parent.customisationReady))
                     color: Appearance.m3colors.m3surfaceContainerLow
 
                     ColumnLayout {
@@ -115,16 +130,17 @@ Item {
                         StyledText {
                             Layout.alignment: Qt.AlignHCenter
                             text: Translation.tr("Loading customisation settings")
-                            color: Appearance.colors.colSubtext
+                            color: Appearance.m3colors.m3onSurfaceVariant
                         }
                     }
                 }
 
                 ColumnLayout {
+                    objectName: "personalisationLoadError"
                     anchors.centerIn: parent
                     spacing: 14
                     z: 11
-                    visible: styleLoader.status === Loader.Error
+                    visible: parent.customisationFailed
 
                     MaterialSymbol {
                         Layout.alignment: Qt.AlignHCenter
@@ -136,10 +152,11 @@ Item {
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
                         text: Translation.tr("Customisation settings failed to load")
-                        color: Appearance.colors.colSubtext
+                        color: Appearance.m3colors.m3onSurfaceVariant
                     }
 
                     RippleButtonWithIcon {
+                        objectName: "personalisationRetry"
                         Layout.alignment: Qt.AlignHCenter
                         materialIcon: "refresh"
                         mainText: Translation.tr("Try again")

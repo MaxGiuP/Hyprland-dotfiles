@@ -118,8 +118,34 @@ Singleton {
         }
     }
 
+    readonly property var pendingBrightnessMonitors: []
+
+    function queueBrightnessWrite(monitor) {
+        if (!root.pendingBrightnessMonitors.includes(monitor))
+            root.pendingBrightnessMonitors.push(monitor);
+        root.flushBrightnessWrite();
+    }
+
+    function flushBrightnessWrite() {
+        if (setProc.running)
+            return;
+
+        while (root.pendingBrightnessMonitors.length > 0) {
+            const monitor = root.pendingBrightnessMonitors.shift();
+            if (!root.monitors.includes(monitor) || !monitor.ready || monitor.usesSoftwareDimming)
+                continue;
+            monitor.writeBrightness();
+            return;
+        }
+    }
+
+    // Process.exec replaces an in-flight command, so serialize hardware writes.
     Process {
         id: setProc
+        onRunningChanged: {
+            if (!running)
+                Qt.callLater(root.flushBrightnessWrite);
+        }
     }
 
     component BrightnessMonitor: QtObject {
@@ -216,13 +242,13 @@ Singleton {
         }
 
         function syncBrightness() {
-            if (!monitor.ready)
-                return;
+            if (monitor.ready && !monitor.usesSoftwareDimming)
+                root.queueBrightnessWrite(monitor);
+        }
 
+        function writeBrightness() {
             const brightnessValue = Math.max(monitor.multipliedBrightness, 0);
-            if (monitor.usesSoftwareDimming) {
-                return;
-            } else if (isDdc) {
+            if (isDdc) {
                 const rawValueRounded = Math.max(Math.floor(brightnessValue * monitor.rawMaxBrightness), 1);
                 setProc.exec(["ddcutil", "--noverify", "-b", busNum, "setvcp", "10", rawValueRounded]);
             } else {

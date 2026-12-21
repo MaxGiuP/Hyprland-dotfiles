@@ -17,7 +17,7 @@ ContentSection {
 
         StyledText {
             text: parent.label
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
         }
 

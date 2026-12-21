@@ -596,25 +596,59 @@ ContentPage {
             wrapMode: Text.Wrap
         }
 
+        StyledText {
+            Layout.fillWidth: true
+            visible: Brightness.monitors.length === 0
+            color: Appearance.colors.colSubtext
+            text: Translation.tr("No display brightness controls available")
+            wrapMode: Text.Wrap
+        }
+
         Repeater {
             model: Brightness.monitors
 
             delegate: ColumnLayout {
+                id: brightnessRow
                 required property var modelData
+                readonly property string displayName: modelData.screen?.name || Translation.tr("Display")
+                readonly property bool hasScreen: !!modelData.screen
+                readonly property bool controlAvailable: hasScreen && modelData.ready
                 Layout.fillWidth: true
                 spacing: 6
 
                 StyledText {
                     Layout.leftMargin: 8
                     color: Appearance.colors.colOnSecondaryContainer
-                    text: modelData.screen?.name ?? Translation.tr("Display")
+                    text: brightnessRow.displayName
+                }
+
+                StyledText {
+                    id: brightnessStatus
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    color: Appearance.colors.colSubtext
+                    wrapMode: Text.Wrap
+                    text: {
+                        if (!brightnessRow.hasScreen)
+                            return Translation.tr("Brightness control unavailable");
+                        if (!brightnessRow.controlAvailable)
+                            return Translation.tr("Checking brightness control…");
+                        if (brightnessRow.modelData.usesSoftwareDimming)
+                            return Translation.tr("Software dimming");
+                        return brightnessRow.modelData.isDdc
+                            ? Translation.tr("DDC/CI hardware brightness")
+                            : Translation.tr("System backlight");
+                    }
                 }
 
                 StyledSlider {
                     from: 0
                     to: 1
                     value: modelData.brightness ?? 0
-                    enabled: modelData.ready
+                    visible: brightnessRow.controlAvailable
+                    enabled: brightnessRow.controlAvailable
+                    Accessible.name: Translation.tr("Brightness for %1").replace("%1", brightnessRow.displayName)
+                    Accessible.description: brightnessStatus.text
                     configuration: StyledSlider.Configuration.M
                     usePercentTooltip: false
                     tooltipContent: `${Math.round((value ?? 0) * 100)}%`

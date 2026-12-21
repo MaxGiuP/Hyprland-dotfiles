@@ -33,3 +33,4 @@ secrets*
 
 # gtk bookmarks (personal paths)
 dotfiles/.config/gtk-3.0/bookmarks
+dotfiles/.config/illogical-impulse/credentials/

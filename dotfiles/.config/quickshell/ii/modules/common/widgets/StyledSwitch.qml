@@ -8,7 +8,7 @@ import QtQuick.Controls
  */
 Switch {
     id: root
-    property real scale: 0.75 // Default in m3 spec is huge af
+    property real scale: 0.75
     implicitHeight: 32 * root.scale
     implicitWidth: 52 * root.scale
     property color activeColor: Appearance?.colors.colPrimary ?? "#685496"
@@ -16,56 +16,36 @@ Switch {
 
     PointingHandInteraction {}
 
-    // Custom track styling
-    background: Rectangle {
-        width: parent.width
-        height: parent.height
-        radius: Appearance?.rounding.full ?? 9999
-        color: root.checked ? root.activeColor : root.inactiveColor
-        border.width: 2 * root.scale
-        border.color: root.checked ? root.activeColor : Appearance.m3colors.m3outline
-
-        Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-        }
-        Behavior on border.color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-        }
+    // One position drives the track, thumb and colour together. Dragging is
+    // direct, while keyboard changes and button taps settle in place.
+    AnimatedValue {
+        id: travel
+        destination: root.position
+        enabled: root.visible && !root.pressed
+        duration: 155
+    }
+    AnimatedValue {
+        id: press
+        destination: root.pressed || root.down ? 1 : 0
+        enabled: root.visible
+        duration: 90
     }
 
-    // Custom thumb styling
-    indicator: Rectangle {
-        width: (root.pressed || root.down) ? (28 * root.scale) : root.checked ? (24 * root.scale) : (16 * root.scale)
-        height: (root.pressed || root.down) ? (28 * root.scale) : root.checked ? (24 * root.scale) : (16 * root.scale)
-        radius: Appearance.rounding.full
-        color: root.checked ? ColorUtils.bestTextColor(root.activeColor) : Appearance.m3colors.m3outline
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.left: parent.left
-        anchors.leftMargin: root.checked ? ((root.pressed || root.down) ? (22 * root.scale) : 24 * root.scale) : ((root.pressed || root.down) ? (2 * root.scale) : 8 * root.scale)
+    background: Rectangle {
+        radius: height / 2
+        color: ColorUtils.mix(root.activeColor, root.inactiveColor, travel.value)
+        border.width: 2 * root.scale
+        border.color: ColorUtils.mix(root.activeColor, Appearance.m3colors.m3outline, travel.value)
+    }
 
-        Behavior on anchors.leftMargin {
-            NumberAnimation {
-                duration: Appearance.animationCurves.expressiveFastSpatialDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animationCurves.expressiveFastSpatial
-            }
-        }
-        Behavior on width {
-            NumberAnimation {
-                duration: Appearance.animationCurves.expressiveFastSpatialDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animationCurves.expressiveFastSpatial
-            }
-        }
-        Behavior on height {
-            NumberAnimation {
-                duration: Appearance.animationCurves.expressiveFastSpatialDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animationCurves.expressiveFastSpatial
-            }
-        }
-        Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-        }
+    indicator: Rectangle {
+        readonly property real progress: root.mirrored ? 1 - travel.value : travel.value
+        readonly property color checkedColor: ColorUtils.bestTextColor(root.activeColor)
+        width: (16 + 8 * travel.value + (12 - 8 * travel.value) * press.value) * root.scale
+        height: width
+        radius: width / 2
+        color: ColorUtils.mix(checkedColor, Appearance.m3colors.m3outline, travel.value)
+        anchors.verticalCenter: parent.verticalCenter
+        x: (16 + 20 * progress) * root.scale - width / 2
     }
 }

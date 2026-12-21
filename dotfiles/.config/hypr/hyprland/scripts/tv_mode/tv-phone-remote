@@ -72,6 +72,12 @@ button.danger{background:#9f3d2f;color:#fff2ea}
 .icon svg{display:block;width:24px;height:24px;fill:currentColor}
 .label{font-size:11px;line-height:1;margin-top:4px;display:block;opacity:.86}
 #keyboard-input{position:absolute;left:-1000px;top:-1000px;width:1px;height:1px;opacity:.01;pointer-events:none}
+#home{position:absolute;top:14px;right:14px;z-index:2}
+#navigation{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(3,48px);gap:6px;position:absolute;bottom:18px;left:50%;transform:translateX(-50%)}
+#navigation button{border-radius:14px;padding:8px;font-size:20px;touch-action:manipulation}
+#nav-up{grid-column:2}#nav-left{grid-column:1;grid-row:2}#nav-ok{grid-column:2;grid-row:2}#nav-right{grid-column:3;grid-row:2}#nav-down{grid-column:2;grid-row:3}
+#hint{align-self:start;margin-top:65px;font-size:14px;padding:12px}#hint b{font-size:23px;margin-bottom:6px}
+@media(max-height:650px){#hint{display:none}#navigation{bottom:12px;grid-template-rows:repeat(3,36px)}#buttons{gap:6px;padding:6px}#volume-panel,#audio-panel{padding:6px 12px}button{padding:10px 6px}}
 </style>
 </head>
 <body>
@@ -85,6 +91,18 @@ button.danger{background:#9f3d2f;color:#fff2ea}
 </div>
 <script>
 const token = new URLSearchParams(location.search).get("token") || "";
+// Native TV navigation shares the existing authenticated remote connection.
+const homeButton = document.createElement("button");
+homeButton.id = "home"; homeButton.textContent = "⌂ Home"; homeButton.setAttribute("aria-label", "TV Home");
+document.getElementById("pad").appendChild(homeButton);
+const navigation = document.createElement("div");
+navigation.id = "navigation";
+for (const [id, label] of [["up","↑"],["left","←"],["ok","OK"],["right","→"],["down","↓"]]) {
+  const button = document.createElement("button");
+  button.id = `nav-${id}`; button.textContent = label; button.setAttribute("aria-label", id);
+  navigation.appendChild(button);
+}
+document.getElementById("pad").appendChild(navigation);
 const systemLang = "__SYSTEM_LANG__";
 const translations = {
   en: {title:"TV Remote", move_hint:"One finger moves cursor", scroll_hint:"Two fingers scroll", type_hint:"Tap Type to open keyboard", ready:"ready", click:"Click", type:"Type", back:"Back", volume:"Volume", output:"Output", no_outputs:"No outputs"},
@@ -195,6 +213,9 @@ function bindButton(id, payload) {
     ev.preventDefault();
     ev.stopPropagation();
   }, {passive:false});
+  for (const name of ["touchmove", "touchend", "touchcancel"]) {
+    button.addEventListener(name, ev => { ev.preventDefault(); ev.stopPropagation(); }, {passive:false});
+  }
 }
 
 function center(touches) {
@@ -294,6 +315,10 @@ pad.addEventListener("touchend", ev => {
 bindButton("left", {type:"click", button:"left"});
 bindButton("close", {type:"close_app"});
 bindButton("web-back", {type:"browser_back"});
+bindButton("home", {type:"home"});
+for (const [id, key] of [["up","up"],["left","left"],["ok","enter"],["right","right"],["down","down"]]) {
+  bindButton(`nav-${id}`, {type:"key", key});
+}
 bindButton("keyboard", () => {
   enableKeyboardInput();
   return {type:"keyboard_open"};
@@ -499,6 +524,28 @@ def set_audio_output(sink_name):
     log_event(f"audio_output_set {sink_name}")
 
 
+def native_tv_request(method, **args):
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    instance = "tv-home-test" if os.environ.get("TV_HOME_TEST") == "1" else "tv-home"
+    if method != "home" and not (runtime / instance / "active").exists():
+        return None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(2)
+            connection.connect(str(runtime / instance / "control.sock"))
+            connection.sendall((json.dumps({"method": method, **args}) + "\n").encode())
+            data = bytearray()
+            while b"\n" not in data and len(data) < 262144:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    break
+                data.extend(chunk)
+            result = json.loads(data.split(b"\n", 1)[0])
+            return result if result.get("ok") else None
+    except (OSError, ValueError):
+        return None
+
+
 def hypr_clients():
     try:
         output = command_output(["hyprctl", "-j", "clients"])
@@ -540,6 +587,10 @@ def client_is_browser(client):
 
 
 def remote_back():
+    native = native_tv_request("key", key="back")
+    if native and native.get("handled"):
+        return
+    native_tv_request("focus")
     client = active_tv_client()
     if client and client_is_steam(client):
         log_event("remote_back steam_escape")
@@ -830,8 +881,14 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("content-length", "0"))
+            if not 0 < length <= 16384:
+                self.send_text(400, "Bad request")
+                return
             payload = json.loads(self.rfile.read(length).decode())
         except Exception:
+            self.send_text(400, "Bad request")
+            return
+        if not isinstance(payload, dict):
             self.send_text(400, "Bad request")
             return
         if not self.valid_token(str(payload.get("token", ""))):
@@ -843,7 +900,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
 
     def handle_event(self, payload):
         event_type = payload.get("type")
-        if event_type == "move":
+        if event_type == "home":
+            if not native_tv_request("home"):
+                run_quiet([str(CLOSE_TV_APP.parent / "start.sh")])
+        elif event_type == "move":
             with self.__class__.pointer_lock:
                 scaled_x = float(payload.get("dx", 0)) * POINTER_SENSITIVITY + self.__class__.pointer_carry_x
                 scaled_y = float(payload.get("dy", 0)) * POINTER_SENSITIVITY + self.__class__.pointer_carry_y
@@ -852,8 +912,11 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 self.__class__.pointer_carry_x = scaled_x - dx
                 self.__class__.pointer_carry_y = scaled_y - dy
             if dx or dy:
+                if native_tv_request("pointer", dx=dx, dy=dy):
+                    return
                 run_quiet(["ydotool", "mousemove", "-x", str(dx), "-y", str(dy)])
         elif event_type == "scroll_start":
+            native_tv_request("focus")
             self.stop_inertia()
         elif event_type == "scroll":
             raw_dx = float(payload.get("dx", 0))
@@ -865,6 +928,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
             raw_dy = float(payload.get("dy", 0))
             self.start_inertia(raw_dx, raw_dy)
         elif event_type == "click":
+            native_tv_request("pointer", dx=0, dy=0)
+            native_tv_request("focus")
             button = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}.get(str(payload.get("button", "left")), "0xC0")
             run_quiet(["ydotool", "click", button])
         elif event_type == "close_app":
@@ -877,7 +942,11 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 log_event(f"remote_back failed: {exc}")
         elif event_type == "key":
             key = str(payload.get("key", ""))
-            keycode = {"left": 105, "right": 106, "back": 1, "enter": 28, "backspace": 14}.get(key)
+            native = native_tv_request("key", key=key)
+            if native and native.get("handled"):
+                return
+            native_tv_request("focus")
+            keycode = {"up": 103, "down": 108, "left": 105, "right": 106, "back": 1, "enter": 28, "backspace": 14}.get(key)
             if keycode:
                 log_event(f"key {key}")
                 count = max(1, min(20, int(payload.get("count", 1) or 1)))
@@ -886,6 +955,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     sequence.extend([f"{keycode}:1", f"{keycode}:0"])
                 run_quiet(["ydotool", "key", *sequence])
         elif event_type == "text":
+            native_tv_request("focus")
             text = str(payload.get("text", ""))
             if text:
                 log_event(f"text len={len(text)}")

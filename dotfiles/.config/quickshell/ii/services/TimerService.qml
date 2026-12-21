@@ -91,23 +91,23 @@ Singleton {
     function refreshCountdown() {
         if (!Persistent.ready) return;
 
+        const countdown = Persistent.states.timer.countdown;
         const nowSeconds = getCurrentTimeInSeconds();
-        const duration = Math.max(1, Persistent.states.timer.countdown.duration || 300);
-        let start = normalizePositiveInt(Persistent.states.timer.countdown.start, nowSeconds);
-        let elapsed = nowSeconds - start;
+        const duration = Math.max(1, countdown.duration || 300);
+        const start = normalizePositiveInt(countdown.start, nowSeconds);
+        const elapsed = nowSeconds - start;
 
         if (!countdownRunning) {
-            if (elapsed < 0 || elapsed > duration) {
-                Persistent.states.timer.countdown.start = nowSeconds;
-                countdownSecondsLeft = duration;
-            } else {
-                countdownSecondsLeft = Math.max(0, duration - elapsed);
-            }
+            // Older state does not have a paused time. Resolve it once on load.
+            if (countdown.pausedSecondsLeft < 0)
+                countdown.pausedSecondsLeft = elapsed < 0 || elapsed > duration ? duration : duration - elapsed;
+            countdownSecondsLeft = Math.min(duration, countdown.pausedSecondsLeft);
             return;
         }
 
-        if (countdownRunning && elapsed >= duration) {
-            Persistent.states.timer.countdown.running = false;
+        if (elapsed >= duration) {
+            countdown.pausedSecondsLeft = 0;
+            countdown.running = false;
             countdownSecondsLeft = 0;
             Quickshell.execDetached(["notify-send", Translation.tr("Timer"), Translation.tr("Countdown finished"), "-a", "Shell"]);
             if (Config.options.sounds.pomodoro) {
@@ -128,30 +128,34 @@ Singleton {
     }
 
     function setCountdownDuration(seconds) {
-        Persistent.states.timer.countdown.duration = Math.max(1, parseInt(seconds) || 300);
-        Persistent.states.timer.countdown.start = getCurrentTimeInSeconds();
-        countdownSecondsLeft = Persistent.states.timer.countdown.duration;
-        if (!countdownRunning) {
-            refreshCountdown();
-        }
+        const countdown = Persistent.states.timer.countdown;
+        countdown.duration = Math.max(1, parseInt(seconds) || 300);
+        countdown.start = getCurrentTimeInSeconds();
+        countdown.pausedSecondsLeft = countdown.duration;
+        countdownSecondsLeft = countdown.duration;
     }
 
     function toggleCountdown() {
-        const duration = Math.max(1, Persistent.states.timer.countdown.duration || 300);
-        const remaining = countdownSecondsLeft > 0 ? countdownSecondsLeft : duration;
-
-        Persistent.states.timer.countdown.running = !countdownRunning;
-        if (Persistent.states.timer.countdown.running) {
-            Persistent.states.timer.countdown.start = getCurrentTimeInSeconds() + remaining - duration;
+        const countdown = Persistent.states.timer.countdown;
+        if (countdownRunning) {
             refreshCountdown();
+            if (countdownRunning) {
+                countdown.pausedSecondsLeft = countdownSecondsLeft;
+                countdown.running = false;
+            }
+            return;
         }
+
+        const duration = Math.max(1, countdown.duration || 300);
+        const remaining = countdownSecondsLeft > 0 ? countdownSecondsLeft : duration;
+        countdown.start = getCurrentTimeInSeconds() + remaining - duration;
+        countdown.running = true;
+        refreshCountdown();
     }
 
     function resetCountdown() {
         Persistent.states.timer.countdown.running = false;
-        Persistent.states.timer.countdown.start = getCurrentTimeInSeconds();
-        countdownSecondsLeft = Math.max(1, Persistent.states.timer.countdown.duration || 300);
-        refreshCountdown();
+        setCountdownDuration(countdownDuration);
     }
 
     // Pomodoro

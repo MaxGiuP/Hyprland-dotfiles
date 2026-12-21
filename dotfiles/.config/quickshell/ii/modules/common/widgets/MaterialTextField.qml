@@ -10,17 +10,18 @@ import QtQuick.Controls
  */
 TextField {
     id: root
-    Material.theme: Material.System
+    Material.theme: Appearance.m3colors.darkmode ? Material.Dark : Material.Light
     Material.accent: Appearance.m3colors.m3primary
     Material.primary: Appearance.m3colors.m3primary
     Material.background: Appearance.m3colors.m3surface
     Material.foreground: Appearance.m3colors.m3onSurface
     Material.containerStyle: Material.Outlined
+    color: Appearance.m3colors.m3onSurface
     renderType: Text.QtRendering
 
     selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
     selectionColor: Appearance.colors.colSecondaryContainer
-    placeholderTextColor: Appearance.m3colors.m3outline
+    placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
     clip: true
 
     font {

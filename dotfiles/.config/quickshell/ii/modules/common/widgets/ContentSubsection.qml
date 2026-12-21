@@ -10,20 +10,30 @@ ColumnLayout {
     override default property alias contentChildren: sectionContent.children
 
     Layout.fillWidth: true
+    Layout.minimumWidth: 0
     Layout.topMargin: 6
     spacing: 6
 
     RowLayout {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        visible: root.title.length > 0 || root.tooltip.length > 0
         ContentSubsectionLabel {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            wrapMode: Text.Wrap
             visible: root.title && root.title.length > 0
             text: root.title
         }
         MaterialSymbol {
             visible: root.tooltip && root.tooltip.length > 0
+            activeFocusOnTab: true
+            Accessible.name: root.tooltip
+            Accessible.role: Accessible.StaticText
             text: "info"
             iconSize: Appearance.font.pixelSize.normal
             
-            color: Appearance.colors.colSubtext
+            color: activeFocus ? Appearance.colors.colPrimary : Appearance.m3colors.m3onSurfaceVariant
             MouseArea {
                 id: infoMouseArea
                 anchors.fill: parent
@@ -31,15 +41,15 @@ ColumnLayout {
                 cursorShape: Qt.WhatsThisCursor
                 StyledToolTip {
                     extraVisibleCondition: false
-                    alternativeVisibleCondition: infoMouseArea.containsMouse
+                    alternativeVisibleCondition: infoMouseArea.containsMouse || infoMouseArea.parent.activeFocus
                     text: root.tooltip
                 }
             }
         }
-        Item { Layout.fillWidth: true }
     }
     ColumnLayout {
         id: sectionContent
+        Layout.minimumWidth: 0
         Layout.fillWidth: true
         spacing: 6
     }

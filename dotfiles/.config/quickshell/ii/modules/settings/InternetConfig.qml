@@ -526,7 +526,7 @@ ContentPage {
         StyledText {
             Layout.preferredWidth: 90
             text: parent.dlabel
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
         }
 
@@ -652,7 +652,7 @@ ContentPage {
                     StyledText {
                         Layout.fillWidth: true
                         text: root.connectedLabel()
-                        color: Appearance.colors.colSubtext
+                        color: Appearance.m3colors.m3onSurfaceVariant
                         font.pixelSize: Appearance.font.pixelSize.small
                         elide: Text.ElideRight
                     }
@@ -661,7 +661,7 @@ ContentPage {
                 MaterialSymbol {
                     text: root.connectionDetailsExpanded ? "expand_less" : "expand_more"
                     iconSize: 20
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                 }
             }
         }
@@ -732,7 +732,7 @@ ContentPage {
 
                         StyledText {
                             text: root.currentAdapterSummary()
-                            color: Appearance.colors.colSubtext
+                            color: Appearance.m3colors.m3onSurfaceVariant
                             wrapMode: Text.Wrap
                             font.pixelSize: Appearance.font.pixelSize.small
                             animateChange: true
@@ -818,7 +818,7 @@ ContentPage {
                                 StyledText {
                                     Layout.fillWidth: true
                                     text: modelData.connection || root.cardStateText(modelData)
-                                    color: Appearance.colors.colSubtext
+                                    color: Appearance.m3colors.m3onSurfaceVariant
                                     wrapMode: Text.Wrap
                                     font.pixelSize: Appearance.font.pixelSize.small
                                 }
@@ -964,7 +964,7 @@ ContentPage {
                                     : Translation.tr("Using %1").arg(netCard.selectedEntry?.device ?? "")
                                 color: modelData.active
                                     ? Appearance.colors.colPrimary
-                                    : Appearance.colors.colSubtext
+                                    : Appearance.m3colors.m3onSurfaceVariant
                                 font.pixelSize: Appearance.font.pixelSize.small
                             }
                         }
@@ -1000,7 +1000,7 @@ ContentPage {
                                     ? Appearance.colors.colPrimary
                                     : modelData.active
                                         ? Appearance.colors.colOnPrimaryContainer
-                                        : Appearance.colors.colSubtext
+                                        : Appearance.m3colors.m3onSurfaceVariant
                             }
                         }
 
@@ -1080,7 +1080,7 @@ ContentPage {
                                 text: Translation.tr("Also visible on %1").arg(netCard.modelData.deviceList.filter(device => device !== (netCard.selectedEntry?.device ?? "")).join(", "))
                                 color: netCard.modelData.active
                                     ? Appearance.colors.colOnPrimaryContainer
-                                    : Appearance.colors.colSubtext
+                                    : Appearance.m3colors.m3onSurfaceVariant
                                 wrapMode: Text.Wrap
                                 font.pixelSize: Appearance.font.pixelSize.small
                             }
@@ -1101,7 +1101,7 @@ ContentPage {
                                 text: Translation.tr("Password required for %1 on %2").arg(netCard.selectedEntry?.ssid ?? "").arg(netCard.selectedEntry?.device ?? "")
                                 color: modelData.active
                                     ? Appearance.colors.colOnPrimaryContainer
-                                    : Appearance.colors.colSubtext
+                                    : Appearance.m3colors.m3onSurfaceVariant
                                 wrapMode: Text.Wrap
                             }
 
@@ -1139,7 +1139,7 @@ ContentPage {
             visible: opacity > 0
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Translation.tr("Enable wireless to browse nearby networks.")
             opacity: !root.wifiEnabled ? 1 : 0
             Behavior on opacity {
@@ -1151,7 +1151,7 @@ ContentPage {
             visible: opacity > 0
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: root.selectedWifiCard
                 ? Translation.tr("No networks were found for %1.").arg(root.selectedWifiCard.device)
                 : Translation.tr("No visible networks were found.")
@@ -1254,7 +1254,7 @@ ContentPage {
                                 StyledText {
                                     Layout.fillWidth: true
                                     text: modelData.connection || root.cardStateText(modelData)
-                                    color: Appearance.colors.colSubtext
+                                    color: Appearance.m3colors.m3onSurfaceVariant
                                     wrapMode: Text.Wrap
                                     font.pixelSize: Appearance.font.pixelSize.small
                                 }
@@ -1269,7 +1269,7 @@ ContentPage {
                             visible: root.otherCards.length > 0
                             Layout.fillWidth: true
                             text: Translation.tr("%1 additional virtual or auxiliary interfaces are present but hidden from the main view.").arg(root.otherCards.length)
-                            color: Appearance.colors.colSubtext
+                            color: Appearance.m3colors.m3onSurfaceVariant
                             wrapMode: Text.Wrap
                             font.pixelSize: Appearance.font.pixelSize.small
                         }
@@ -1355,7 +1355,7 @@ ContentPage {
                         visible: root.assignableProfiles.length === 0
                         Layout.fillWidth: true
                         text: Translation.tr("No saved network connections were found.")
-                        color: Appearance.colors.colSubtext
+                        color: Appearance.m3colors.m3onSurfaceVariant
                         horizontalAlignment: Text.AlignHCenter
                     }
                     }

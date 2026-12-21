@@ -15,6 +15,8 @@ import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+// Register peer types before loading settings pages by dynamic URL.
+import qs.modules.settings as SettingsPages
 
 ApplicationWindow {
     id: root
@@ -35,6 +37,8 @@ ApplicationWindow {
         Quickshell.clipboardText = Directories.shellConfigPath
         configPathCopyResetTimer.restart()
     }
+
+    function previewMotion() { pageLoaders.itemAt(root.currentPage).replay() }
 
     function openConfigFile() {
         Quickshell.execDetached(["xdg-open", Directories.shellConfigPath])
@@ -61,13 +65,8 @@ ApplicationWindow {
     }
 
     onCurrentPageChanged: {
-        if (root.currentPage !== 0 && root.searchQuery.length > 0)
+        if (root.searchQuery.length > 0)
             root.searchQuery = ""
-    }
-
-    function prepareLoadedPage(item) {
-        if (item && "settingsHost" in item)
-            item.settingsHost = root
     }
 
     function applyRequestedNavigationTo(item) {
@@ -85,6 +84,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         MaterialThemeLoader.reapplyTheme()
+        DesktopEffects.load()
         Config.readWriteDelay = 0
 
         const initialPageId = Quickshell.env("II_SETTINGS_PAGE")
@@ -105,14 +105,55 @@ ApplicationWindow {
     height: 750
     color: Appearance.m3colors.m3background
 
+    // Basic-style Qt controls must inherit the shell palette, not the Qt platform theme.
+    palette.window: Appearance.m3colors.m3background
+    palette.windowText: Appearance.m3colors.m3onSurface
+    palette.base: Appearance.m3colors.m3surfaceContainer
+    palette.alternateBase: Appearance.m3colors.m3surfaceContainerHighest
+    palette.text: Appearance.m3colors.m3onSurface
+    palette.button: Appearance.m3colors.m3surfaceContainerHighest
+    palette.buttonText: Appearance.m3colors.m3onSurface
+    palette.highlight: Appearance.m3colors.m3primary
+    palette.highlightedText: Appearance.m3colors.m3onPrimary
+    palette.placeholderText: Appearance.m3colors.m3onSurfaceVariant
+    palette.mid: Appearance.m3colors.m3outline
+    palette.dark: Appearance.m3colors.m3outline
+    palette.light: Appearance.m3colors.m3surfaceContainerHighest
+    palette.link: Appearance.m3colors.m3primary
+
     Timer {
         id: configPathCopyResetTimer
         interval: 1500
         onTriggered: root.configPathCopied = false
     }
 
+    Connections {
+        target: GlobalStates
+
+        function onSettingsNavigationSerialChanged() {
+            root.applyNavigation(
+                GlobalStates.settingsPageRequest,
+                GlobalStates.settingsSubTabRequest,
+                GlobalStates.settingsSectionRequest
+            )
+        }
+    }
+
     IpcHandler {
         target: "settingsApp"
+
+        function state(): string {
+            const loader = pageLoaders.itemAt(root.currentPage)
+            return JSON.stringify({
+                pageId: root.pages[root.currentPage]?.id ?? "",
+                loaderStatus: loader?.status ?? Loader.Null,
+                visible: root.visible,
+                width: root.width,
+                height: root.height,
+                details: typeof loader?.item?.diagnosticState === "function"
+                    ? loader.item.diagnosticState() : null
+            })
+        }
 
         function navigate(pageId: string, subTab: int, sectionId: string): void {
             root.applyNavigationById(pageId, subTab, sectionId)
@@ -125,24 +166,6 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.margins: root.contentPadding
         spacing: root.contentPadding
-
-        Keys.onPressed: (event) => {
-            if (event.modifiers === Qt.ControlModifier) {
-                if (event.key === Qt.Key_PageDown) {
-                    root.currentPage = Math.min(root.currentPage + 1, root.pages.length - 1)
-                    event.accepted = true
-                } else if (event.key === Qt.Key_PageUp) {
-                    root.currentPage = Math.max(root.currentPage - 1, 0)
-                    event.accepted = true
-                } else if (event.key === Qt.Key_Tab) {
-                    root.currentPage = (root.currentPage + 1) % root.pages.length
-                    event.accepted = true
-                } else if (event.key === Qt.Key_Backtab) {
-                    root.currentPage = (root.currentPage - 1 + root.pages.length) % root.pages.length
-                    event.accepted = true
-                }
-            }
-        }
 
         // Titlebar
         Item {
@@ -193,65 +216,11 @@ ApplicationWindow {
             Layout.fillHeight: true
             spacing: root.contentPadding
 
-            // Nav rail wrapper — width animates when collapsed/expanded
-            Item {
-                id: navRailWrapper
-                Layout.fillHeight: true
-                Layout.margins: 2
-                implicitWidth: navRail.expanded ? 252 : 56
-
-                Behavior on implicitWidth {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                }
-
-                StyledFlickable {
-                    id: navRailFlickable
-                    anchors.fill: parent
-                    clip: true
-                    contentWidth: width
-                    contentHeight: navRail.implicitHeight
-                    flickableDirection: Flickable.VerticalFlick
-
-                    NavigationRail {
-                        id: navRail
-                        width: navRailFlickable.width
-                        spacing: 2
-                        expanded: root.width > 960
-
-                        NavigationRailExpandButton {
-                            focus: root.visible
-                        }
-
-                        NavigationRailTabArray {
-                            currentIndex: root.currentPage
-                            expanded: navRail.expanded
-
-                            Repeater {
-                                model: root.pages
-                                NavigationRailButton {
-                                    required property int index
-                                    required property var modelData
-
-                                    toggled: root.currentPage === index
-                                    onPressed: root.currentPage = index
-                                    expanded: navRail.expanded
-                                    showCollapsedText: false
-                                    buttonIcon: modelData.icon
-                                    buttonText: modelData.displayName
-                                    baseSize: 44
-                                    baseHighlightHeight: 34
-                                }
-                            }
-                        }
-
-                        Item {
-                            Layout.fillHeight: true
-                        }
-                    }
-                }
+            SettingsNavigation {
+                id: menu
+                host: root
             }
 
-            // Content pane
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -263,78 +232,10 @@ ApplicationWindow {
                     anchors.fill: parent
                     spacing: 0
 
-                    Item {
+                    SettingsPageHeader {
                         id: pageHeader
+                        host: root
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 64
-                        z: 10
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 20
-                            anchors.rightMargin: 14
-                            spacing: 12
-
-                            Rectangle {
-                                Layout.preferredWidth: 36
-                                Layout.preferredHeight: 36
-                                radius: Appearance.rounding.small
-                                color: Appearance.colors.colSecondaryContainer
-
-                                MaterialSymbol {
-                                    anchors.centerIn: parent
-                                    text: root.pages[root.currentPage]?.icon ?? "settings"
-                                    iconSize: 21
-                                    fill: 1
-                                    color: Appearance.colors.colOnSecondaryContainer
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 1
-
-                                StyledText {
-                                    Layout.fillWidth: true
-                                    text: root.pages[root.currentPage]?.displayName ?? ""
-                                    color: Appearance.colors.colOnLayer1
-                                    font.pixelSize: Appearance.font.pixelSize.large
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-                                }
-
-                                StyledText {
-                                    Layout.fillWidth: true
-                                    text: root.pages[root.currentPage]?.description ?? ""
-                                    color: Appearance.colors.colSubtext
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            SettingsHeaderSearch {
-                                query: root.searchQuery
-                                pages: root.pages
-                                onQueryEdited: value => root.updateSearchQuery(value)
-                                onResultSelected: result => root.applyNavigation(
-                                    result.pageIndex,
-                                    result.subTab,
-                                    result.sectionId
-                                )
-                            }
-
-                            IconToolbarButton {
-                                Layout.preferredWidth: 38
-                                Layout.preferredHeight: 38
-                                text: root.configPathCopied ? "check" : "code"
-                                downAction: () => root.openConfigFile()
-                                altAction: () => root.copyConfigPath()
-
-                                StyledToolTip {
-                                    text: Translation.tr("Open config file\nRight-click to copy path")
-                                }
-                            }
-                        }
                     }
 
                     Rectangle {
@@ -346,6 +247,7 @@ ApplicationWindow {
 
                     Item {
                         id: pageStack
+                        clip: true
                         Layout.fillWidth: true
                         Layout.fillHeight: true
 
@@ -353,52 +255,18 @@ ApplicationWindow {
                             id: pageLoaders
                             model: root.pages
 
-                            Loader {
+                            SettingsPageLoader {
                                 required property int index
                                 required property var modelData
-
                                 property bool loadedOnce: false
-                                readonly property bool current: root.currentPage === index
 
+                                host: root
+                                current: root.currentPage === index
                                 anchors.fill: parent
                                 active: Config.ready && (current || loadedOnce)
                                 asynchronous: !current
                                 source: modelData.component
-                                visible: active && (current || opacity > 0.001)
-                                enabled: current
-                                opacity: current && status === Loader.Ready ? 1 : 0
-                                z: current ? 1 : 0
-
-                                onLoaded: {
-                                    loadedOnce = true
-                                    root.prepareLoadedPage(item)
-                                    syncPageActivity()
-                                    applyRequestedNavigation()
-                                }
-
-                                onCurrentChanged: {
-                                    syncPageActivity()
-                                    if (current)
-                                        applyRequestedNavigation()
-                                }
-
-                                function syncPageActivity() {
-                                    if (item && "pageActive" in item)
-                                        item.pageActive = current
-                                }
-
-                                function applyRequestedNavigation() {
-                                    if (current && status === Loader.Ready)
-                                        root.applyRequestedNavigationTo(item)
-                                }
-
-                                Behavior on opacity {
-                                    NumberAnimation {
-                                        duration: current ? 200 : 100
-                                        easing.type: current ? Appearance.animation.elementMoveEnter.type : Appearance.animation.elementMoveExit.type
-                                        easing.bezierCurve: current ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
-                                    }
-                                }
+                                onLoaded: loadedOnce = true
                             }
                         }
                     }

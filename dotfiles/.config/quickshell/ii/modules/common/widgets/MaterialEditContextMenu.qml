@@ -114,7 +114,7 @@ Popup {
             anchors.leftMargin: menuButton.horizontalPadding
             anchors.rightMargin: menuButton.horizontalPadding
             text: menuButton.text
-            color: menuButton.enabled ? Appearance.colors.colOnLayer1 : Appearance.colors.colOnLayer2Disabled
+            color: menuButton.enabled ? Appearance.colors.colOnLayer2 : Appearance.colors.colOnLayer2Disabled
             verticalAlignment: Text.AlignVCenter
         }
     }

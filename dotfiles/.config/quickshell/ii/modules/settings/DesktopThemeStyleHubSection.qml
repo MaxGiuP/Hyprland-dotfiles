@@ -50,13 +50,13 @@ ContentSection {
             StyledText {
                 visible: text.length > 0
                 text: overviewCard.line2
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 wrapMode: Text.Wrap
             }
             StyledText {
                 visible: text.length > 0
                 text: overviewCard.line3
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 wrapMode: Text.Wrap
             }
         }
@@ -69,7 +69,7 @@ ContentSection {
         StyledText {
 Layout.fillWidth: true
 wrapMode: Text.Wrap
-color: Appearance.colors.colSubtext
+color: Appearance.m3colors.m3onSurfaceVariant
 text: Translation.tr("Manage the theme stack that Quickshell sits on top of: GTK config files, GNOME interface settings, and KDE or Qt theme files from one place.")
         }
 

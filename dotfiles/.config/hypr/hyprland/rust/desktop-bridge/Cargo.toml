@@ -30,3 +30,7 @@ path = "src/bin/kdeconnect_cursor_sync.rs"
 [[bin]]
 name = "tv-mode-daemon"
 path = "src/bin/tv_mode_daemon.rs"
+
+[[bin]]
+name = "tv-home"
+path = "src/bin/tv_home.rs"

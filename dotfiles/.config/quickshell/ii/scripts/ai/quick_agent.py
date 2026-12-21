@@ -1,0 +1,1056 @@
+#!/usr/bin/env python3
+"""Automated Quick Agent runner for Quickshell left-sidebar AI integration.
+
+Supports:
+- Dynamic model discovery (`agy models` + local Ollama) and ordered auto-fallback
+- Persistent state file (`~/.local/state/quickshell/user/quick-agent/state.json`)
+  so conversation history, `conversation_id`, selected model, and in-flight jobs
+  survive Quickshell restarts without losing context.
+- Detached background execution (`--start-job` -> `--run-job` with
+  `start_new_session=True`) so restarting `quickshell.service` mid-turn does not
+  kill an active agent task.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import quick_agent_desktop as qa_desktop
+import quick_agent_memory as qa_memory
+
+DEFAULT_PRIORITY_MODELS: list[tuple[str, str]] = [
+    ("gemini-4-neon-medium", "Gemini Neon (Medium)"),
+    ("gemini-4-neon-low", "Gemini Neon (Low)"),
+    ("gemini-4-carbon-medium", "Gemini Carbon (Medium)"),
+    ("gemini-helium-medium", "Gemini Helium (Medium)"),
+    ("gemini-4-hydrogen-medium", "Gemini Hydrogen (Medium)"),
+    ("gemini-4-hydrogen-low", "Gemini Hydrogen (Low)"),
+    ("claude-sonnet-5-5-medium", "Claude Sonnet 5.5 (Medium)"),
+    ("claude-opus-5-5-low", "Claude Opus 5.5 (Low)"),
+]
+
+MODEL_RETRY_PATTERNS = re.compile(
+    r"(quota|rate.?limit|429|503|502|504|overloaded|capacity|unavailable|"
+    r"not.?found|unknown model|invalid model|model.+not.+available|"
+    r"resource_exhausted|exhausted|timeout|timed out|temporarily|"
+    r"limit reached|insufficient|failed to fetch|connection refused|"
+    r"model_not_found|unsupported model|no access|not eligible)",
+    re.IGNORECASE,
+)
+
+TOOL_LABELS: dict[str, str] = {
+    "run_command": "Running command…",
+    "view_file": "Reading file…",
+    "read_file": "Reading file…",
+    "write_to_file": "Writing file…",
+    "write_file": "Writing file…",
+    "replace_file_content": "Editing file…",
+    "multi_replace_file_content": "Editing file…",
+    "edit_file": "Editing file…",
+    "grep_search": "Searching codebase…",
+    "find_by_name": "Finding files…",
+    "list_dir": "Listing directory…",
+    "search_web": "Searching the web…",
+    "read_url_content": "Reading webpage…",
+    "open_browser_url": "Opening browser…",
+    "invoke_subagent": "Running subagent…",
+}
+
+MAX_PERSISTED_MESSAGES = 40
+_active_child: subprocess.Popen[str] | None = None
+_active_state_path: Path | None = None
+_active_job_id: str = ""
+
+
+def default_state_path() -> Path:
+    base = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+    return base / "quickshell/user/quick-agent/state.json"
+
+
+def empty_state() -> dict[str, Any]:
+    return {
+        "version": 1,
+        "selectedModel": "auto",
+        "activeModelId": "",
+        "activeModelLabel": "Auto",
+        "conversationId": "",
+        "running": False,
+        "activeJobId": "",
+        "activePid": 0,
+        "statusText": "",
+        "lastSwitchNotice": "",
+        "lastCompletedJobId": "",
+        "lastCompletedFromVoice": False,
+        "lastCompletedResponse": "",
+        "lastCompletedError": False,
+        "messages": [],
+        "updatedAt": time.time(),
+    }
+
+
+def is_pid_alive(pid: int) -> bool:
+    if not pid or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def load_state(state_path: Path) -> dict[str, Any]:
+    base = empty_state()
+    if not state_path.is_file():
+        return base
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            base.update(raw)
+    except Exception:
+        return base
+    if not isinstance(base.get("messages"), list):
+        base["messages"] = []
+    return base
+
+
+def save_state(state_path: Path, state: dict[str, Any]) -> None:
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state["updatedAt"] = time.time()
+    if isinstance(state.get("messages"), list) and len(state["messages"]) > MAX_PERSISTED_MESSAGES:
+        state["messages"] = state["messages"][-MAX_PERSISTED_MESSAGES:]
+    fd, tmp_name = tempfile.mkstemp(prefix=".state.", suffix=".tmp", dir=str(state_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(state, fh, ensure_ascii=False)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, state_path)
+    finally:
+        try:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+        except OSError:
+            pass
+
+
+def reconcile_state(state_path: Path) -> dict[str, Any]:
+    """Load state and clean up if a previously running detached job died unexpectedly."""
+    state = load_state(state_path)
+    if state.get("running"):
+        pid = int(state.get("activePid") or 0)
+        # Give a brand-new job a brief grace window before declaring it dead.
+        age = time.time() - float(state.get("updatedAt") or 0)
+        if pid > 0 and not is_pid_alive(pid) and age > 1.5:
+            state["running"] = False
+            state["activePid"] = 0
+            state["activeJobId"] = ""
+            state["statusText"] = ""
+            msgs = state.get("messages") or []
+            if msgs and msgs[-1].get("role") == "assistant" and msgs[-1].get("streaming"):
+                prev = str(msgs[-1].get("text") or "").strip()
+                msgs[-1]["text"] = prev if prev else "Task ended unexpectedly."
+                msgs[-1]["streaming"] = False
+                msgs[-1]["error"] = not bool(prev)
+            save_state(state_path, state)
+    return state
+
+
+def emit(event: dict[str, Any]) -> None:
+    sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _handle_signal(signum: int, _frame: Any) -> None:
+    global _active_child
+    if _active_child is not None and _active_child.poll() is None:
+        try:
+            _active_child.terminate()
+            _active_child.wait(timeout=2)
+        except Exception:
+            try:
+                _active_child.kill()
+            except Exception:
+                pass
+    if _active_state_path is not None and _active_job_id:
+        try:
+            st = load_state(_active_state_path)
+            if st.get("activeJobId") == _active_job_id:
+                st["running"] = False
+                st["activePid"] = 0
+                st["activeJobId"] = ""
+                st["statusText"] = ""
+                msgs = st.get("messages") or []
+                if msgs and msgs[-1].get("role") == "assistant" and msgs[-1].get("streaming"):
+                    prev = str(msgs[-1].get("text") or "").strip()
+                    msgs[-1]["text"] = f"{prev}\n\n_(Stopped)_" if prev else "Stopped."
+                    msgs[-1]["streaming"] = False
+                save_state(_active_state_path, st)
+        except Exception:
+            pass
+    else:
+        emit({"type": "cancelled", "message": "Stopped by user."})
+    sys.exit(130)
+
+
+def find_agy_binary() -> str | None:
+    for candidate in (
+        shutil.which("agy"),
+        os.path.expanduser("~/.local/bin/agy"),
+        "/usr/local/bin/agy",
+        "/usr/bin/agy",
+    ):
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def list_agy_models(agy_bin: str | None, timeout: float = 8.0) -> list[dict[str, str]]:
+    if not agy_bin:
+        return []
+    try:
+        res = subprocess.run(
+            [agy_bin, "models"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except Exception:
+        return []
+    models: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for raw in (res.stdout or "").splitlines():
+        line = raw.strip()
+        if not line or line.lower().startswith("fetching"):
+            continue
+        if "\t" in line:
+            mid, label = line.split("\t", 1)
+        else:
+            parts = line.split(None, 1)
+            mid = parts[0]
+            label = parts[1] if len(parts) > 1 else parts[0]
+        mid = mid.strip()
+        label = label.strip() or mid
+        if mid and mid not in seen and re.match(r"^[a-zA-Z0-9._:-]+$", mid):
+            seen.add(mid)
+            models.append({"id": mid, "label": label, "provider": "agy"})
+    return models
+
+
+def list_ollama_models(timeout: float = 1.5) -> list[dict[str, str]]:
+    url = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+    if not url.startswith("http"):
+        url = f"http://{url}"
+    try:
+        req = urllib.request.Request(f"{url}/api/tags", method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return []
+    out: list[dict[str, str]] = []
+    for item in payload.get("models") or []:
+        name = str(item.get("name") or "").strip()
+        if name:
+            out.append({"id": f"ollama:{name}", "label": f"Ollama · {name}", "provider": "ollama"})
+    return out
+
+
+def build_fallback_chain(
+    preferred: str,
+    discovered_agy: list[dict[str, str]],
+    discovered_ollama: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    """Build an ordered, deduplicated list of models to try."""
+    label_map: dict[str, str] = {mid: lbl for mid, lbl in DEFAULT_PRIORITY_MODELS}
+    for m in discovered_agy:
+        label_map[m["id"]] = m["label"]
+    for m in discovered_ollama:
+        label_map[m["id"]] = m["label"]
+
+    discovered_agy_ids = {m["id"] for m in discovered_agy}
+    chain: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def add_model(mid: str, provider: str | None = None) -> None:
+        if not mid or mid in seen:
+            return
+        prov = provider or ("ollama" if mid.startswith("ollama:") else "agy")
+        seen.add(mid)
+        chain.append({
+            "id": mid,
+            "label": label_map.get(mid, mid),
+            "provider": prov,
+        })
+
+    pref = (preferred or "auto").strip()
+    if pref and pref.lower() != "auto":
+        add_model(pref)
+
+    for mid, _ in DEFAULT_PRIORITY_MODELS:
+        if not discovered_agy_ids or mid in discovered_agy_ids:
+            add_model(mid, "agy")
+
+    for m in discovered_agy:
+        add_model(m["id"], "agy")
+
+    for m in discovered_ollama:
+        add_model(m["id"], "ollama")
+
+    return chain
+
+
+def is_retryable_model_error(message: str, returncode: int) -> bool:
+    if not message:
+        return returncode != 0
+    return bool(MODEL_RETRY_PATTERNS.search(message)) or returncode != 0
+
+
+def summarize_error(text: str) -> str:
+    cleaned = " ".join((text or "").strip().split())
+    if not cleaned:
+        return "model unavailable"
+    lower = cleaned.lower()
+    if "quota" in lower or "limit reached" in lower or "resource_exhausted" in lower:
+        return "quota limit reached"
+    if "429" in lower or "rate" in lower:
+        return "rate limited"
+    if "not found" in lower or "unknown model" in lower or "invalid model" in lower or "unsupported" in lower:
+        return "model unavailable"
+    if "overloaded" in lower or "capacity" in lower or "503" in lower:
+        return "model overloaded"
+    if "timeout" in lower or "timed out" in lower:
+        return "request timed out"
+    return cleaned[:90]
+
+
+def run_agy_attempt(
+    agy_bin: str,
+    model: dict[str, str],
+    prompt: str,
+    conversation_id: str,
+    cwd: str,
+    timeout_s: int,
+    on_event: Any,
+) -> tuple[bool, dict[str, Any]]:
+    """Run a single agy attempt. Returns (succeeded, info)."""
+    global _active_child
+    cmd = [
+        agy_bin,
+        "--dangerously-skip-permissions",
+        "-p",
+        prompt,
+        "--model",
+        model["id"],
+        "--output-format",
+        "stream-json",
+    ]
+    if conversation_id:
+        cmd += ["--conversation", conversation_id]
+    if timeout_s > 0:
+        cmd += ["--print-timeout", f"{timeout_s}s"]
+
+    on_event({
+        "type": "model_active",
+        "model": model["id"],
+        "label": model["label"],
+        "provider": "agy",
+    })
+
+    started = time.monotonic()
+    response_chunks: list[str] = []
+    final_response = ""
+    new_conv_id = conversation_id
+    err_lines: list[str] = []
+    status_ok = False
+    result_status = ""
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+        _active_child = proc
+    except Exception as exc:
+        return False, {"error": str(exc), "returncode": 1}
+
+    assert proc.stdout is not None
+    assert proc.stderr is not None
+
+    for raw_line in proc.stdout:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            err_lines.append(line)
+            continue
+
+        ev = obj.get("event")
+        if ev == "init":
+            cid = obj.get("conversation_id") or ""
+            if cid:
+                new_conv_id = cid
+            on_event({
+                "type": "init",
+                "conversation_id": new_conv_id,
+                "model": model["id"],
+                "label": model["label"],
+            })
+        elif ev == "step_update":
+            su = obj.get("step_update") or {}
+            cid = su.get("conversation_id") or ""
+            if cid:
+                new_conv_id = cid
+            step_type = str(su.get("step_type") or "")
+            state = str(su.get("state") or "")
+            delta = su.get("text_delta") or ""
+            if delta:
+                response_chunks.append(delta)
+                on_event({"type": "delta", "text": delta})
+            elif step_type and step_type not in ("user_input", "agent_response") and state == "ACTIVE":
+                friendly = TOOL_LABELS.get(step_type, f"Using {step_type.replace('_', ' ')}…")
+                on_event({"type": "tool", "tool": step_type, "label": friendly})
+        elif ev == "result":
+            res = obj.get("result") or {}
+            cid = res.get("conversation_id") or ""
+            if cid:
+                new_conv_id = cid
+            result_status = str(res.get("status") or "").upper()
+            final_response = str(res.get("response") or "")
+            err_msg = str(res.get("error") or res.get("message") or "")
+            if err_msg:
+                err_lines.append(err_msg)
+            if result_status == "SUCCESS":
+                status_ok = True
+        elif ev == "error":
+            err_msg = str(obj.get("error") or obj.get("message") or line)
+            err_lines.append(err_msg)
+
+    stderr_text = proc.stderr.read().strip()
+    if stderr_text:
+        err_lines.append(stderr_text)
+    returncode = proc.wait()
+    _active_child = None
+    elapsed = round(time.monotonic() - started, 2)
+
+    combined_response = final_response.strip() or "".join(response_chunks).strip()
+    error_text = "\n".join(e for e in err_lines if e).strip()
+
+    if status_ok and combined_response:
+        return True, {
+            "response": combined_response,
+            "conversation_id": new_conv_id,
+            "model": model["id"],
+            "label": model["label"],
+            "provider": "agy",
+            "duration": elapsed,
+        }
+
+    if returncode == 0 and combined_response and result_status != "ERROR":
+        return True, {
+            "response": combined_response,
+            "conversation_id": new_conv_id,
+            "model": model["id"],
+            "label": model["label"],
+            "provider": "agy",
+            "duration": elapsed,
+        }
+
+    return False, {
+        "error": error_text or f"Exit code {returncode}",
+        "returncode": returncode,
+        "partial_response": combined_response,
+    }
+
+
+def run_ollama_attempt(model: dict[str, str], prompt: str, on_event: Any, timeout_s: int = 120) -> tuple[bool, dict[str, Any]]:
+    ollama_name = model["id"].removeprefix("ollama:")
+    url = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+    if not url.startswith("http"):
+        url = f"http://{url}"
+
+    on_event({
+        "type": "model_active",
+        "model": model["id"],
+        "label": model["label"],
+        "provider": "ollama",
+    })
+
+    started = time.monotonic()
+    body = json.dumps({
+        "model": ollama_name,
+        "prompt": prompt,
+        "stream": True,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"{url}/api/generate",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    chunks: list[str] = []
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+                obj = json.loads(line)
+                piece = obj.get("response") or ""
+                if piece:
+                    chunks.append(piece)
+                    on_event({"type": "delta", "text": piece})
+                if obj.get("done"):
+                    break
+    except Exception as exc:
+        return False, {"error": str(exc), "returncode": 1}
+
+    text = "".join(chunks).strip()
+    if not text:
+        return False, {"error": "Empty response from Ollama", "returncode": 1}
+
+    return True, {
+        "response": text,
+        "conversation_id": "",
+        "model": model["id"],
+        "label": model["label"],
+        "provider": "ollama",
+        "duration": round(time.monotonic() - started, 2),
+    }
+
+
+def execute_prompt_pipeline(
+    prompt: str,
+    preferred_model: str,
+    conversation_id: str,
+    cwd: str,
+    timeout_s: int,
+    max_fallbacks: int,
+    on_event: Any,
+) -> int:
+    agy_bin = find_agy_binary()
+    discovered_agy = list_agy_models(agy_bin, timeout=6.0) if agy_bin else []
+    discovered_ollama = list_ollama_models(timeout=1.0)
+    chain = build_fallback_chain(preferred_model, discovered_agy, discovered_ollama)
+
+    if not chain:
+        on_event({
+            "type": "error",
+            "message": "No AI backend available (neither Antigravity CLI `agy` nor local Ollama was found).",
+        })
+        return 1
+
+    max_attempts = min(len(chain), max(1, max_fallbacks + 1))
+    switches: list[dict[str, str]] = []
+    last_error = "All models failed."
+
+    for idx in range(max_attempts):
+        candidate = chain[idx]
+        if idx > 0:
+            prev = chain[idx - 1]
+            reason = summarize_error(last_error)
+            switches.append({
+                "from": prev["label"],
+                "to": candidate["label"],
+                "reason": reason,
+            })
+            on_event({
+                "type": "model_switch",
+                "from": prev["id"],
+                "fromLabel": prev["label"],
+                "to": candidate["id"],
+                "toLabel": candidate["label"],
+                "reason": reason,
+            })
+
+        if candidate["provider"] == "ollama":
+            ok, info = run_ollama_attempt(candidate, prompt, on_event=on_event, timeout_s=timeout_s)
+        else:
+            if not agy_bin:
+                ok, info = False, {"error": "agy binary not found", "returncode": 127}
+            else:
+                attempt_conv = conversation_id if idx == 0 else ""
+                ok, info = run_agy_attempt(
+                    agy_bin=agy_bin,
+                    model=candidate,
+                    prompt=prompt,
+                    conversation_id=attempt_conv,
+                    cwd=cwd,
+                    timeout_s=timeout_s,
+                    on_event=on_event,
+                )
+
+        if ok:
+            on_event({
+                "type": "done",
+                "response": info["response"],
+                "conversation_id": info.get("conversation_id", ""),
+                "model": info["model"],
+                "label": info["label"],
+                "provider": info["provider"],
+                "duration": info.get("duration", 0),
+                "switched": bool(switches),
+                "switches": switches,
+            })
+            return 0
+
+        last_error = str(info.get("error") or "Unknown error")
+        if not is_retryable_model_error(last_error, int(info.get("returncode", 1))):
+            break
+
+    on_event({
+        "type": "error",
+        "message": f"All attempted models failed. Last error: {summarize_error(last_error)}",
+        "detail": last_error,
+        "switches": switches,
+    })
+    return 1
+
+
+def cmd_list_models() -> int:
+    agy_bin = find_agy_binary()
+    agy_models = list_agy_models(agy_bin)
+    if not agy_models and agy_bin:
+        agy_models = [{"id": m, "label": l, "provider": "agy"} for m, l in DEFAULT_PRIORITY_MODELS]
+    ollama_models = list_ollama_models()
+    payload = {
+        "agyAvailable": bool(agy_bin),
+        "models": [{"id": "auto", "label": "Auto (Smart Fallback)", "provider": "auto"}]
+        + agy_models
+        + ollama_models,
+    }
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def cmd_state_read(state_path: Path) -> int:
+    st = reconcile_state(state_path)
+    sys.stdout.write(json.dumps(st, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def cmd_set_model(state_path: Path, model_id: str, model_label: str) -> int:
+    st = reconcile_state(state_path)
+    st["selectedModel"] = (model_id or "auto").strip()
+    if not st.get("running"):
+        st["activeModelLabel"] = model_label or ("Auto" if st["selectedModel"] == "auto" else st["selectedModel"])
+    save_state(state_path, st)
+    sys.stdout.write(json.dumps(st, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def stop_active_job(state_path: Path) -> dict[str, Any]:
+    st = reconcile_state(state_path)
+    pid = int(st.get("activePid") or 0)
+    if pid > 0 and is_pid_alive(pid):
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except Exception:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except Exception:
+                pass
+    st["running"] = False
+    st["activePid"] = 0
+    st["activeJobId"] = ""
+    st["statusText"] = ""
+    msgs = st.get("messages") or []
+    if msgs and msgs[-1].get("role") == "assistant" and msgs[-1].get("streaming"):
+        prev = str(msgs[-1].get("text") or "").strip()
+        msgs[-1]["text"] = f"{prev}\n\n_(Stopped)_" if prev else "Stopped."
+        msgs[-1]["streaming"] = False
+    save_state(state_path, st)
+    return st
+
+
+def cmd_stop_job(state_path: Path) -> int:
+    st = stop_active_job(state_path)
+    sys.stdout.write(json.dumps(st, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def cmd_new_chat(state_path: Path) -> int:
+    st = stop_active_job(state_path)
+    st["messages"] = []
+    st["conversationId"] = ""
+    st["statusText"] = ""
+    st["lastSwitchNotice"] = ""
+    st["lastCompletedJobId"] = ""
+    st["lastCompletedResponse"] = ""
+    st["lastCompletedFromVoice"] = False
+    st["lastCompletedError"] = False
+    st["activeModelLabel"] = "Auto" if st.get("selectedModel", "auto") == "auto" else st.get("selectedModel", "Auto")
+    save_state(state_path, st)
+    sys.stdout.write(json.dumps(st, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def cmd_start_job(args: argparse.Namespace, state_path: Path) -> int:
+    prompt = (args.prompt or "").strip()
+    if not prompt:
+        sys.stdout.write(json.dumps({"ok": False, "error": "Prompt is empty."}) + "\n")
+        return 1
+
+    st = reconcile_state(state_path)
+    if st.get("running"):
+        stop_active_job(state_path)
+        st = load_state(state_path)
+
+    job_id = str(uuid.uuid4())
+    selected_model = (args.model or st.get("selectedModel") or "auto").strip()
+    st["selectedModel"] = selected_model
+    st["running"] = True
+    st["activeJobId"] = job_id
+    st["statusText"] = "Thinking…"
+    st["lastSwitchNotice"] = ""
+
+    msgs = list(st.get("messages") or [])
+    msgs.append({
+        "role": "user",
+        "text": prompt,
+        "modelLabel": "",
+        "switchedNotice": "",
+        "error": False,
+        "duration": 0,
+        "streaming": False,
+    })
+    msgs.append({
+        "role": "assistant",
+        "text": "",
+        "modelLabel": "Auto" if selected_model == "auto" else selected_model,
+        "switchedNotice": "",
+        "error": False,
+        "duration": 0,
+        "streaming": True,
+    })
+    st["messages"] = msgs
+    save_state(state_path, st)
+
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--run-job",
+        "--job-id", job_id,
+        "--state-file", str(state_path),
+        "--prompt", prompt,
+        "--model", selected_model,
+        "--cwd", args.cwd,
+        "--timeout", str(args.timeout),
+        "--max-fallbacks", str(args.max_fallbacks),
+    ]
+    if args.from_voice:
+        cmd.append("--from-voice")
+
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
+    st["activePid"] = proc.pid
+    save_state(state_path, st)
+
+    sys.stdout.write(json.dumps({"ok": True, "job_id": job_id, "pid": proc.pid, "state": st}, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
+    global _active_state_path, _active_job_id
+    _active_state_path = state_path
+    _active_job_id = args.job_id
+
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
+    st = load_state(state_path)
+    st["activePid"] = os.getpid()
+    save_state(state_path, st)
+
+    conv_id = str(st.get("conversationId") or "").strip()
+    cwd = os.path.expanduser(args.cwd or "~")
+    if not os.path.isdir(cwd):
+        cwd = os.path.expanduser("~")
+
+    last_flush = 0.0
+    delta_buffer: list[str] = []
+
+    def mutate_state(fn: Any, force: bool = True) -> None:
+        nonlocal last_flush
+        now = time.monotonic()
+        if not force and (now - last_flush) < 0.14:
+            return
+        cur = load_state(state_path)
+        if cur.get("activeJobId") != args.job_id:
+            return
+        fn(cur)
+        save_state(state_path, cur)
+        last_flush = now
+
+    def on_event(ev: dict[str, Any]) -> None:
+        nonlocal delta_buffer
+        etype = ev.get("type")
+        if etype == "model_active":
+            def _apply(cur: dict[str, Any]) -> None:
+                cur["activeModelId"] = ev.get("model", "")
+                cur["activeModelLabel"] = ev.get("label") or ev.get("model") or "Auto"
+                cur["statusText"] = f"Working with {cur['activeModelLabel']}…"
+                if cur["messages"] and cur["messages"][-1].get("role") == "assistant":
+                    cur["messages"][-1]["modelLabel"] = cur["activeModelLabel"]
+            mutate_state(_apply, force=True)
+        elif etype == "init":
+            cid = ev.get("conversation_id") or ""
+            if cid:
+                def _apply(cur: dict[str, Any]) -> None:
+                    cur["conversationId"] = cid
+                mutate_state(_apply, force=True)
+        elif etype == "model_switch":
+            delta_buffer = []
+            notice = f"Auto-switched from {ev.get('fromLabel') or ev.get('from')} → {ev.get('toLabel') or ev.get('to')} ({ev.get('reason') or 'unavailable'})"
+            def _apply(cur: dict[str, Any]) -> None:
+                cur["lastSwitchNotice"] = notice
+                cur["statusText"] = notice
+                if cur["messages"] and cur["messages"][-1].get("role") == "assistant":
+                    cur["messages"][-1]["text"] = ""
+                    cur["messages"][-1]["modelLabel"] = ev.get("toLabel") or ev.get("to")
+                    cur["messages"][-1]["switchedNotice"] = notice
+            mutate_state(_apply, force=True)
+        elif etype == "tool":
+            def _apply(cur: dict[str, Any]) -> None:
+                cur["statusText"] = ev.get("label") or "Running tool…"
+            mutate_state(_apply, force=True)
+        elif etype == "delta":
+            delta_buffer.append(str(ev.get("text") or ""))
+            def _apply(cur: dict[str, Any]) -> None:
+                nonlocal delta_buffer
+                chunk = "".join(delta_buffer)
+                delta_buffer = []
+                if chunk and cur["messages"] and cur["messages"][-1].get("role") == "assistant":
+                    cur["messages"][-1]["text"] = str(cur["messages"][-1].get("text") or "") + chunk
+            mutate_state(_apply, force=False)
+        elif etype == "done":
+            delta_buffer = []
+            def _apply(cur: dict[str, Any]) -> None:
+                if ev.get("conversation_id"):
+                    cur["conversationId"] = ev["conversation_id"]
+                cur["activeModelId"] = ev.get("model") or cur.get("activeModelId", "")
+                cur["activeModelLabel"] = ev.get("label") or cur.get("activeModelLabel", "Auto")
+                switch_text = cur.get("lastSwitchNotice", "")
+                switches = ev.get("switches") or []
+                if not switch_text and ev.get("switched") and switches:
+                    last = switches[-1]
+                    switch_text = f"Auto-switched → {last.get('to')} ({last.get('reason')})"
+                reply_text = str(ev.get("response") or "")
+                if cur["messages"] and cur["messages"][-1].get("role") == "assistant":
+                    cur["messages"][-1]["text"] = reply_text
+                    cur["messages"][-1]["modelLabel"] = cur["activeModelLabel"]
+                    cur["messages"][-1]["switchedNotice"] = switch_text
+                    cur["messages"][-1]["duration"] = float(ev.get("duration") or 0)
+                    cur["messages"][-1]["error"] = False
+                    cur["messages"][-1]["streaming"] = False
+                cur["running"] = False
+                cur["activePid"] = 0
+                cur["activeJobId"] = ""
+                cur["statusText"] = ""
+                cur["lastCompletedJobId"] = args.job_id
+                cur["lastCompletedFromVoice"] = bool(args.from_voice)
+                cur["lastCompletedResponse"] = reply_text
+                cur["lastCompletedError"] = False
+            mutate_state(_apply, force=True)
+        elif etype == "error":
+            delta_buffer = []
+            def _apply(cur: dict[str, Any]) -> None:
+                msg = str(ev.get("message") or "Agent failed to respond.")
+                if cur["messages"] and cur["messages"][-1].get("role") == "assistant":
+                    cur["messages"][-1]["text"] = msg
+                    cur["messages"][-1]["switchedNotice"] = cur.get("lastSwitchNotice", "")
+                    cur["messages"][-1]["error"] = True
+                    cur["messages"][-1]["streaming"] = False
+                cur["running"] = False
+                cur["activePid"] = 0
+                cur["activeJobId"] = ""
+                cur["statusText"] = ""
+                cur["lastCompletedJobId"] = args.job_id
+                cur["lastCompletedFromVoice"] = False
+                cur["lastCompletedResponse"] = msg
+                cur["lastCompletedError"] = True
+            mutate_state(_apply, force=True)
+
+    def _finish_instant(reply: str, label: str, duration_s: float = 0.05) -> int:
+        def _apply(cur: dict[str, Any]) -> None:
+            cur["activeModelLabel"] = label
+            if cur["messages"] and cur["messages"][-1].get("role") == "assistant":
+                cur["messages"][-1]["text"] = reply
+                cur["messages"][-1]["modelLabel"] = label
+                cur["messages"][-1]["duration"] = round(duration_s, 2)
+                cur["messages"][-1]["error"] = False
+                cur["messages"][-1]["streaming"] = False
+            cur["running"] = False
+            cur["activePid"] = 0
+            cur["activeJobId"] = ""
+            cur["statusText"] = ""
+            cur["lastCompletedJobId"] = args.job_id
+            cur["lastCompletedFromVoice"] = bool(args.from_voice)
+            cur["lastCompletedResponse"] = reply
+            cur["lastCompletedError"] = False
+        mutate_state(_apply, force=True)
+        return 0
+
+    prof_path = qa_memory.default_profile_path()
+    voice_profile = qa_memory.load_profile(prof_path)
+
+    # 1. Explicit alias teaching ("When I say trading mean open Brave").
+    taught = qa_memory.parse_teach_command(args.prompt)
+    if taught is not None:
+        trig, action_txt = taught
+        qa_memory.learn_alias(trig, action_txt, voice_profile)
+        qa_memory.save_profile(voice_profile, prof_path)
+        return _finish_instant(f'Got it — whenever you say "{trig}", I\'ll run "{action_txt}".', "Voice Memory")
+
+    # 2. Apply learned corrections and custom aliases.
+    corrected_prompt = qa_memory.apply_corrections(args.prompt, voice_profile)
+    resolved_prompt, matched_alias = qa_memory.resolve_learned_alias(corrected_prompt, voice_profile)
+
+    # 3. Zero-LLM / TypeSafe Jev fast desktop dispatcher (~5-200ms).
+    try:
+        fast_res = qa_desktop.try_dispatch(resolved_prompt, allow_jev_network=True)
+    except Exception:
+        fast_res = {"handled": False}
+    if fast_res.get("handled"):
+        via = str(fast_res.get("via") or "desktop")
+        label = "Desktop · Jev" if "jev" in via else "Desktop · Fast"
+        if matched_alias:
+            label = f"Shortcut · {label}"
+        reply = str(fast_res.get("response") or fast_res.get("summary") or "Done.")
+        qa_memory.record_successful_interaction(
+            resolved_prompt,
+            via=via,
+            summary=str(fast_res.get("summary") or ""),
+            profile=voice_profile,
+            from_voice=bool(args.from_voice),
+        )
+        qa_memory.save_profile(voice_profile, prof_path)
+        return _finish_instant(reply, label, duration_s=float(fast_res.get("latency_ms") or 10.0) / 1000.0)
+
+    # 4. Full Antigravity agent turn with compact learned-habit context.
+    habit_hint = qa_memory.build_habit_hint(voice_profile)
+    llm_prompt = f"{habit_hint}\n{resolved_prompt}" if habit_hint else resolved_prompt
+
+    rc = execute_prompt_pipeline(
+        prompt=llm_prompt,
+        preferred_model=args.model,
+        conversation_id=conv_id,
+        cwd=cwd,
+        timeout_s=args.timeout,
+        max_fallbacks=args.max_fallbacks,
+        on_event=on_event,
+    )
+    if rc == 0:
+        qa_memory.record_successful_interaction(
+            resolved_prompt,
+            via="agy",
+            summary="",
+            profile=voice_profile,
+            from_voice=bool(args.from_voice),
+        )
+        qa_memory.save_profile(voice_profile, prof_path)
+    return rc
+
+
+def cmd_run_foreground(args: argparse.Namespace) -> int:
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
+    prompt = (args.prompt or "").strip()
+    if not prompt:
+        emit({"type": "error", "message": "Prompt is empty."})
+        return 1
+
+    cwd = os.path.expanduser(args.cwd or "~")
+    if not os.path.isdir(cwd):
+        cwd = os.path.expanduser("~")
+
+    return execute_prompt_pipeline(
+        prompt=prompt,
+        preferred_model=args.model,
+        conversation_id=(args.conversation or "").strip(),
+        cwd=cwd,
+        timeout_s=args.timeout,
+        max_fallbacks=args.max_fallbacks,
+        on_event=emit,
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Quickshell Quick Agent runner")
+    parser.add_argument("--list-models", action="store_true", help="List available models as JSON")
+    parser.add_argument("--state-read", action="store_true", help="Read reconciled persistent state JSON")
+    parser.add_argument("--start-job", action="store_true", help="Spawn a detached restart-surviving agent job")
+    parser.add_argument("--run-job", action="store_true", help="Internal detached job worker")
+    parser.add_argument("--stop-job", action="store_true", help="Stop active detached agent job")
+    parser.add_argument("--new-chat", action="store_true", help="Reset persisted conversation state")
+    parser.add_argument("--set-model", type=str, default="", help="Persist selected model ID")
+    parser.add_argument("--model-label", type=str, default="", help="Optional display label for --set-model")
+    parser.add_argument("--job-id", type=str, default="", help="Job ID for --run-job")
+    parser.add_argument("--state-file", type=str, default="", help="Override persistent state.json path")
+    parser.add_argument("--from-voice", action="store_true", help="Mark job as voice-triggered")
+    parser.add_argument("--prompt", type=str, default="", help="Instruction to send to the agent")
+    parser.add_argument("--model", type=str, default="auto", help="Preferred model ID or 'auto'")
+    parser.add_argument("--conversation", type=str, default="", help="Existing conversation ID to continue")
+    parser.add_argument("--cwd", type=str, default="~", help="Working directory")
+    parser.add_argument("--timeout", type=int, default=240, help="Per-attempt timeout in seconds")
+    parser.add_argument("--max-fallbacks", type=int, default=4, help="Maximum automatic fallback switches")
+    args = parser.parse_args()
+
+    state_path = Path(args.state_file).expanduser() if args.state_file else default_state_path()
+
+    if args.list_models:
+        return cmd_list_models()
+    if args.state_read:
+        return cmd_state_read(state_path)
+    if args.set_model:
+        return cmd_set_model(state_path, args.set_model, args.model_label)
+    if args.stop_job:
+        return cmd_stop_job(state_path)
+    if args.new_chat:
+        return cmd_new_chat(state_path)
+    if args.start_job:
+        return cmd_start_job(args, state_path)
+    if args.run_job:
+        return cmd_run_job(args, state_path)
+    return cmd_run_foreground(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

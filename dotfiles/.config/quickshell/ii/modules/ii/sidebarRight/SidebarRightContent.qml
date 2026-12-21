@@ -58,7 +58,63 @@ Item {
             next.forceActiveFocus();
     }
 
+    function closeOpenDialogs() {
+        const hadOpen = root.showWifiDialog || root.showBluetoothDialog
+            || root.showAudioOutputDialog || root.showAudioInputDialog
+            || root.showNightLightDialog || root.showIdleLockDialog;
+        root.showWifiDialog = false;
+        root.showBluetoothDialog = false;
+        root.showAudioOutputDialog = false;
+        root.showAudioInputDialog = false;
+        root.showNightLightDialog = false;
+        root.showIdleLockDialog = false;
+        return hadOpen;
+    }
+
     Keys.onPressed: event => {
+        if (event.modifiers === Qt.ControlModifier) {
+            if (event.key >= Qt.Key_1 && event.key <= Qt.Key_4) {
+                bottomWidgetGroup.openTab(event.key - Qt.Key_1);
+                event.accepted = true;
+                return;
+            }
+            if (event.key === Qt.Key_B) {
+                Persistent.states.sidebar.bottomGroup.collapsed = !Persistent.states.sidebar.bottomGroup.collapsed;
+                event.accepted = true;
+                return;
+            }
+            if (event.key === Qt.Key_N) {
+                centerWidgetGroup.focusNotifications();
+                event.accepted = true;
+                return;
+            }
+            if (event.key === Qt.Key_M) {
+                Notifications.silent = !Notifications.silent;
+                event.accepted = true;
+                return;
+            }
+            if (event.key === Qt.Key_Tab || event.key === Qt.Key_PageDown) {
+                bottomWidgetGroup.stepTab(1);
+                event.accepted = true;
+                return;
+            }
+            if (event.key === Qt.Key_PageUp) {
+                bottomWidgetGroup.stepTab(-1);
+                event.accepted = true;
+                return;
+            }
+        } else if (event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier)) {
+            if (event.key === Qt.Key_Backtab || event.key === Qt.Key_Tab) {
+                bottomWidgetGroup.stepTab(-1);
+                event.accepted = true;
+                return;
+            }
+            if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete) {
+                Notifications.discardAllNotifications();
+                event.accepted = true;
+                return;
+            }
+        }
         if (event.key === Qt.Key_Right || event.key === Qt.Key_Down) {
             root.focusSidebarControl(true);
             event.accepted = true;
@@ -70,7 +126,11 @@ Item {
             root.focusSidebarControl(true);
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape) {
-            GlobalStates.closeSidebarRight();
+            if (root.closeOpenDialogs()) {
+                root.forceActiveFocus();
+            } else {
+                GlobalStates.closeSidebarRight();
+            }
             event.accepted = true;
         }
     }
@@ -79,11 +139,7 @@ Item {
         target: GlobalStates
         function onSidebarRightOpenChanged() {
             if (!GlobalStates.sidebarRightOpen) {
-                root.showWifiDialog = false;
-                root.showBluetoothDialog = false;
-                root.showAudioOutputDialog = false;
-                root.showAudioInputDialog = false;
-                root.showIdleLockDialog = false;
+                root.closeOpenDialogs();
             }
         }
     }
@@ -144,12 +200,14 @@ Item {
             }
 
             CenterWidgetGroup {
+                id: centerWidgetGroup
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillHeight: true
                 Layout.fillWidth: true
             }
 
             BottomWidgetGroup {
+                id: bottomWidgetGroup
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillHeight: false
                 Layout.fillWidth: true
@@ -240,7 +298,8 @@ Item {
 
     component IdleLockDialogComponent: SidebarDialog {
         id: idleLockDialog
-        backgroundHeight: 340
+        backgroundWidth: 400
+        backgroundHeight: 412
         readonly property bool timeoutSettingsEnabled: !Idle.inhibit
 
         WindowDialogTitle {
@@ -255,16 +314,18 @@ Item {
 
         StyledText {
             Layout.fillWidth: true
-            color: Appearance.colors.colOnSecondaryContainer
-            wrapMode: Text.WordWrap
-            text: Translation.tr("Choose when inactivity locks the session and when the already-locked system goes to sleep.")
+            color: Idle.inhibit ? Appearance.colors.colPrimary : Appearance.m3colors.m3onSurfaceVariant
+            wrapMode: Text.Wrap
+            text: Idle.inhibit
+                ? Translation.tr("Automatic lock, display off and sleep paused")
+                : Translation.tr("Choose when inactivity locks the session and when the already-locked system goes to sleep.")
         }
 
         ConfigSpinBox {
             Layout.fillWidth: true
             enabled: idleLockDialog.timeoutSettingsEnabled
             icon: "timer"
-            text: Translation.tr("Lock delay")
+            text: Translation.tr("Lock after (min)")
             value: Config.options.lock.timeout
             from: 1
             to: 240
@@ -276,7 +337,7 @@ Item {
             Layout.fillWidth: true
             enabled: idleLockDialog.timeoutSettingsEnabled
             icon: "bedtime"
-            text: Translation.tr("Sleep delay")
+            text: Translation.tr("Sleep after (min)")
             value: Config.options.lock.suspendTimeout
             from: IdleLockConfig.lockTimeoutMinutes() + 5
             to: 480
@@ -287,7 +348,7 @@ Item {
         WindowDialogButtonRow {
             DialogButton {
                 buttonText: Idle.inhibit
-                    ? Translation.tr("Idle schedule")
+                    ? Translation.tr("Resume schedule")
                     : Translation.tr("Keep awake")
                 onClicked: Idle.toggleInhibit()
             }

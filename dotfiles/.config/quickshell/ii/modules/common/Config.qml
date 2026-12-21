@@ -122,6 +122,11 @@ Singleton {
             root.lastAppliedConfigText = text()
             root.localWriteInFlight = false
         }
+        onSaveFailed: error => {
+            root.localWriteInFlight = false
+            externalConfigView.reload()
+            console.warn(`[Config] Failed to save ${root.filePath} (${error})`)
+        }
 
         adapter: JsonAdapter {
             id: configOptionsJsonAdapter
@@ -134,6 +139,12 @@ Singleton {
             }
 
             property string panelFamily: "ii" // "ii", "waffle"
+
+            property JsonObject gaming: JsonObject {
+                property bool automaticGameMode: true
+                property bool requestPerformance: true
+                property bool deferBackgroundWork: true
+            }
 
             property JsonObject policies: JsonObject {
                 property int ai: 1
@@ -160,6 +171,9 @@ Singleton {
 
             property JsonObject appearance: JsonObject {
                 property bool extraBackgroundTint: true
+                property JsonObject effects: JsonObject {
+                    property string preset: "balanced" // balanced | fullGlass
+                }
                 property int fakeScreenRounding: 2 // 0: None | 1: Always | 2: When not fullscreen
                 property JsonObject fonts: JsonObject {
                     property string main: "Google Sans Flex"
@@ -337,8 +351,10 @@ Singleton {
                 property list<string> screenList: [] // List of names, like "eDP-1", find out with 'hyprctl monitors' command
                 property JsonObject utilButtons: JsonObject {
                     property bool showScreenSnip: true
+                    property bool groupUtilities: false
                     property bool showLiveCaptions: true
                     property bool showColorPicker: false
+                    property bool showWallpaperPicker: true
                     property bool showMicToggle: false
                     property bool showKeyboardToggle: true
                     property bool showDarkModeToggle: true

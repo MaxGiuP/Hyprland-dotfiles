@@ -39,6 +39,7 @@ require("hyprland.peripherals")
 require("hyprland.remote_input")
 require("hyprland.rules")
 require("hyprland.colors")
+require("hyprland.desktop_effects")
 -- Optional legacy custom overrides migrated to Lua; left disabled to preserve current behaviour.
 -- require("hyprland.legacy.custom")
 require("workspaces")

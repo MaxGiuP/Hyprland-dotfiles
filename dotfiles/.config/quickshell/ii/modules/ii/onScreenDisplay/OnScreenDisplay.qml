@@ -34,7 +34,10 @@ Scope {
         },
     ]
 
-    function triggerOsd() {
+    function triggerOsd(message = "") {
+        // Leave the current warning in place during the exit transition.
+        if (message || !GlobalStates.osdVolumeOpen || currentIndicator !== "volume")
+            protectionMessage = message;
         GlobalStates.osdVolumeOpen = true;
         osdTimeout.restart();
     }
@@ -44,16 +47,12 @@ Scope {
         interval: Config.options.osd.timeout
         repeat: false
         running: false
-        onTriggered: {
-            GlobalStates.osdVolumeOpen = false;
-            root.protectionMessage = "";
-        }
+        onTriggered: GlobalStates.osdVolumeOpen = false
     }
 
     Connections {
         target: Brightness
         function onBrightnessChanged() {
-            root.protectionMessage = "";
             root.currentIndicator = "brightness";
             root.triggerOsd();
         }
@@ -76,9 +75,8 @@ Scope {
         // Listen to protection triggers
         target: Audio
         function onSinkProtectionTriggered(reason) {
-            root.protectionMessage = reason;
             root.currentIndicator = "volume";
-            root.triggerOsd();
+            root.triggerOsd(reason);
         }
     }
 
@@ -88,7 +86,12 @@ Scope {
         Loader {
             id: osdLoader
             required property ShellScreen modelData
-            active: GlobalStates.osdVolumeOpen && modelData.name === root.indicatorScreen?.name
+            property PanelTransition reveal: PanelTransition {
+                open: GlobalStates.osdVolumeOpen && osdLoader.modelData.name === root.indicatorScreen?.name
+                enterDuration: 125
+                exitDuration: 100
+            }
+            active: reveal.mapped
 
             sourceComponent: PanelWindow {
                 id: osdRoot
@@ -102,7 +105,7 @@ Scope {
                     bottom: Config.options.bar.bottom
                 }
                 mask: Region {
-                    item: osdValuesWrapper
+                    item: osdLoader.reveal.open ? osdValuesWrapper : null
                 }
 
                 exclusionMode: ExclusionMode.Ignore
@@ -118,6 +121,10 @@ Scope {
 
                 ColumnLayout {
                     id: columnLayout
+                    opacity: osdLoader.reveal.progress
+                    transform: Translate {
+                        y: Math.round((1 - osdLoader.reveal.progress) * (Config.options.bar.bottom ? 8 : -8))
+                    }
                     anchors.horizontalCenter: parent.horizontalCenter
 
                     Item {
@@ -152,7 +159,7 @@ Scope {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 implicitHeight: protectionMessageBackground.implicitHeight
                                 implicitWidth: protectionMessageBackground.implicitWidth
-                                opacity: root.protectionMessage !== "" ? 1 : 0
+                                visible: root.protectionMessage !== ""
 
                                 StyledRectangularShadow {
                                     target: protectionMessageBackground
@@ -206,12 +213,13 @@ Scope {
 
         function toggle() {
             root.currentIndicator = "volume";
-            GlobalStates.osdVolumeOpen = !GlobalStates.osdVolumeOpen;
+            if (GlobalStates.osdVolumeOpen) GlobalStates.osdVolumeOpen = false;
+            else root.triggerOsd();
         }
     }
     GlobalShortcut {
         name: "osdVolumeTrigger"
-        description: "Triggers volume OSD on press"
+        description: Translation.tr("Triggers volume OSD on press")
 
         onPressed: {
             root.currentIndicator = "volume";
@@ -220,7 +228,7 @@ Scope {
     }
     GlobalShortcut {
         name: "osdVolumeHide"
-        description: "Hides volume OSD on press"
+        description: Translation.tr("Hides volume OSD on press")
 
         onPressed: {
             GlobalStates.osdVolumeOpen = false;

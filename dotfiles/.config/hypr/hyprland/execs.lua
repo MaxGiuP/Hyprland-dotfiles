@@ -19,10 +19,8 @@ h.exec_on_start("dbus-update-activation-environment --systemd DISPLAY WAYLAND_DI
 h.exec_on_start("if command -v easyeffects >/dev/null 2>&1; then exec easyeffects --hide-window --service-mode; fi")
 h.exec_on_start("systemctl --user start input-remapper.service")
 
--- Clipboard: history
--- h.exec_on_start("wl-paste --watch cliphist store &")
-h.exec_on_start("wl-paste --type text --watch bash -c 'cliphist store && qs -c $qsConfig ipc call cliphistService update'")
-h.exec_on_start("wl-paste --type image --watch bash -c 'cliphist store && qs -c $qsConfig ipc call cliphistService update'")
+-- Clipboard: a single service owns both MIME watchers and policy-aware ingress.
+h.exec_on_start("systemctl --user start ii-clipboard-capture.service")
 
 -- Cursor
 h.exec_on_start("hyprctl setcursor Adwaita 32")

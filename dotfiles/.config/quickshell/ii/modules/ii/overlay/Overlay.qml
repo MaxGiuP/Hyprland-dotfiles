@@ -123,7 +123,7 @@ Scope {
 
     GlobalShortcut {
         name: "overlayToggle"
-        description: "Toggles overlay on press"
+        description: Translation.tr("Toggles overlay on press")
 
         onPressed: {
             GlobalStates.toggleOverlay()

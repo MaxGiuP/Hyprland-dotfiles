@@ -24,7 +24,14 @@ export VOSK_MODEL_URLS_STR="$(printf '%s\n' "${VOSK_MODEL_URLS[@]}")"
 
 python3 -m venv "${VENV_DIR}"
 "${VENV_DIR}/bin/pip" install --upgrade pip setuptools wheel
-"${VENV_DIR}/bin/pip" install faster-whisper vosk "${GPU_RUNTIME_PACKAGES[@]}"
+"${VENV_DIR}/bin/pip" install faster-whisper vosk sentencepiece "${GPU_RUNTIME_PACKAGES[@]}"
+if ! "${VENV_DIR}/bin/python" "$(dirname -- "${BASH_SOURCE[0]}")/local_translation.py" "${MODELS_DIR}"; then
+  printf 'Could not install the offline German-to-English model.\n' >&2
+fi
+if ! "${VENV_DIR}/bin/pip" install 'sherpa-onnx>=2,<3' ||
+   ! "${VENV_DIR}/bin/python" "$(dirname -- "${BASH_SOURCE[0]}")/speaker_diarization.py" "${MODELS_DIR}"; then
+  printf 'Could not install the local speaker detection models.\n' >&2
+fi
 "${VENV_DIR}/bin/python" - <<'PY'
 from faster_whisper.utils import download_model
 from pathlib import Path

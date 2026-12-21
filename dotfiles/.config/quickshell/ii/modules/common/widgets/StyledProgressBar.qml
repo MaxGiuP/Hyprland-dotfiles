@@ -19,16 +19,14 @@ ProgressBar {
     property bool animateWave: true
     property real waveAmplitudeMultiplier: wavy ? 0.5 : 0
     property real waveFrequency: 6
-    property real waveFps: 60
+    property real waveFps: 30
 
-    Behavior on waveAmplitudeMultiplier {
-        animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
+    AnimatedValue {
+        id: fill
+        enabled: root.visible
+        destination: Number.isFinite(root.visualPosition) ? root.visualPosition : 0
     }
 
-    Behavior on value {
-        animation: Appearance?.animation.elementMoveEnter.numberAnimation.createObject(this)
-    }
-    
     background: Item {
         implicitHeight: valueBarHeight
         implicitWidth: valueBarWidth
@@ -45,25 +43,15 @@ ProgressBar {
             }
             active: root.wavy
             sourceComponent: WavyLine {
-                id: wavyFill
                 frequency: root.waveFrequency
                 color: root.highlightColor
-                amplitudeMultiplier: root.wavy ? 0.5 : 0
+                amplitudeMultiplier: root.waveAmplitudeMultiplier
+                animate: root.animateWave
+                fps: root.waveFps
                 height: contentItem.height * 6
-                width: Math.max(0, contentItem.width * root.visualPosition)
+                width: Math.max(0, contentItem.width * fill.value)
                 lineWidth: contentItem.height
                 fullLength: root.width
-                Connections {
-                    target: root
-                    function onValueChanged() { wavyFill.requestPaint(); }
-                    function onHighlightColorChanged() { wavyFill.requestPaint(); }
-                }
-                FrameAnimation {
-                    running: root.animateWave
-                    onTriggered: {
-                        wavyFill.requestPaint()
-                    }
-                }
             }
         }
 
@@ -71,7 +59,7 @@ ProgressBar {
             active: !root.wavy
             sourceComponent: Rectangle {
                 anchors.left: parent.left
-                width: contentItem.width * root.visualPosition
+                width: contentItem.width * fill.value
                 height: contentItem.height
                 radius: height / 2
                 color: root.highlightColor
@@ -80,7 +68,7 @@ ProgressBar {
         
         Rectangle { // Right remaining part fill
             anchors.right: parent.right
-            width: (1 - root.visualPosition) * parent.width - valueBarGap
+            width: Math.max(0, (1 - fill.value) * parent.width - root.valueBarGap)
             height: parent.height
             radius: height / 2
             color: root.trackColor

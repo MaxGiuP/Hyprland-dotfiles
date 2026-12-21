@@ -8,14 +8,24 @@ Singleton {
     id: root
 
     readonly property string launcherScriptPath: Quickshell.shellPath("scripts/launch_detached.sh")
+    readonly property var desktopLaunchCounts: {
+        try {
+            const parsed = JSON.parse(Persistent.states.drawer.appLaunchCountsJson);
+            return new Map(Object.entries(parsed).filter(([, count]) => Number.isSafeInteger(count) && count > 0));
+        } catch (_) {
+            return new Map();
+        }
+    }
 
     function normalizeCommand(command) {
-        if (!Array.isArray(command)) {
+        if (typeof command === "string" || typeof command?.length !== "number") {
             const stringCommand = String(command ?? "").trim();
             return stringCommand.length > 0 ? ["bash", "-lc", stringCommand] : [];
         }
 
-        return command
+        // Desktop entry arguments are a Qt string list, including lists that
+        // JavaScript does not recognise as an Array.
+        return Array.from(command)
             .filter(part => part !== undefined && part !== null)
             .map(part => `${part}`);
     }
@@ -48,12 +58,15 @@ Singleton {
         ];
     }
 
-    function launchCommand(command) {
+    function launchCommand(command, appId = "") {
         const normalized = normalizeCommand(command);
         if (normalized.length === 0)
             return false;
 
-        const launchArgs = [root.launcherScriptPath, ...normalized];
+        const cleanAppId = String(appId ?? "").trim().replace(/\.desktop$/i, "");
+        const launchArgs = cleanAppId.length > 0
+            ? [root.launcherScriptPath, "--app-id", cleanAppId, ...normalized]
+            : [root.launcherScriptPath, ...normalized];
         if (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) {
             // Give each launch its own workspace token before the app starts.
             // The detached launcher preserves it through the systemd scope.
@@ -81,15 +94,15 @@ Singleton {
         if (launchId.length === 0)
             return false;
 
-        return launchCommand(["gtk-launch", launchId]);
+        return launchCommand(["gtk-launch", launchId], launchId);
     }
 
     function launchDesktopFile(entry) {
+        const launchId = desktopLaunchId(entry);
         const desktopPath = desktopFilePath(entry);
         if (desktopPath.length > 0)
-            return launchCommand(["gio", "launch", desktopPath]);
+            return launchCommand(["gio", "launch", desktopPath], launchId);
 
-        const launchId = desktopLaunchId(entry);
         if (launchId.length > 0)
             return launchDesktopId(launchId);
 
@@ -118,18 +131,25 @@ Singleton {
             appId,
             ...previousIds.filter(id => id !== appId)
         ].slice(0, 32);
+
+        const counts = Object.create(null);
+        for (const [id, count] of root.desktopLaunchCounts)
+            counts[id] = count;
+        counts[appId] = (counts[appId] ?? 0) + 1;
+        Persistent.states.drawer.appLaunchCountsJson = JSON.stringify(counts);
     }
 
     function launchDesktopEntry(entry) {
         if (!entry)
             return false;
 
+        const launchId = desktopLaunchId(entry);
         let launched = false;
         if (!entry.runInTerminal && launchDesktopFile(entry))
             launched = true;
-        else if (!entry.runInTerminal && launchCommand(entry.command))
+        else if (!entry.runInTerminal && launchCommand(entry.command, launchId))
             launched = true;
-        else if (entry.runInTerminal && launchCommand(terminalWrapperCommand(entry.command)))
+        else if (entry.runInTerminal && launchCommand(terminalWrapperCommand(entry.command), launchId))
             launched = true;
         else
             launched = fallbackLaunch(entry);

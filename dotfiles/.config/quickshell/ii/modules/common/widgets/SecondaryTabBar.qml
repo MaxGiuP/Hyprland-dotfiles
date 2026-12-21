@@ -2,12 +2,17 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import qs.modules.common
-import qs.modules.common.models
+import qs.modules.common.widgets
 
 TabBar {
     id: root
     property real indicatorPadding: 8
+    // Tab widths are equal shares of the available row. Wrapped labels must
+    // not feed their assigned geometry back into the bar’s size hint.
+    implicitWidth: count * 120
+    spacing: 0
     Layout.fillWidth: true
+    Layout.minimumWidth: 0
 
     WheelStepAccumulator {
         id: wheelSteps
@@ -34,15 +39,19 @@ TabBar {
             bottomLeftRadius: 0
             bottomRightRadius: 0
             color: Appearance.colors.colPrimary
-            // Animation
-            property real baseWidth: root.width / root.count
-            AnimatedTabIndexPair {
-                id: idxPair
-                index: root.currentIndex
+            readonly property real baseWidth: root.width / Math.max(1, root.count)
+            visible: root.currentIndex >= 0
+            // Glide one underline between choices. A jump across several tabs
+            // should never leave every intermediate tab underlined at once.
+            AnimatedValue {
+                id: selection
+                destination: Math.max(0, root.currentIndex)
+                enabled: root.visible && root.currentIndex >= 0
+                duration: 185
             }
             height: 3
-            x: Math.min(idxPair.idx1, idxPair.idx2) * baseWidth + root.indicatorPadding
-            width: ((Math.max(idxPair.idx1, idxPair.idx2) + 1) * baseWidth - root.indicatorPadding) - x
+            x: (root.mirrored ? root.count - 1 - selection.value : selection.value) * baseWidth + root.indicatorPadding
+            width: Math.max(0, baseWidth - 2 * root.indicatorPadding)
         }
 
         Rectangle { // Tabbar bottom border

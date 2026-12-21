@@ -1,0 +1,9 @@
+[
+  {"id":"youtube","name":"YouTube","description":"Videos, music and your subscriptions","category":"Watch","symbol":"▶","color":"#ff534d","command":["~/.config/hypr/hyprland/scripts/tv_mode/launch_browser.sh","youtube"],"match":"(?i)^chrome-.*youtube.*-TV$"},
+  {"id":"netflix","name":"Netflix","description":"Films and series, ready when you are","category":"Watch","symbol":"N","color":"#e74860","command":["~/.config/hypr/hyprland/scripts/tv_mode/launch_browser.sh","netflix"],"match":"(?i)^chrome-.*netflix.*-TV$"},
+  {"id":"rumble","name":"Rumble","description":"Live streams and independent creators","category":"Watch","symbol":"R","color":"#91d570","command":["~/.config/hypr/hyprland/scripts/tv_mode/launch_browser.sh","rumble"],"match":"(?i)^chrome-.*rumble.*-TV$"},
+  {"id":"odysee","name":"Odysee","description":"Explore a different side of video","category":"Watch","symbol":"O","color":"#e893cc","command":["~/.config/hypr/hyprland/scripts/tv_mode/launch_browser.sh","https://odysee.com/"],"match":"(?i)^chrome-.*odysee.*-TV$"},
+  {"id":"steam","name":"Steam","description":"Your games. The big screen.","category":"Play","symbol":"◉","color":"#83b9ef","command":["steam","steam://open/bigpicture"],"match":"^(steam|Steam|steamwebhelper|steam_app_.*)$"},
+  {"id":"rpcs3","name":"RPCS3","description":"Your PlayStation 3 collection","category":"Play","symbol":"3","color":"#b6a1f1","command":["~/.config/hypr/hyprland/scripts/tv_mode/launch_rpcs3_steam.sh"],"match":"(?i)^rpcs3.*$"},
+  {"id":"web","name":"Web","description":"Browse with your phone’s trackpad","category":"Explore","symbol":"◎","color":"#7cd5cc","command":["~/.config/hypr/hyprland/scripts/tv_mode/launch_browser.sh","web"],"match":"(?i)^chrome-.*google.*-TV$"}
+]

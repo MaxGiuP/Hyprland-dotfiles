@@ -80,7 +80,7 @@ Scope {
 
     GlobalShortcut {
         name: "sidebarLeftToggle"
-        description: "Toggles left sidebar on press"
+        description: Translation.tr("Toggles left sidebar on press")
 
         onPressed: root.toggleOpen()
     }
@@ -95,7 +95,7 @@ Scope {
 
     GlobalShortcut {
         name: "mediaControlsToggle"
-        description: "Toggles media controls on press"
+        description: Translation.tr("Toggles media controls on press")
 
         onPressed: {
             GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen;

@@ -12,6 +12,7 @@ ColumnLayout {
     override default property alias contentChildren: sectionContent.children
 
     Layout.fillWidth: true
+    Layout.minimumWidth: 0
     spacing: 10
 
     RowLayout {
@@ -20,6 +21,7 @@ ColumnLayout {
 
         Rectangle {
             visible: root.icon.length > 0
+            Layout.alignment: Qt.AlignTop
             Layout.preferredWidth: visible ? 32 : 0
             Layout.preferredHeight: visible ? 32 : 0
             radius: Appearance.rounding.small
@@ -29,17 +31,21 @@ ColumnLayout {
                 anchors.centerIn: parent
                 text: root.icon
                 iconSize: 20
-                color: Appearance.colors.colOnSecondaryContainer
+                color: Appearance.colors.colOnLayer1
                 fill: 1
             }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 1
+            Layout.minimumWidth: 0
+            spacing: 3
 
             StyledText {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.Heading
                 text: root.title
                 font.pixelSize: Appearance.font.pixelSize.larger
                 font.weight: Font.DemiBold
@@ -51,14 +57,16 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: root.description
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
-                elide: Text.ElideRight
+                color: Appearance.m3colors.m3onSurfaceVariant
+                Layout.minimumWidth: 0
+                wrapMode: Text.Wrap
             }
         }
     }
 
     ColumnLayout {
         id: sectionContent
+        Layout.minimumWidth: 0
         Layout.fillWidth: true
         spacing: 8
 

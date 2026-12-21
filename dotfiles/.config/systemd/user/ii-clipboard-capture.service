@@ -1,0 +1,14 @@
+[Unit]
+Description=Policy-aware Quickshell clipboard capture
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+Environment=qsConfig=ii
+ExecStart=/usr/bin/python3 %h/.config/quickshell/ii/scripts/desktop_expansion/clipboard_watchers.py
+Restart=on-failure
+RestartSec=2
+KillMode=control-group
+TimeoutStopSec=5
+UMask=0077

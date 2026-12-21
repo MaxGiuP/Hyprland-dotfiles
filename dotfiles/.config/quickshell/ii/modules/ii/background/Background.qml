@@ -44,7 +44,7 @@ Variants {
         property int firstWorkspaceId: relevantWindows[0]?.workspace.id || 1
         property int lastWorkspaceId: relevantWindows[relevantWindows.length - 1]?.workspace.id || 10
         // Wallpaper
-        property bool wallpaperIsVideo: Config.options.background.wallpaperPath.endsWith(".mp4") || Config.options.background.wallpaperPath.endsWith(".webm") || Config.options.background.wallpaperPath.endsWith(".mkv") || Config.options.background.wallpaperPath.endsWith(".avi") || Config.options.background.wallpaperPath.endsWith(".mov")
+        property bool wallpaperIsVideo: CF.FileUtils.isVideoWallpaper(Config.options.background.wallpaperPath)
         property string wallpaperPath: wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
         property bool wallpaperAnimationArmed: false
         property string displayedWallpaperPath: wallpaperPath
@@ -140,6 +140,18 @@ Variants {
         onScreenWidthChanged: bgRoot.updateZoomScale()
         onScreenHeightChanged: bgRoot.updateZoomScale()
 
+        // Bound requested decoder allocations, including high-DPI/parallax
+        // zoom. Keep aspect ratio and all motion; do not decode native 8K+.
+        function wallpaperSourceSize(zoom) {
+            // Geometry can be transiently invalid while outputs reconnect.
+            // Bound each finite input before multiplication to avoid overflow.
+            const positive = value => Number.isFinite(value) && value > 0 ? Math.min(value, 1000000) : 1
+            const w = Math.max(1, positive(screenWidth) * positive(monitorScale) * positive(zoom))
+            const h = Math.max(1, positive(screenHeight) * positive(monitorScale) * positive(zoom))
+            const factor = Math.min(1, 4096 / Math.max(w, h), Math.sqrt((8 * 1024 * 1024) / (w * h)))
+            return Qt.size(Math.max(1, Math.floor(w * factor)), Math.max(1, Math.floor(h * factor)))
+        }
+
         function commitWallpaperPath(path) {
             wallpaperRevealAnimation.stop()
             displayedWallpaperPath = path
@@ -180,7 +192,13 @@ Variants {
                 wallpaperRevealWarmupFrames = 0
                 wallpaperRevealTexture.scheduleUpdate()
             } else if (wallpaperReveal.status === Image.Error) {
-                commitWallpaperPath(revealWallpaperPath)
+                // An asynchronous decode failure must not discard a newer
+                // selection queued while this image was loading.
+                const latestPath = wallpaperPath
+                const failedPath = revealWallpaperPath
+                commitWallpaperPath(displayedWallpaperPath)
+                if (latestPath.length > 0 && latestPath !== failedPath && latestPath !== displayedWallpaperPath)
+                    beginWallpaperReveal(latestPath)
             }
         }
 
@@ -212,8 +230,12 @@ Variants {
         function wallpaperRevealHandoffReady() {
             if (!wallpaperRevealHandoffPending || wallpaperRevealHandoffPath.length === 0)
                 return false
+            // Image.source can retain an absolute local path without file://.
+            // Resolve both sides alike or the completed reveal never releases
+            // its active state, leaving every later selection queued forever.
             const expectedSource = Qt.resolvedUrl(wallpaperRevealHandoffPath).toString()
-            return wallpaper.status === Image.Ready && wallpaper.source.toString() === expectedSource
+            const loadedSource = Qt.resolvedUrl(wallpaper.source).toString()
+            return wallpaper.status === Image.Ready && loadedSource === expectedSource
         }
 
         function startWallpaperRevealHandoffIfReady() {
@@ -257,53 +279,31 @@ Variants {
             }
         }
 
-        // Wallpaper zoom scale
+        // Resizing a monitor changes scale, not intrinsic image dimensions.
+        // Metadata invalidation/lookup is centralized across all backgrounds.
         function updateZoomScale() {
-            if (!bgRoot.wallpaperPath || bgRoot.wallpaperPath.length === 0)
-                return;
-            wallpaperSizeRefresh.restart();
+            // Dimension/scale writes can resize an image while the window's
+            // geometry bindings are evaluating. Defer and coalesce the writes.
+            Qt.callLater(bgRoot.applyWallpaperScale);
         }
-        Timer {
-            id: wallpaperSizeRefresh
-            interval: 120
-            repeat: false
-            onTriggered: {
-                if (getWallpaperSizeProc.running) {
-                    wallpaperSizeRefresh.restart();
-                    return;
-                }
-                getWallpaperSizeProc.path = bgRoot.wallpaperPath;
-                getWallpaperSizeProc.running = true;
-            }
+        function applyWallpaperScale() {
+            WallpaperMetadata.request(bgRoot.wallpaperPath);
+            const dimensions = WallpaperMetadata.path === bgRoot.wallpaperPath ? WallpaperMetadata.dimensions : null;
+            const valid = dimensions && dimensions.width > 0 && dimensions.height > 0;
+            const width = valid ? dimensions.width : Math.max(1, bgRoot.screenWidth);
+            const height = valid ? dimensions.height : Math.max(1, bgRoot.screenHeight);
+            bgRoot.wallpaperWidth = width;
+            bgRoot.wallpaperHeight = height;
+            if (!valid)
+                bgRoot.effectiveWallpaperScale = bgRoot.preferredWallpaperScale;
+            else if (width <= bgRoot.screenWidth || height <= bgRoot.screenHeight)
+                bgRoot.effectiveWallpaperScale = Math.max(bgRoot.screenWidth / width, bgRoot.screenHeight / height);
+            else
+                bgRoot.effectiveWallpaperScale = Math.min(bgRoot.preferredWallpaperScale, width / bgRoot.screenWidth, height / bgRoot.screenHeight);
         }
-        Process {
-            id: getWallpaperSizeProc
-            property string path: bgRoot.wallpaperPath
-            command: ["magick", "identify", "-format", "%w %h", path]
-            stdout: StdioCollector {
-                id: wallpaperSizeOutputCollector
-                onStreamFinished: {
-                    const output = wallpaperSizeOutputCollector.text;
-                    const [width, height] = output.split(" ").map(Number);
-                    const [screenWidth, screenHeight] = [bgRoot.screenWidth, bgRoot.screenHeight];
-                    if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
-                        bgRoot.wallpaperWidth = Math.max(1, screenWidth);
-                        bgRoot.wallpaperHeight = Math.max(1, screenHeight);
-                        bgRoot.effectiveWallpaperScale = bgRoot.preferredWallpaperScale;
-                        return;
-                    }
-                    bgRoot.wallpaperWidth = width;
-                    bgRoot.wallpaperHeight = height;
-
-                    if (width <= screenWidth || height <= screenHeight) {
-                        // Undersized/perfectly sized wallpapers
-                        bgRoot.effectiveWallpaperScale = Math.max(screenWidth / width, screenHeight / height);
-                    } else {
-                        // Oversized = can be zoomed for parallax, yay
-                        bgRoot.effectiveWallpaperScale = Math.min(bgRoot.preferredWallpaperScale, width / screenWidth, height / screenHeight);
-                    }
-                }
-            }
+        Connections {
+            target: WallpaperMetadata
+            function onRevisionChanged() { bgRoot.updateZoomScale(); }
         }
 
         SequentialAnimation {
@@ -374,10 +374,7 @@ Variants {
                 fillMode: Image.PreserveAspectCrop
                 transformOrigin: Item.Center
                 scale: 1
-                sourceSize {
-                    width: bgRoot.screenWidth * bgRoot.monitorScale
-                    height: bgRoot.screenHeight * bgRoot.monitorScale
-                }
+                sourceSize: bgRoot.wallpaperSourceSize(1)
                 onSourceChanged: bgRoot.startWallpaperPreloadWarmupIfReady()
                 onStatusChanged: bgRoot.startWallpaperPreloadWarmupIfReady()
             }
@@ -431,10 +428,7 @@ Variants {
                         easing.type: Easing.OutCubic
                     }
                 }
-                sourceSize {
-                    width: bgRoot.screenWidth * bgRoot.effectiveWallpaperScale * bgRoot.monitorScale
-                    height: bgRoot.screenHeight * bgRoot.effectiveWallpaperScale * bgRoot.monitorScale
-                }
+                sourceSize: bgRoot.wallpaperSourceSize(bgRoot.effectiveWallpaperScale)
                 width: bgRoot.wallpaperWidth / bgRoot.wallpaperToScreenRatio * bgRoot.effectiveWallpaperScale
                 height: bgRoot.wallpaperHeight / bgRoot.wallpaperToScreenRatio * bgRoot.effectiveWallpaperScale
                 onSourceChanged: bgRoot.startWallpaperRevealHandoffIfReady()
@@ -458,10 +452,7 @@ Variants {
                     fillMode: Image.PreserveAspectCrop
                     transformOrigin: Item.Center
                     scale: 1
-                    sourceSize {
-                        width: bgRoot.screenWidth * bgRoot.monitorScale
-                        height: bgRoot.screenHeight * bgRoot.monitorScale
-                    }
+                    sourceSize: bgRoot.wallpaperSourceSize(1)
                     onStatusChanged: bgRoot.startWallpaperRevealIfReady()
                 }
             }
@@ -483,7 +474,8 @@ Variants {
             ShaderEffectSource {
                 id: wallpaperRevealTexture
                 visible: false
-                sourceItem: wallpaperRevealSourceItem
+                // Detaching releases the transition-only offscreen texture.
+                sourceItem: bgRoot.wallpaperRevealActive ? wallpaperRevealSourceItem : null
                 live: bgRoot.wallpaperRevealWarming
                 hideSource: true
                 recursive: false

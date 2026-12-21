@@ -24,6 +24,12 @@ ContentPage {
         root.contentY = 0
     }
 
+    // Parsing the entire reference file and laying out thousands of editor
+    // lines during a Date & time visit used to block the first animation.
+    property bool mapOpened: false
+    property bool editingJson: false
+    property bool invalidJson: false
+    onCurrentSubTabChanged: if (currentSubTab === 2) mapOpened = true
     property var englishTranslations: ({})
     property var targetTranslations: ({})
     property string rawTargetJson: "{}"
@@ -43,15 +49,16 @@ ContentPage {
     readonly property bool nativeNtpEnabled: root.nativeTime.ntp === true
     readonly property bool nativeNtpSynchronized: root.nativeTime.ntp_synchronized === true
     onRawTargetJsonChanged: {
-        if (!rawJsonEditor.activeFocus)
+        if (editingJson && !rawJsonEditor.activeFocus) {
             rawJsonEditor.text = rawTargetJson
+            invalidJson = false
+        }
     }
 
     function selectedLocaleCode() {
         const raw = root.pendingLocale
-        if (!raw.length || raw === "auto")
-            return Qt.locale().name
-        return raw
+        const code = !raw.length || raw === "auto" ? Qt.locale().name : raw
+        return Translation.catalogueCode(code, Translation.availableLanguages)
     }
 
     function targetTranslationPath() {
@@ -142,13 +149,13 @@ ContentPage {
             timezoneInput.text = root.nativeTimezone
     }
 
+    readonly property var translationKeys: Object.keys(englishTranslations).sort((a, b) => a.localeCompare(b))
     readonly property var filteredTranslationKeys: {
+        if (!mapOpened) return []
         const term = translationSearchField.text.trim().toLowerCase()
-        return Object.keys(englishTranslations).sort((a, b) => a.localeCompare(b)).filter(key => {
-            const translated = `${targetTranslations[key] || ""}`.toLowerCase()
-            if (!term.length) return true
-            return key.toLowerCase().includes(term) || translated.includes(term)
-        })
+        if (!term) return translationKeys
+        return translationKeys.filter(key => key.toLowerCase().includes(term)
+            || String(targetTranslations[key] ?? "").toLowerCase().includes(term))
     }
 
     component NativeTimeStatusCard: Rectangle {
@@ -184,7 +191,7 @@ ContentPage {
                 StyledText {
                     Layout.fillWidth: true
                     text: statusCard.label
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                     font.pixelSize: Appearance.font.pixelSize.small
                 }
 
@@ -200,7 +207,7 @@ ContentPage {
                     Layout.fillWidth: true
                     visible: statusCard.detail.length > 0
                     text: statusCard.detail
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     wrapMode: Text.Wrap
                 }
@@ -272,7 +279,7 @@ ContentPage {
 
     FileView {
         id: englishTranslationFile
-        path: `${Translation.translationsDir}/en_US.json`
+        path: root.mapOpened ? `${Translation.translationsDir}/en_US.json` : ""
         watchChanges: true
         onLoaded: root.englishTranslations = root.parseJson(text(), {})
         onLoadFailed: root.englishTranslations = ({})
@@ -320,7 +327,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Translation.tr("Keep language, clock formatting, and translation generation in one place instead of splitting them across general shell settings.")
         }
     }
@@ -333,7 +340,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Translation.tr("Choose one language for the interface and system. Apply authenticates the system change, then updates the interface. Other applications use the new language after you sign in again.")
         }
 
@@ -354,7 +361,7 @@ ContentPage {
                 MaterialSymbol {
                     text: "public"
                     iconSize: 20
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                 }
 
                 ColumnLayout {
@@ -363,7 +370,7 @@ ContentPage {
 
                     StyledText {
                         text: Translation.tr("Current language")
-                        color: Appearance.colors.colSubtext
+                        color: Appearance.m3colors.m3onSurfaceVariant
                         font.pixelSize: Appearance.font.pixelSize.small
                     }
 
@@ -449,7 +456,7 @@ ContentPage {
             Layout.fillWidth: true
             visible: root.sysLangStatus.length > 0
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
             text: root.sysLangStatus
         }
@@ -463,7 +470,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Translation.tr("This shows the English text on the left and the %1 translation on the right.").arg(Translation.languageDisplayName(root.selectedLocaleCode()))
         }
 
@@ -508,7 +515,7 @@ ContentPage {
 
                             StyledText {
                                 text: Translation.tr("English")
-                                color: Appearance.colors.colSubtext
+                                color: Appearance.m3colors.m3onSurfaceVariant
                                 font.pixelSize: Appearance.font.pixelSize.small
                             }
 
@@ -526,7 +533,7 @@ ContentPage {
 
                             StyledText {
                                 text: Translation.languageDisplayName(root.selectedLocaleCode())
-                                color: Appearance.colors.colSubtext
+                                color: Appearance.m3colors.m3onSurfaceVariant
                                 font.pixelSize: Appearance.font.pixelSize.small
                             }
 
@@ -551,11 +558,24 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Translation.tr("Edit the translation file for %1.").arg(Translation.languageDisplayName(root.selectedLocaleCode()))
         }
 
+        RippleButtonWithIcon {
+            Layout.fillWidth: true
+            visible: !root.editingJson
+            materialIcon: "edit_document"
+            mainText: Translation.tr("Edit JSON")
+            onClicked: {
+                root.editingJson = true
+                rawJsonEditor.text = root.rawTargetJson
+                rawJsonEditor.forceActiveFocus()
+            }
+        }
+
         ScrollView {
+            visible: root.editingJson
             Layout.fillWidth: true
             implicitHeight: 360
             clip: true
@@ -570,11 +590,21 @@ ContentPage {
                 selectByMouse: true
                 persistentSelection: true
                 font.family: Appearance.font.family.monospace
-                text: root.rawTargetJson
+                textFormat: TextEdit.PlainText
+                onTextChanged: root.invalidJson = false
             }
         }
 
+        StyledText {
+            visible: root.invalidJson
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Appearance.m3colors.m3error
+            text: Translation.tr("Cannot save. Use a JSON object with text values.")
+        }
+
         ConfigRow {
+            visible: root.editingJson
             uniform: true
 
             RippleButtonWithIcon {
@@ -583,7 +613,11 @@ ContentPage {
                 mainText: Translation.tr("Save translation")
                 onClicked: {
                     const parsed = root.parseJson(rawJsonEditor.text, null)
-                    if (parsed === null) return
+                    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+                            || Object.values(parsed).some(v => typeof v !== "string")) {
+                        root.invalidJson = true
+                        return
+                    }
                     const formatted = root.prettyJson(parsed)
                     targetTranslationFile.setText(formatted)
                     root.rawTargetJson = formatted
@@ -597,6 +631,8 @@ ContentPage {
                 materialIcon: "restore"
                 mainText: Translation.tr("Reset editor from file")
                 onClicked: {
+                    rawJsonEditor.text = root.rawTargetJson
+                    root.invalidJson = false
                     targetTranslationFile.reload()
                 }
             }
@@ -731,7 +767,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             text: Translation.tr("System changes use typed native requests. Polkit may ask you to authorize them.")
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.smaller
             wrapMode: Text.Wrap
         }

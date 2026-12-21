@@ -10,6 +10,30 @@ import qs.services 1.0
 Singleton {
     id: root
 
+    // Enable only after ALL consumers register their effective visibility.
+    // Until then retain legacy sampling, so an unmigrated bar never freezes.
+    property bool demandTrackingEnabled: false
+    property var consumers: []
+    function setConsumerDemand(owner, visible, channels) {
+        if (!owner) return;
+        const next = consumers.filter(entry => entry.owner && entry.owner !== owner);
+        next.push({ owner: owner, visible: !!visible, channels: channels || [] });
+        consumers = next;
+    }
+    function releaseConsumer(owner) {
+        consumers = consumers.filter(entry => entry.owner && entry.owner !== owner);
+    }
+    function hasDemand(channel) {
+        if (!demandTrackingEnabled) return true;
+        return consumers.some(entry => entry.owner && entry.visible && entry.channels.indexOf(channel) >= 0);
+    }
+
+    readonly property bool resourceDemand: hasDemand("resources")
+    onResourceDemandChanged: {
+        previousCpuStats = undefined;
+        perCorePrev = [];
+    }
+
     // Memory and swap (kB)
     property double memoryTotal: 1
     property double memoryFree: 0
@@ -117,7 +141,8 @@ Singleton {
 
     Timer {
         interval: Math.max(100, Config.options?.resources?.updateInterval ?? 3000)
-        running: true
+        running: root.resourceDemand
+        triggeredOnStart: true
         repeat: true
         onTriggered: {
             // Memory

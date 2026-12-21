@@ -13,10 +13,8 @@ StyledOverlayWidget {
     minimumWidth: 320
     minimumHeight: 80
     readonly property bool translationFailed: (LiveCaptions.translationError ?? "").length > 0
-        && !CaptionSegments.hasCompletedPairs(LiveCaptions.translationSegments)
-        && !(LiveCaptions.visibleTranslatedTranscriptText ?? "").trim().length
-    readonly property bool showSentenceColors: CaptionAppearance.sentenceHighlighting
-        && LiveCaptions.translating && LiveCaptions.translationSegments.length > 0 && !root.translationFailed
+        && LiveCaptions.synchronizedSegments.length === 0
+    readonly property bool showPairedView: LiveCaptions.translating && !root.translationFailed
     readonly property bool singleStreamMode: LiveCaptions.backendKind === "asr"
     function asrMarkup() {
         const committed = String(LiveCaptions.translatedStableText ?? "").trim()
@@ -40,7 +38,9 @@ StyledOverlayWidget {
         readonly property real minBubbleHeight: translationMetrics.height * 2.6 + 28
         readonly property real maxBubbleHeight: translationMetrics.height * 5.8 + 34
         readonly property real singleStreamHeight: translationMetrics.height * 3.7 + 28
-        implicitHeight: root.singleStreamMode
+        implicitHeight: root.showPairedView
+            ? Math.min(maxBubbleHeight, Math.max(minBubbleHeight, pairedView.implicitHeight + 24))
+            : root.singleStreamMode
             ? singleStreamHeight
             : Math.min(maxBubbleHeight, Math.max(minBubbleHeight, textColumn.implicitHeight + 24))
         anchors.fill: parent
@@ -55,10 +55,15 @@ StyledOverlayWidget {
 
         CaptionSentenceView {
             id: pairedView
-            visible: root.showSentenceColors
+            objectName: "liveTranslationText"
+            visible: root.showPairedView && !review.reviewing
+            anchors.rightMargin: 12 + review.inset
             anchors.fill: parent
             anchors.margins: 12
-            segments: LiveCaptions.translationSegments
+            anchors.topMargin: parent.height < 112 ? 6 : 10
+            anchors.bottomMargin: anchors.topMargin
+            segments: LiveCaptions.synchronizedSegments
+            sentenceHighlighting: CaptionAppearance.sentenceHighlighting
             translated: true
             foreground: bubble.translationForeground
             fallbackText: LiveCaptions.active
@@ -66,7 +71,7 @@ StyledOverlayWidget {
         }
 
         Text {
-            visible: root.translationFailed
+            visible: root.translationFailed && !review.reviewing
             anchors.fill: parent
             anchors.margins: 12
             text: LiveCaptions.translationError ?? ""
@@ -80,7 +85,7 @@ StyledOverlayWidget {
 
         Item {
             id: singleStreamViewport
-            visible: root.singleStreamMode && !root.showSentenceColors && !root.translationFailed
+            visible: root.singleStreamMode && !root.showPairedView && !root.translationFailed && !review.reviewing
             anchors.fill: parent
             anchors.margins: 12
             clip: true
@@ -102,7 +107,7 @@ StyledOverlayWidget {
                 font.hintingPreference: Font.PreferDefaultHinting
                 lineHeightMode: Text.ProportionalHeight
                 lineHeight: 1.12
-                text: root.asrMarkup()
+                text: singleStreamViewport.visible ? root.asrMarkup() : ""
             }
         }
 
@@ -113,7 +118,7 @@ StyledOverlayWidget {
 
             Column {
                 id: textColumn
-                visible: !root.singleStreamMode && !root.showSentenceColors && !root.translationFailed
+                visible: !root.singleStreamMode && !root.showPairedView && !root.translationFailed && !review.reviewing
                 width: parent.width
                 y: Math.min(0, parent.height - height)
                 spacing: root.singleStreamMode ? 0 : (previewTranslationText.visible && stableTranslationText.visible ? 4 : 0)
@@ -132,7 +137,7 @@ StyledOverlayWidget {
                     font.hintingPreference: Font.PreferDefaultHinting
                     lineHeightMode: Text.ProportionalHeight
                     lineHeight: 1.12
-                    text: (LiveCaptions.visibleTranslatedStableText ?? "").trim()
+                    text: textColumn.visible ? (LiveCaptions.visibleTranslatedStableText ?? "").trim() : ""
                 }
 
                 Text {
@@ -150,6 +155,7 @@ StyledOverlayWidget {
                     lineHeightMode: Text.ProportionalHeight
                     lineHeight: 1.12
                     text: {
+                        if (!textColumn.visible) return ""
                         const preview = (LiveCaptions.visibleTranslatedUnstableText ?? "").trim()
                         if (preview.length > 0)
                             return preview
@@ -159,6 +165,12 @@ StyledOverlayWidget {
                     }
                 }
             }
+        }
+
+        CaptionReview {
+            id: review
+            anchors.fill: parent
+            interactive: root.showTitleBar
         }
 
         FontMetrics {

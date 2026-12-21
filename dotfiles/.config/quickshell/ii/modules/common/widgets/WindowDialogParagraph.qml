@@ -3,9 +3,10 @@ import Quickshell
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.services
 
 StyledText {
-    text: "Some body content"
+    text: Translation.tr("Some body content")
     color: Appearance.colors.colOnSurfaceVariant
     font.pixelSize: Appearance.font.pixelSize.small
     wrapMode: Text.Wrap

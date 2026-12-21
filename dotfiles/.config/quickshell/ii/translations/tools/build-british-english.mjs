@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Print the complete British English catalogue, or verify it with --check.
+// Print the British English catalogue, or verify all bundled languages with --check-locales.
 // Run from any directory. Source strings remain unchanged as translation keys.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,10 +23,29 @@ function scan(directory) {
                 const key = vm.runInNewContext(match[1], Object.create(null), { timeout: 50 });
                 if (key.length) keys.add(key);
             }
+            // Search keeps a stable English key alongside its display label.
+            if (entry.name === 'SettingsSearchIndex.qml') {
+                for (const [, label] of source.matchAll(/\blabel:\s*("(?:\\.|[^"\\])*")/g))
+                    keys.add(JSON.parse(label));
+            }
         }
     }
 }
 scan(root);
+for (let index = 2; index < process.argv.length; ++index) {
+    if (process.argv[index] === '--source-dir') {
+        const sourceDir = process.argv[++index];
+        if (!sourceDir || sourceDir.startsWith('--')) throw new Error('--source-dir requires a Quickshell source directory');
+        scan(path.resolve(sourceDir));
+    }
+}
+keys.add('Auto (System)');
+keys.add('Unknown language');
+
+if (process.argv.includes('--keys')) {
+    process.stdout.write(JSON.stringify([...keys].sort()) + '\n');
+    process.exit(0);
+}
 
 const spelling = {
     color: 'colour', colors: 'colours', colored: 'coloured', coloring: 'colouring',
@@ -61,11 +80,21 @@ function british(text) {
         })).join('');
 }
 const output = Object.fromEntries([...keys].sort().map(key => [key, british(base[key] || key)]));
-if (process.argv.includes('--check')) {
+const placeholders = text => (text.match(/%L?[1-9]\d*|%n|\$\{[^}]+\}/g) || []).sort().join('|');
+if (process.argv.includes('--check-locales')) {
+    for (const file of fs.readdirSync(path.join(root, 'translations')).filter(name => /^[a-z]{2,3}_[A-Z]{2}\.json$/.test(name))) {
+        const catalog = JSON.parse(fs.readFileSync(path.join(root, 'translations', file), 'utf8'));
+        const missing = [...keys].filter(key => typeof catalog[key] !== 'string' || !catalog[key].trim());
+        const broken = [...keys].filter(key => typeof catalog[key] === 'string' && placeholders(key) !== placeholders(catalog[key]));
+        if (missing.length || broken.length) {
+            console.error(JSON.stringify({ file, missing, broken }, null, 2));
+            process.exitCode = 1;
+        } else console.log(`PASS: ${file} covers ${keys.size} keys with matching placeholders.`);
+    }
+} else if (process.argv.includes('--check')) {
     const actual = JSON.parse(fs.readFileSync(path.join(root, 'translations/en_GB.json'), 'utf8'));
     const missing = [...keys].filter(key => typeof actual[key] !== 'string' || !actual[key].length);
     const mismatched = [...keys].filter(key => actual[key] !== output[key]);
-    const placeholders = text => (text.match(/%[1-9]\d*|%n|\$\{[^}]+\}/g) || []).sort().join('|');
     const broken = [...keys].filter(key => placeholders(key) !== placeholders(actual[key] || ''));
     if (missing.length || mismatched.length || broken.length) {
         console.error(JSON.stringify({ missing, mismatched, broken }, null, 2));

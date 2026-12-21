@@ -4,7 +4,6 @@ import qs.services
 import qs.modules.common.functions
 import QtQuick
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Services.Notifications
@@ -96,6 +95,11 @@ Item { // Notification item area
         interactive: expanded
         automaticallyReset: false
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        cursorShape: dragging
+            ? Qt.ClosedHandCursor
+            : (Notifications.canActivateNotification(notificationObject.notificationId)
+                ? Qt.PointingHandCursor
+                : Qt.ArrowCursor)
 
         onClicked: (mouse) => {
             if (mouse.button === Qt.LeftButton) {
@@ -241,8 +245,9 @@ Item { // Notification item area
                     }
 
                     onLinkActivated: (link) => {
-                        Qt.openUrlExternally(link)
-                        GlobalStates.sidebarRightOpen = false
+                        Notifications.notifyActivationIntent(3);
+                        Notifications.dismissNotificationSurfaces(false);
+                        Qt.openUrlExternally(link);
                     }
                     
                     PointingHandLinkHover {}
@@ -252,15 +257,11 @@ Item { // Notification item area
                     Layout.fillWidth: true
                     implicitWidth: actionsFlickable.implicitWidth
                     implicitHeight: actionsFlickable.implicitHeight
-
-                    layer.enabled: root.expanded && actionsFlickable.contentWidth > actionsFlickable.width + 1
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: actionsFlickable.width
-                            height: actionsFlickable.height
-                            radius: Appearance.rounding.small
-                        }
-                    }
+                    // Clip without toggling a geometry-dependent layer.enabled:
+                    // in Qt 6.12, flipping layer.enabled while ColumnLayout
+                    // resizes this item destroys QQuickItemLayer mid-geometryChange
+                    // and segfaults Quickshell.
+                    clip: true
 
                     ScrollEdgeFade {
                         target: actionsFlickable

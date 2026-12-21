@@ -223,17 +223,24 @@ ContentPage {
         property string label: ""
         property string value: ""
         Layout.fillWidth: true
-        spacing: 8
+        Layout.minimumWidth: 0
+        spacing: 12
 
         StyledText {
-            Layout.preferredWidth: 88
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: Math.ceil(font.pixelSize * 9)
+            Layout.alignment: Qt.AlignTop
+            wrapMode: Text.Wrap
             text: parent.label
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
         }
 
         StyledText {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.alignment: Qt.AlignTop
+            textFormat: Text.PlainText
             text: parent.value || "…"
             color: Appearance.colors.colOnLayer1
             wrapMode: Text.Wrap
@@ -308,7 +315,7 @@ ContentPage {
 
                 StyledText {
                     text: Translation.tr("Static hostname")
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                     font.pixelSize: Appearance.font.pixelSize.small
                 }
 
@@ -330,7 +337,7 @@ ContentPage {
 
                 StyledText {
                     text: Translation.tr("Device name")
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                     font.pixelSize: Appearance.font.pixelSize.small
                 }
 
@@ -395,7 +402,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             text: Translation.tr("These fields use a typed native request; Polkit may ask you to authorize the change.")
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.smaller
             wrapMode: Text.Wrap
         }
@@ -446,7 +453,7 @@ ContentPage {
                         StyledText {
                             Layout.fillWidth: true
                             text: modelData.mountpoint || `${Translation.tr("Device")} /dev/${modelData.name}`
-                            color: Appearance.colors.colSubtext
+                            color: Appearance.m3colors.m3onSurfaceVariant
                             font.pixelSize: Appearance.font.pixelSize.small
                             elide: Text.ElideMiddle
                         }
@@ -454,7 +461,7 @@ ContentPage {
 
                     StyledText {
                         text: root.formatBytes(modelData.size)
-                        color: Appearance.colors.colSubtext
+                        color: Appearance.m3colors.m3onSurfaceVariant
                     }
                 }
             }
@@ -471,7 +478,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             text: Translation.tr("Partitioning, formatting, encryption and reset operations remain deliberately isolated because they can destroy data.")
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
             wrapMode: Text.Wrap
         }
@@ -485,7 +492,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Updates.available
                 ? Translation.tr("%1 pending package updates").arg(Updates.count)
                 : Translation.tr("No update helper script is configured.")
@@ -538,7 +545,7 @@ ContentPage {
                     anchors.margins: 10
                     MaterialSymbol { text: "hard_drive"; iconSize: 22; color: Appearance.colors.colOnLayer1 }
                     StyledText { Layout.fillWidth: true; text: Translation.tr("Root disk"); color: Appearance.colors.colOnLayer1 }
-                    StyledText { text: `${SystemHealth.diskPercent}%`; color: SystemHealth.diskPercent >= 90 ? Appearance.colors.colError : Appearance.colors.colSubtext }
+                    StyledText { text: `${SystemHealth.diskPercent}%`; color: SystemHealth.diskPercent >= 90 ? Appearance.colors.colError : Appearance.m3colors.m3onSurfaceVariant }
                 }
             }
 
@@ -554,7 +561,7 @@ ContentPage {
                     anchors.margins: 10
                     MaterialSymbol { text: "device_thermostat"; iconSize: 22; color: Appearance.colors.colOnLayer1 }
                     StyledText { Layout.fillWidth: true; text: Translation.tr("Temperature"); color: Appearance.colors.colOnLayer1 }
-                    StyledText { text: `${SystemHealth.temperature}°C`; color: SystemHealth.temperature >= 90 ? Appearance.colors.colError : Appearance.colors.colSubtext }
+                    StyledText { text: `${SystemHealth.temperature}°C`; color: SystemHealth.temperature >= 90 ? Appearance.colors.colError : Appearance.m3colors.m3onSurfaceVariant }
                 }
             }
         }

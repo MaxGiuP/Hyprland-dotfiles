@@ -171,7 +171,7 @@ class AsyncTranslator:
     """Translate source groups without blocking capture or guessing correspondence."""
 
     CACHE_LIMIT = 128
-    MAX_CONCURRENT = 2
+    MAX_CONCURRENT = 1
 
     def __init__(self, language: str, granularity: str = "sentence",
                  translation_style: str = "natural") -> None:
@@ -189,6 +189,8 @@ class AsyncTranslator:
         self._retry_after = 0.0
         self._tracker = SegmentTracker(granularity=granularity)
         self._segments: list[dict] = []
+        self._natural_completed: dict | None = None
+        self._natural_display_generation = -1
         self._cache: OrderedDict[str, str] = OrderedDict()
         self._progress: OrderedDict[str, dict] = OrderedDict()
         self._literal_cache = None
@@ -208,8 +210,13 @@ class AsyncTranslator:
             if text != self._latest_text:
                 self._generation += 1
                 self._latest_text = text
-                self._segments = self._tracker.update(text)
+                # Natural translation receives the entire OCR block, retaining
+                # paragraph and sentence context in one provider request.
+                self._segments = ([{"id": "screen-block", "source": text, "separator": ""}]
+                                  if self._translation_style == "natural" else self._tracker.update(text))
                 self._error = ""
+                if self._translation_style == "natural" and text in self._cache:
+                    self._set_natural_completed(text, self._cache[text], self._generation)
                 for requested_source, cancel in self._literal_active.items():
                     if not any(can_reuse_literal_source(requested_source, item["source"])
                                for item in self._segments):
@@ -232,6 +239,8 @@ class AsyncTranslator:
             self._error = ""
             self._pending = None
             self._segments = []
+            self._natural_completed = None
+            self._natural_display_generation = -1
             self._progress.clear()
             self._tracker.reset()
             for cancel in self._literal_active.values():
@@ -246,6 +255,12 @@ class AsyncTranslator:
             thread.join()
 
     def _snapshot_locked(self) -> tuple[str, str, list[dict]]:
+        if self._translation_style == "natural":
+            if self._natural_completed is not None:
+                completed = dict(self._natural_completed)
+                return completed["translated"], self._error, [completed]
+            return "", self._error, [{**item, "translated": "", "translated_source": "", "pending": True}
+                                     for item in self._segments]
         segments = []
         for item in self._segments:
             translated_source, translated, complete = self._completed_prefix_locked(item["source"])
@@ -276,6 +291,13 @@ class AsyncTranslator:
         with self._lock:
             return self._snapshot_locked()
 
+    def _set_natural_completed(self, source: str, translated: str, generation: int) -> None:
+        if generation < self._natural_display_generation:
+            return
+        self._natural_completed = {"id": "screen-block", "source": source, "translated": translated,
+                                   "translated_source": source, "pending": False, "separator": ""}
+        self._natural_display_generation = generation
+
     @staticmethod
     def _source_prefix(prefix: str, source: str) -> bool:
         if not prefix or not source.startswith(prefix):
@@ -290,10 +312,6 @@ class AsyncTranslator:
         if source in self._cache:
             return source, self._cache[source], True
         best_source, best_text, complete = "", "", False
-        if self._translation_style == "natural":
-            for previous, translated in self._cache.items():
-                if len(previous) > len(best_source) and self._source_prefix(previous, source):
-                    best_source, best_text = previous, translated
         for requested_source, progress in self._progress.items():
             prefix = progress["source"]
             if (requested_source == source
@@ -394,7 +412,7 @@ class AsyncTranslator:
                     if self._closed.is_set() or generation != self._generation:
                         queued = []
                     queued = [item for item in queued if item["source"] not in self._cache]
-                    active_sources = {text for _, text, _ in active.values()}
+                    active_sources = {text for _, text, _, _ in active.values()}
                     while queued and len(active) < self._max_concurrent:
                         candidate = next((index for index, item in enumerate(queued)
                                           if item["source"] not in active_sources), None)
@@ -404,8 +422,9 @@ class AsyncTranslator:
                         cancel = threading.Event() if self._translation_style == "literal" else None
                         if cancel is not None:
                             self._literal_active[text] = cancel
-                        future = pool.submit(self._translate, text, self._reset_epoch, cancel)
-                        active[future] = (generation, text, cancel)
+                        epoch = self._reset_epoch
+                        future = pool.submit(self._translate, text, epoch, cancel)
+                        active[future] = (generation, text, cancel, epoch)
                         active_sources.add(text)
                     if not active:
                         self._thread = None
@@ -413,7 +432,7 @@ class AsyncTranslator:
 
                 completed, _ = wait(active, timeout=0.1, return_when=FIRST_COMPLETED)
                 for future in completed:
-                    task_generation, text, cancel = active.pop(future)
+                    task_generation, text, cancel, epoch = active.pop(future)
                     try:
                         translated, error = future.result(), ""
                     except ProcessCancelled:
@@ -423,7 +442,8 @@ class AsyncTranslator:
                     with self._lock:
                         if cancel is not None:
                             self._literal_active.pop(text, None)
-                        if self._closed.is_set() or (cancel is not None and cancel.is_set()):
+                        if (self._closed.is_set() or epoch != self._reset_epoch
+                                or (cancel is not None and cancel.is_set())):
                             continue
                         if translated:
                             # Exact keys allow caching a late result without
@@ -432,6 +452,8 @@ class AsyncTranslator:
                             self._cache.move_to_end(text)
                             while len(self._cache) > self.CACHE_LIMIT:
                                 self._cache.popitem(last=False)
+                            if self._translation_style == "natural":
+                                self._set_natural_completed(text, translated, task_generation)
                         else:
                             # A new generation may still contain this phrase;
                             # do not immediately repeat its failed request.

@@ -2,6 +2,10 @@
 # Close the foreground TV app, preferring windows on special:tv-app.
 set -euo pipefail
 
+if [[ -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/tv-home/active" ]]; then
+    exec "$HOME/.local/bin/tv-home" close
+fi
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/home/linmax/.config/hypr/hyprland/scripts/tv_mode/common.sh
 source "${SCRIPT_DIR}/common.sh"

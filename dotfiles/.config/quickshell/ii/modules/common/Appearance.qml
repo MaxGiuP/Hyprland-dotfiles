@@ -8,7 +8,9 @@ Singleton {
     id: root
     readonly property bool disableVariableFonts: Quickshell.env("II_STANDALONE_APP") === "1"
     readonly property real accessibilityTextScale: Math.max(0.75, Math.min(2.0, Config.options?.accessibility?.textScale ?? 1.0))
-    readonly property bool reduceMotion: Config.options?.accessibility?.reduceMotion ?? false
+    // Gaming is temporary. Never persist it as an accessibility preference.
+    property bool gameModeActive: false
+    readonly property bool reduceMotion: gameModeActive || (Config.options?.accessibility?.reduceMotion ?? false)
     readonly property bool reduceTransparency: Config.options?.accessibility?.reduceTransparency ?? false
     readonly property bool highContrast: Config.options?.accessibility?.highContrast ?? false
     property QtObject m3colors
@@ -59,7 +61,7 @@ Singleton {
     ColorQuantizer {
         id: wallColorQuant
         property string wallpaperPath: Config.options.background.wallpaperPath
-        property bool wallpaperIsVideo: wallpaperPath.endsWith(".mp4") || wallpaperPath.endsWith(".webm") || wallpaperPath.endsWith(".mkv") || wallpaperPath.endsWith(".avi") || wallpaperPath.endsWith(".mov")
+        property bool wallpaperIsVideo: FileUtils.isVideoWallpaper(wallpaperPath)
         source: (Config?.options.appearance.transparency.enable && Config?.options.appearance.transparency.automatic)
             ? Qt.resolvedUrl(wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath)
             : ""
@@ -304,10 +306,11 @@ Singleton {
         readonly property list<real> standard: [0.2, 0, 0, 1, 1, 1]
         readonly property list<real> standardAccel: [0.3, 0, 1, 1, 1, 1]
         readonly property list<real> standardDecel: [0, 0, 0, 1, 1, 1]
-        readonly property real expressiveFastSpatialDuration: root.reduceMotion ? 0 : 350
-        readonly property real expressiveDefaultSpatialDuration: root.reduceMotion ? 0 : 500
-        readonly property real expressiveSlowSpatialDuration: root.reduceMotion ? 0 : 650
-        readonly property real expressiveEffectsDuration: root.reduceMotion ? 0 : 200
+        // Keep Material spatial motion, with shorter everyday transitions.
+        readonly property real expressiveFastSpatialDuration: root.reduceMotion ? 0 : 220
+        readonly property real expressiveDefaultSpatialDuration: root.reduceMotion ? 0 : 320
+        readonly property real expressiveSlowSpatialDuration: root.reduceMotion ? 0 : 450
+        readonly property real expressiveEffectsDuration: root.reduceMotion ? 0 : 150
     }
 
     animation: QtObject {
@@ -326,7 +329,7 @@ Singleton {
         }
 
         property QtObject elementMoveEnter: QtObject {
-            property int duration: root.reduceMotion ? 0 : 400
+            property int duration: root.reduceMotion ? 0 : 260
             property int type: Easing.BezierSpline
             property list<real> bezierCurve: animationCurves.emphasizedDecel
             property int velocity: 650
@@ -389,7 +392,7 @@ Singleton {
         }
 
         property QtObject clickBounce: QtObject {
-            property int duration: root.reduceMotion ? 0 : 400
+            property int duration: root.reduceMotion ? 0 : 260
             property int type: Easing.BezierSpline
             property list<real> bezierCurve: animationCurves.expressiveDefaultSpatial
             property int velocity: 850

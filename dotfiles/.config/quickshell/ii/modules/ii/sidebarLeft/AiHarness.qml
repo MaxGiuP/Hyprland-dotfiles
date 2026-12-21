@@ -27,7 +27,7 @@ FocusScope {
     property string currentProvider: ""
     property string currentModelBaseUrl: ""
     property string currentToolsets: ""
-    property string selectedRouteId: Persistent.states.ai.harnessRoute || "codex-cli"
+    property string selectedRouteId: Persistent.states.ai.harnessRoute || "gemini-cli-flash"
     property bool codexAvailable: false
     property bool geminiAvailable: false
     property bool claudeAvailable: false
@@ -39,12 +39,36 @@ FocusScope {
     readonly property string ollamaBaseUrl: "http://localhost:11434/v1"
     readonly property var coreModelRoutes: [
         {
+            "id": "gemini-cli-flash",
+            "label": Translation.tr("Gemini CLI · Flash"),
+            "shortLabel": Translation.tr("Gemini Flash"),
+            "detail": Translation.tr("Fast Gemini OAuth route (Google AI Pro)."),
+            "icon": "auto_awesome",
+            "priority": 0,
+            "provider": "google-gemini-cli",
+            "model": "gemini-3-flash-preview",
+            "baseUrl": root.geminiCloudCodeBaseUrl,
+            "available": root.geminiAvailable
+        },
+        {
+            "id": "gemini-cli-pro",
+            "label": Translation.tr("Gemini CLI · Pro"),
+            "shortLabel": Translation.tr("Gemini Pro"),
+            "detail": Translation.tr("High-reasoning Gemini Pro route (Google AI Pro)."),
+            "icon": "auto_awesome",
+            "priority": 1,
+            "provider": "google-gemini-cli",
+            "model": "gemini-3-pro-preview",
+            "baseUrl": root.geminiCloudCodeBaseUrl,
+            "available": root.geminiAvailable
+        },
+        {
             "id": "codex-cli",
             "label": Translation.tr("Codex CLI"),
             "shortLabel": Translation.tr("Codex"),
             "detail": Translation.tr("Direct route using the signed-in Codex CLI."),
             "icon": "terminal",
-            "priority": 0,
+            "priority": 2,
             "provider": "codex-cli",
             "model": "codex",
             "baseUrl": "",
@@ -52,24 +76,12 @@ FocusScope {
             "available": root.codexAvailable
         },
         {
-            "id": "gemini-cli-flash",
-            "label": Translation.tr("Gemini CLI · Flash"),
-            "shortLabel": Translation.tr("Gemini"),
-            "detail": Translation.tr("Free Gemini OAuth route for the first backup slot."),
-            "icon": "auto_awesome",
-            "priority": 1,
-            "provider": "google-gemini-cli",
-            "model": "gemini-3-flash-preview",
-            "baseUrl": root.geminiCloudCodeBaseUrl,
-            "available": root.geminiAvailable
-        },
-        {
             "id": "claude-cli-sonnet",
             "label": Translation.tr("Claude CLI · Sonnet 4.6"),
             "shortLabel": Translation.tr("Claude"),
             "detail": Translation.tr("Claude Code credentials through Hermes' Anthropic route."),
             "icon": "psychology",
-            "priority": 2,
+            "priority": 3,
             "provider": "anthropic",
             "model": "claude-sonnet-4-6",
             "baseUrl": "",
@@ -194,6 +206,8 @@ FocusScope {
             return "codex-cli";
         if (cleanProvider === "google-gemini-cli" && cleanModel === "gemini-3-flash-preview")
             return "gemini-cli-flash";
+        if (cleanProvider === "google-gemini-cli" && cleanModel === "gemini-3-pro-preview")
+            return "gemini-cli-pro";
         if (cleanProvider === "anthropic" && cleanModel === "claude-sonnet-4-6")
             return "claude-cli-sonnet";
         if (cleanProvider === "custom" && cleanBaseUrl.indexOf("localhost:11434") !== -1)

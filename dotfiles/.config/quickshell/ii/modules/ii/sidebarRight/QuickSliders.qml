@@ -85,11 +85,11 @@ Rectangle {
         
         MaterialSymbol {
             id: icon
-            property bool nearFull: quickSlider.value >= 0.9
+            readonly property bool nearFull: quickSlider.displayedPosition >= 0.9
             anchors {
                 verticalCenter: parent.verticalCenter
-                right: nearFull ? quickSlider.handle.right : parent.right
-                rightMargin: quickSlider.nearFull ? 14 : 8
+                right: parent.right
+                rightMargin: icon.nearFull ? Math.max(14, quickSlider.width - quickSlider.handle.x + 10) : 8
             }
             iconSize: 20
             color: nearFull ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer

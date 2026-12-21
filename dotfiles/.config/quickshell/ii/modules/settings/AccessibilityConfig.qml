@@ -131,7 +131,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             text: Translation.tr("Cursor changes are sent directly to Hyprland and restored from config.json when the shell starts.")
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
             wrapMode: Text.Wrap
         }
@@ -159,9 +159,23 @@ ContentPage {
 
         StyledText {
             Layout.fillWidth: true
-            text: Translation.tr("Reduce motion collapses the shell animation timings to zero; controls and navigation remain fully functional.")
-            color: Appearance.colors.colSubtext
+            text: Config.options.accessibility.reduceMotion
+                ? Translation.tr("Reduced motion is on. Controls and pages respond immediately.")
+                : Appearance.gameModeActive
+                    ? Translation.tr("Game mode has paused animations. They will return when it ends.")
+                    : Translation.tr("Animations are on. Game mode pauses them without changing your preference.")
+            color: Appearance.m3colors.m3onSurfaceVariant
             wrapMode: Text.Wrap
+        }
+        RippleButtonWithIcon {
+            Layout.fillWidth: true
+            visible: !Config.options.accessibility.reduceMotion
+            materialIcon: Appearance.gameModeActive ? "sports_esports" : "replay"
+            mainText: Appearance.gameModeActive ? Translation.tr("Game mode") : Translation.tr("Preview animation")
+            onClicked: {
+                if (Appearance.gameModeActive) root.navigate("gaming", 0)
+                else root.settingsHost?.previewMotion()
+            }
         }
     }
 

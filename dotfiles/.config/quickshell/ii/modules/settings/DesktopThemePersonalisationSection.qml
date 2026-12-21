@@ -175,7 +175,8 @@ Rectangle {
     anchors.left: parent.left
     anchors.right: parent.right
     height: 56
-    color: Qt.rgba(0, 0, 0, 0.45)
+    // Keep white labels legible even over an entirely white wallpaper.
+    color: Qt.rgba(0, 0, 0, 0.6)
 
     RowLayout {
         anchors { fill: parent; margins: 12 }
@@ -230,7 +231,7 @@ ColumnLayout {
     StyledText {
         Layout.alignment: Qt.AlignHCenter
         text: Translation.tr("Wallpaper preview")
-        color: Appearance.colors.colSubtext
+        color: Appearance.m3colors.m3onSurfaceVariant
         font.pixelSize: Appearance.font.pixelSize.small
     }
 }
@@ -251,7 +252,7 @@ ConfigSelectionArray {
 StyledText {
     Layout.fillWidth: true
     wrapMode: Text.Wrap
-    color: Appearance.colors.colSubtext
+    color: Appearance.m3colors.m3onSurfaceVariant
     text: (Config.options.background.wallpaperMode ?? "static") === "dynamic"
         ? Translation.tr("Dynamic picks a random wallpaper from morning/day/evening/night folders using the local sunrise and sunset schedule, then applies colours through the same pipeline as static wallpapers.")
         : Translation.tr("Static keeps the current wallpaper until you pick another one.")
@@ -323,7 +324,7 @@ ContentSubsection {
             spacing: 4
             StyledText {
                 text: Translation.tr("Morning starts")
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
             MaterialTextField {
@@ -340,7 +341,7 @@ ContentSubsection {
             spacing: 4
             StyledText {
                 text: Translation.tr("Day starts")
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
             MaterialTextField {
@@ -362,7 +363,7 @@ ContentSubsection {
             spacing: 4
             StyledText {
                 text: Translation.tr("Evening starts")
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
             MaterialTextField {
@@ -379,7 +380,7 @@ ContentSubsection {
             spacing: 4
             StyledText {
                 text: Translation.tr("Night starts")
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
             MaterialTextField {
@@ -395,7 +396,7 @@ ContentSubsection {
     StyledText {
         visible: (Config.options.background.dynamic.scheduleMode ?? "sun") === "manual"
         Layout.fillWidth: true
-        color: Appearance.colors.colSubtext
+        color: Appearance.m3colors.m3onSurfaceVariant
         font.pixelSize: Appearance.font.pixelSize.smaller
         wrapMode: Text.Wrap
         text: Translation.tr("Use 24-hour HH:MM times. Each time is the start of that wallpaper period; night can continue past midnight until morning starts.")
@@ -417,7 +418,7 @@ ContentSubsection {
 
         StyledText {
             text: Translation.tr("Dynamic folder")
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
         }
 
@@ -437,7 +438,7 @@ ContentSubsection {
 
         StyledText {
             text: Translation.tr("Sunrise/sunset location")
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
         }
 
@@ -458,7 +459,7 @@ ContentSubsection {
             spacing: 4
             StyledText {
                 text: Translation.tr("Latitude")
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
             MaterialTextField {
@@ -475,7 +476,7 @@ ContentSubsection {
             spacing: 4
             StyledText {
                 text: Translation.tr("Longitude")
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
             MaterialTextField {
@@ -490,7 +491,7 @@ ContentSubsection {
 
     StyledText {
         Layout.fillWidth: true
-        color: Appearance.colors.colSubtext
+        color: Appearance.m3colors.m3onSurfaceVariant
         font.pixelSize: Appearance.font.pixelSize.smaller
         wrapMode: Text.Wrap
         text: (Config.options.background.dynamic.scheduleMode ?? "sun") === "manual"
@@ -518,7 +519,7 @@ ContentSubsection {
 
     StyledText {
         Layout.fillWidth: true
-        color: Wallpapers.dynamicRunning ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+        color: Wallpapers.dynamicRunning ? Appearance.colors.colPrimary : Appearance.m3colors.m3onSurfaceVariant
         text: Translation.tr("Status: %1").arg(Wallpapers.dynamicStatus)
         wrapMode: Text.Wrap
     }
@@ -567,7 +568,7 @@ RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 text: modelData.label
                 font.pixelSize: Appearance.font.pixelSize.smallest
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 horizontalAlignment: Text.AlignHCenter
             }
         }
@@ -606,7 +607,7 @@ RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 text: Translation.tr("Applied")
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
             }
         }
     }
@@ -625,13 +626,13 @@ RowLayout {
         StyledText {
             text: Translation.tr("Size: %1px").arg(DesktopThemeSettings.gtk3CursorSize)
             font.pixelSize: Appearance.font.pixelSize.small
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
         }
 
         StyledText {
             text: Translation.tr("Change cursor theme in GTK 3 or GTK 4 sections below")
             font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
@@ -653,7 +654,7 @@ StyledText {
     Layout.fillWidth: true
     text: Translation.tr("Applied icon theme: %1").arg(DesktopThemeSettings.gtk3IconTheme || Translation.tr("system default"))
     font.pixelSize: Appearance.font.pixelSize.smaller
-    color: Appearance.colors.colSubtext
+    color: Appearance.m3colors.m3onSurfaceVariant
     wrapMode: Text.Wrap
 }
         }
@@ -775,13 +776,13 @@ StyledFlickable {
                     Layout.alignment: Qt.AlignHCenter
                     text: "folder_open"
                     iconSize: 28
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                 }
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
                     text: Translation.tr("Browse")
                     font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
+                    color: Appearance.m3colors.m3onSurfaceVariant
                 }
             }
 

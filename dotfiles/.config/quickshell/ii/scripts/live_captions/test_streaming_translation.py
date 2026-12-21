@@ -19,6 +19,42 @@ def wait_for(predicate):
 
 
 class GrowingTranslationTests(unittest.TestCase):
+    def test_natural_german_to_english_uses_installed_local_model(self):
+        source = "Der Zug kommt pünktlich an."
+        expected = "The train arrives on time."
+        with patch.object(captions.LocalSentenceTranslator, "supports",
+                          side_effect=lambda source, target: (source, target) == ("de", "en")), \
+             patch.object(captions.LocalSentenceTranslator, "translate", return_value=expected) as local, \
+             patch.object(captions, "translate_text", return_value="existing provider") as remote:
+            worker = captions.AsyncTranslator("natural")
+            try:
+                wait_for(lambda: worker.request(source, "en", "de") == expected)
+                remote.assert_not_called()
+                local.assert_called_once_with(source)
+                wait_for(lambda: worker.request(source, "fr", "de") == "existing provider")
+            finally:
+                worker.stop()
+
+    def test_published_confirmed_line_keeps_its_id_when_speech_is_regrouped(self):
+        past = "Wir haben die Tür geschlossen"
+        next_speech = "Dann kam unser Gast"
+        tracker = SegmentTracker(granularity="sentence")
+        worker = captions.AsyncTranslator()
+        try:
+            with patch.object(worker, "request_caption_snapshot", side_effect=lambda text, *args, **kwargs: {
+                "source": text, "translated": "Translated " + text, "complete": True
+            }):
+                _, _, _, before = captions.paired_translations(
+                    worker, tracker, "", past, "en", "de", speaker_turns=[(1, past), (2, next_speech)])
+                _, _, _, after = captions.paired_translations(
+                    worker, tracker, "", past, "en", "de", speaker_turns=[(1, f"{past} {next_speech}")])
+            self.assertEqual(after[0]["id"], before[0]["id"])
+            self.assertEqual(after[0]["translated"], before[0]["translated"])
+            self.assertEqual(after[1]["source"], next_speech)
+            self.assertNotEqual(after[1]["id"], after[0]["id"])
+        finally:
+            worker.stop()
+
     def test_natural_results_appear_while_source_keeps_growing(self):
         def provider(text, *args):
             time.sleep(.06)

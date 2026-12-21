@@ -227,6 +227,9 @@ impl Router {
     }
 
     fn enabled(&mut self) -> bool {
+        if linmax_desktop_bridge::tv_home::active() {
+            return false;
+        }
         let status = fs::read_to_string(&self.state_path)
             .ok()
             .and_then(|contents| serde_json::from_str::<Value>(&contents).ok())
@@ -614,7 +617,9 @@ impl Router {
     }
 
     fn event_loop(&mut self) -> ! {
-        let _ = self.ensure_workspace_rules();
+        if !linmax_desktop_bridge::tv_home::active() {
+            let _ = self.ensure_workspace_rules();
+        }
         self.rescan(false);
         loop {
             match self.ipc.event_stream() {
@@ -665,6 +670,26 @@ fn spawn_quiet(program: &str, args: &[String]) {
 }
 
 fn ydotool_key(ipc: &HyprlandIpc, keycodes: &[u16], combo: bool) {
+    if linmax_desktop_bridge::tv_home::active() {
+        let key = keycodes.last().and_then(|key| match *key {
+            KEY_LEFT => Some("left"),
+            KEY_RIGHT => Some("right"),
+            KEY_UP => Some("up"),
+            KEY_DOWN => Some("down"),
+            KEY_ENTER | KEY_SPACE => Some("enter"),
+            KEY_ESC => Some("back"),
+            _ => None,
+        });
+        if let Some(key) = key {
+            if linmax_desktop_bridge::tv_home::request(&json!({"method":"controller","key":key}))
+                .ok()
+                .and_then(|reply| reply["handled"].as_bool())
+                .unwrap_or(false)
+            {
+                return;
+            }
+        }
+    }
     if keycodes.is_empty() || !should_inject_controller_key(ipc) {
         return;
     }

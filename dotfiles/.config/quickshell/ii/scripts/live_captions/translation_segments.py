@@ -193,6 +193,7 @@ class SegmentTracker:
         self.granularity = granularity
         self._next_id = 0
         self._segments: list[dict] = []
+        self._settled: set[str] = set()
 
     @staticmethod
     def _related(previous: str, current: str) -> bool:
@@ -217,24 +218,136 @@ class SegmentTracker:
         return False
 
     def update(self, text: str) -> list[dict]:
-        units = _source_units(text, self.granularity)[-self.limit:]
+        return self._track(_source_units(text, self.granularity))
+
+    def update_turns(self, turns: list[tuple[int | None, str]]) -> list[dict]:
+        units = []
+        for speaker, source in turns:
+            pieces = _source_units(source, self.granularity)
+            if not pieces:
+                continue
+            pieces[0]["separator"] = "\n" if units else ""
+            units.extend({**piece, "speaker": speaker} for piece in pieces)
+        return self._track(units)
+
+    def settle(self, ids: set[str]) -> None:
+        """Remember completed source spans so new speech cannot resegment them."""
+        self._settled.update(ids)
+
+    @staticmethod
+    def _word_ranges(units):
+        words, ranges = [], []
+        for unit in units:
+            start = len(words)
+            words.extend(unit["source"].split())
+            ranges.append((start, len(words), unit))
+        return words, ranges
+
+    def _preserve_boundaries(self, units):
+        if not self._settled or not units:
+            return units
+
+        previous_words, previous_ranges = self._word_ranges(self._segments)
+        words, ranges = self._word_ranges(units)
+        blocks = SequenceMatcher(a=previous_words, b=words, autojunk=False).get_matching_blocks()
+        current_spans = {(start, end): unit for start, end, unit in ranges}
+        previous_replies = {(unit["source"], unit.get("speaker")) for _, _, unit in previous_ranges}
+        fixed = []
+        for start, end, old in previous_ranges:
+            if old["id"] not in self._settled:
+                continue
+            for block in blocks:
+                if block.a <= start and end <= block.a + block.size:
+                    position = block.b + start - block.a
+                    limit = position + end - start
+                    current = current_spans.get((position, limit))
+                    speaker = current.get("speaker") if current is not None else None
+                    # If an identical reply from another speaker is the one
+                    # that survived scrolling, leave it to exact-speaker matching.
+                    if (speaker is not None and speaker != old.get("speaker")
+                            and (old["source"], speaker) in previous_replies):
+                        break
+                    fixed.append((position, limit, old))
+                    break
+        if not fixed:
+            return units
+
+        result = []
+        for start, end, old in fixed:
+            covering = [unit for left, right, unit in ranges if left < end and start < right]
+            retained = dict(old, retained_id=old["id"], separator=covering[0]["separator"])
+            speakers = {unit.get("speaker") for unit in covering}
+            if len(speakers) == 1 and "speaker" in covering[0]:
+                retained["speaker"] = covering[0]["speaker"]
+            retained.pop("id")
+            result.append((start, retained))
+
+        for start, end, unit in ranges:
+            cursor = start
+            for left, right, _ in fixed:
+                if right <= cursor:
+                    continue
+                if left >= end:
+                    break
+                if cursor < left:
+                    result.append((cursor, dict(unit, source=" ".join(words[cursor:left]))))
+                cursor = right
+            if cursor < end:
+                separator = unit["separator"] if cursor == start else " "
+                result.append((cursor, dict(unit, source=" ".join(words[cursor:end]), separator=separator)))
+        return [unit for _, unit in sorted(result, key=lambda entry: entry[0])]
+
+    def _track(self, units: list[dict]) -> list[dict]:
+        units = self._preserve_boundaries(units)[-self.limit:]
         if units:
             units[0]["separator"] = ""
         sources = [item["source"] for item in units]
         previous = self._segments
         assigned: dict[int, str] = {}
         used: set[int] = set()
-        matcher = SequenceMatcher(a=[item["source"] for item in previous], b=sources, autojunk=False)
+        previous_indexes = {item["id"]: index for index, item in enumerate(previous)}
+        retained_ids = set()
+        for index, unit in enumerate(units):
+            retained_id = unit.pop("retained_id", None)
+            if retained_id is not None:
+                assigned[index] = retained_id
+                used.add(previous_indexes[retained_id])
+                retained_ids.add(retained_id)
+
+        def identity(item):
+            return item["source"], item.get("speaker")
+
+        matcher = SequenceMatcher(a=[identity(item) for item in previous],
+                                  b=[identity(item) for item in units], autojunk=False)
         for block in matcher.get_matching_blocks():
             for offset in range(block.size):
                 old_index, new_index = block.a + offset, block.b + offset
-                assigned[new_index] = previous[old_index]["id"]
+                if old_index not in used and new_index not in assigned:
+                    assigned[new_index] = previous[old_index]["id"]
+                    used.add(old_index)
+
+        # Exact wording survives a corrected voice label. Prefer an exact
+        # same-speaker repeat when several recent utterances use those words.
+        for index, unit in enumerate(units):
+            if index in assigned:
+                continue
+            matches = [old_index for old_index, item in enumerate(previous)
+                       if old_index not in used and item["source"] == unit["source"]]
+            if matches:
+                old_index = min(matches, key=lambda candidate: (
+                    previous[candidate].get("speaker") != unit.get("speaker"),
+                    abs((len(previous) - candidate) - (len(units) - index)),
+                ))
+                assigned[index] = previous[old_index]["id"]
                 used.add(old_index)
+
         for new_index, source in enumerate(sources):
             if new_index in assigned:
                 continue
             for old_index, item in enumerate(previous):
-                if old_index not in used and self._related(item["source"], source):
+                old_speaker, speaker = item.get("speaker"), units[new_index].get("speaker")
+                compatible = old_speaker is None or speaker is None or old_speaker == speaker
+                if old_index not in used and compatible and self._related(item["source"], source):
                     assigned[new_index] = item["id"]
                     used.add(old_index)
                     break
@@ -243,7 +356,9 @@ class SegmentTracker:
                 assigned[new_index] = f"segment-{self._next_id}"
         self._segments = [{"id": assigned[index], **unit}
                           for index, unit in enumerate(units)]
+        self._settled.intersection_update(retained_ids)
         return [dict(item) for item in self._segments]
 
     def reset(self) -> None:
         self._segments = []
+        self._settled.clear()

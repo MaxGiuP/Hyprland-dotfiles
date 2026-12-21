@@ -101,7 +101,7 @@ Scope {
 
     GlobalShortcut {
         name: "overviewWorkspacesToggle"
-        description: "Toggles overview on press"
+        description: Translation.tr("Toggles overview on press")
 
         onPressed: {
             GlobalStates.overviewOpen = !GlobalStates.overviewOpen;

@@ -101,7 +101,7 @@ LockScreen {
         //         root.context.unlocked(LockContext.ActionEnum.Unlock);
         //         GlobalStates.screenLocked = false;
         //     }
-        //     text: "woah it doesnt work let me out pls uwu colon three"
+        //     text: Translation.tr("woah it doesnt work let me out pls uwu colon three")
         // }
 
         function switchToFocusedView() {

@@ -943,7 +943,7 @@ MouseArea {
                         visible: MprisController.activePlayer == null
                         MaterialSymbol { text: "music_note"; iconSize: 20; color: Appearance.colors.colSubtext }
                         StyledText {
-                            text: "No media playing"
+                            text: Translation.tr("No media playing")
                             font.pixelSize: Appearance.font.pixelSize.normal
                             color: Appearance.colors.colSubtext
                         }
@@ -1101,7 +1101,7 @@ MouseArea {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 6
                         MaterialSymbol { text: "network_check"; iconSize: 14; fill: 1; color: Appearance.colors.colSubtext }
-                        StyledText { text: "Net"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext }
+                        StyledText { text: Translation.tr("Net"); font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext }
                         Item {
                             id: networkGraph
                             Layout.alignment: Qt.AlignVCenter

@@ -5,6 +5,7 @@ import qs.modules.common
 ToolbarButton {
     id: iconBtn
     implicitWidth: height
+    Accessible.name: iconBtn.buttonText || iconBtn.text.replace(/_/g, " ")
 
     colBackgroundToggled: Appearance.colors.colSecondaryContainer
     colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover

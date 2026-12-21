@@ -15,6 +15,13 @@ Singleton {
         return s.startsWith("file://") ? s.slice(7) : s;
     }
 
+    function isVideoWallpaper(path) {
+        if (typeof path !== "string")
+            return false;
+        const extension = path.slice(path.lastIndexOf(".")).toLowerCase();
+        return [".mp4", ".webm", ".mkv", ".avi", ".mov"].includes(extension);
+    }
+
     /**
      * Extracts the file name from a file path
      * @param {string} str

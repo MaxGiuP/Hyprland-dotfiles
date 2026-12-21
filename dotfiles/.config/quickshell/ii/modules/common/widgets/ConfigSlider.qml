@@ -5,11 +5,16 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import qs.services
 
-RowLayout {
+GridLayout {
     id: root
     Layout.fillWidth: true
-    implicitHeight: 40
-    spacing: 12
+    Layout.minimumWidth: 0
+    // Cap the label so large fonts can use spare space without crowding the track.
+    readonly property real labelWidth: Math.max(root.textWidth, Math.min(290, row.implicitWidth))
+    readonly property bool stacked: width < root.labelWidth + 172
+    columns: root.stacked ? 1 : 2
+    columnSpacing: 12
+    rowSpacing: 3
     Layout.leftMargin: 4
     Layout.rightMargin: 4
 
@@ -20,14 +25,16 @@ RowLayout {
     property alias stopIndicatorValues: slider.stopIndicatorValues
     property bool usePercentTooltip: true
     property int tooltipDecimals: 0
-    property real from: slider.from
-    property real to: slider.to
+    property real from: 0
+    property real to: 1
     property real textWidth: 120
 
     RowLayout {
         id: row
-        Layout.preferredWidth: root.textWidth
-        Layout.maximumWidth: root.textWidth
+        Layout.fillWidth: root.stacked
+        Layout.preferredWidth: root.labelWidth
+        Layout.maximumWidth: root.stacked ? Infinity : root.labelWidth
+        Layout.minimumWidth: 0
         spacing: 8
 
         OptionalMaterialSymbol {
@@ -38,24 +45,37 @@ RowLayout {
         StyledText {
             id: labelWidget
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             text: root.text
-            color: Appearance.colors.colOnSecondaryContainer
-            elide: Text.ElideRight
+            color: Appearance.colors.colOnLayer1
+            wrapMode: Text.Wrap
         }
     }
     
     StyledSlider {
         id: slider
         Layout.fillWidth: true
-        Layout.minimumWidth: 120
+        Layout.minimumWidth: 0
+        Layout.minimumHeight: 36
+        Accessible.name: root.text
+        focusPolicy: Qt.StrongFocus
         configuration: StyledSlider.Configuration.XS
         usePercentTooltip: root.usePercentTooltip
         snapMode: root.stepSize > 0 ? Slider.SnapAlways : Slider.NoSnap
         tooltipContent: root.usePercentTooltip
-            ? `${Math.round(((value - from) / (to - from)) * 100)}%`
+            ? `${Math.round(position * 100)}%`
             : Number(value).toFixed(root.tooltipDecimals)
-        value: root.value
         from: root.from
         to: root.to
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -2
+            color: "transparent"
+            radius: Appearance.rounding.small
+            border.width: 2
+            border.color: Appearance.colors.colPrimary
+            visible: slider.visualFocus
+        }
     }
 }

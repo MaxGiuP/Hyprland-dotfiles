@@ -48,7 +48,7 @@ GroupButton {
             TextMetrics {
                 id: textMetrics
                 font.family: Appearance.font.family.main
-                text: "Abc"
+                text: Translation.tr("Abc")
             }
 
             StyledText {

@@ -1,3 +1,4 @@
+import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
@@ -20,13 +21,70 @@ Item {
     property string pendingStorageDeviceId: ""
     property string pendingSharePath: ""
     property string pendingShareDeviceId: ""
+    property var activeFocusRequest: GlobalStates.kdeConnectFocusRequest
+    property int appliedFocusSerial: -1
 
     function refresh() { KdeConnectService.refresh() }
     function runAction(args) { KdeConnectService.runAction(args) }
 
+    function scrollToSection(item) {
+        if (!item || !devicesFlickable.contentItem)
+            return;
+        Qt.callLater(() => {
+            if (!item || !devicesFlickable.contentItem)
+                return;
+            const pos = item.mapToItem(devicesFlickable.contentItem, 0, 0);
+            const maxScroll = Math.max(0, devicesFlickable.contentHeight - devicesFlickable.height);
+            devicesFlickable.contentY = Math.max(0, Math.min(maxScroll, pos.y - 12));
+        });
+    }
+
+    function matchesFocusRequest(textA, textB) {
+        const req = root.activeFocusRequest;
+        if (!req) return false;
+        const needleSummary = String(req.summary ?? "").trim().toLowerCase();
+        const needleBody = String(req.body ?? "").trim().toLowerCase();
+        const hayA = String(textA ?? "").trim().toLowerCase();
+        const hayB = String(textB ?? "").trim().toLowerCase();
+        if (needleSummary.length >= 2 && hayA.length > 0 && (hayA === needleSummary || hayA.includes(needleSummary) || needleSummary.includes(hayA)))
+            return true;
+        if (needleBody.length >= 6 && hayB.length > 0) {
+            const snippet = needleBody.slice(0, 32);
+            if (hayB.includes(snippet))
+                return true;
+        }
+        return false;
+    }
+
+    Connections {
+        target: GlobalStates
+        function onKdeConnectNavigationSerialChanged() {
+            root.activeFocusRequest = GlobalStates.kdeConnectFocusRequest;
+            focusScrollTimer.restart();
+        }
+    }
+
+    Timer {
+        id: focusScrollTimer
+        interval: 90
+        repeat: false
+        onTriggered: {
+            if (!root.activeFocusRequest || GlobalStates.kdeConnectNavigationSerial === root.appliedFocusSerial)
+                return;
+            root.appliedFocusSerial = GlobalStates.kdeConnectNavigationSerial;
+            root.focusRequestedItem();
+        }
+    }
+
+    signal focusRequestedItem()
+
     Component.onCompleted: {
         root.refresh();
         smsWarmupRefresh.restart();
+        if (GlobalStates.kdeConnectFocusRequest && GlobalStates.kdeConnectNavigationSerial > 0) {
+            root.activeFocusRequest = GlobalStates.kdeConnectFocusRequest;
+            focusScrollTimer.restart();
+        }
     }
 
     // The phone returns conversations asynchronously after the first DBus
@@ -247,6 +305,7 @@ Item {
         }
 
         StyledFlickable {
+            id: devicesFlickable
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentHeight: devicesColumn.implicitHeight
@@ -1217,6 +1276,7 @@ Item {
 
                             // ── SMS ──
                             ColumnLayout {
+                                id: smsSection
                                 Layout.fillWidth: true
                                 spacing: 6
                                 visible: modelData.available && deviceCard.supports("sms")
@@ -1265,6 +1325,15 @@ Item {
                                         id: smsItem
                                         property bool expanded: false
                                         property string replyText: ""
+                                        Connections {
+                                            target: root
+                                            function onFocusRequestedItem() {
+                                                if (root.matchesFocusRequest(smsItem.modelData.contact, smsItem.modelData.body)) {
+                                                    smsItem.expanded = true;
+                                                    root.scrollToSection(smsSection);
+                                                }
+                                            }
+                                        }
                                         Layout.fillWidth: true
                                         radius: Appearance.rounding.normal
                                         color: Appearance.colors.colLayer3
@@ -1412,6 +1481,22 @@ Item {
                                 id: notifSection
                                 Layout.fillWidth: true
                                 spacing: 6
+                                Connections {
+                                    target: root
+                                    function onFocusRequestedItem() {
+                                        const req = root.activeFocusRequest;
+                                        if (!req) return;
+                                        const reqDevice = String(req.deviceId ?? "");
+                                        if (reqDevice.length > 0 && reqDevice !== deviceCard.deviceId)
+                                            return;
+                                        const hasSmsMatch = (deviceCard.modelData.smsConversations ?? []).some(
+                                            conv => root.matchesFocusRequest(conv?.contact, conv?.body)
+                                        );
+                                        if (!hasSmsMatch && String(req.summary ?? "").toLowerCase() !== "kde connect") {
+                                            root.scrollToSection(notifSection);
+                                        }
+                                    }
+                                }
 
                                 property var rawNotifs: modelData.notifications ?? []
                                 property var rawByApp: {
@@ -1498,9 +1583,19 @@ Item {
                                         Repeater {
                                             model: appGroup.group.notifs.length
                                             delegate: Rectangle {
+                                                id: phoneNotifCard
                                                 required property int index
                                                 property var notif: appGroup.group.notifs[index]
                                                 property bool expanded: false
+                                                Connections {
+                                                    target: root
+                                                    function onFocusRequestedItem() {
+                                                        if (root.matchesFocusRequest(phoneNotifCard.notif?.title || appGroup.group.appName, phoneNotifCard.notif?.text || phoneNotifCard.notif?.ticker)) {
+                                                            phoneNotifCard.expanded = true;
+                                                            root.scrollToSection(phoneNotifCard);
+                                                        }
+                                                    }
+                                                }
                                                 Layout.fillWidth: true
                                                 radius: Appearance.rounding.small
                                                 color: Appearance.colors.colLayer3

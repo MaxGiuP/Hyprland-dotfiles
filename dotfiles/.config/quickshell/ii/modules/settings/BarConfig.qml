@@ -26,6 +26,16 @@ ContentPage {
 
         ConfigRow {
             ContentSubsection {
+                title: Translation.tr("Utilities")
+                ConfigSwitch {
+                    buttonIcon: "more_horiz"
+                    text: Translation.tr("Group occasional tools in a utilities menu")
+                    checked: Config.options.bar.utilButtons.groupUtilities
+                    onCheckedChanged: Config.options.bar.utilButtons.groupUtilities = checked
+                }
+            }
+
+            ContentSubsection {
                 title: Translation.tr("Bar position")
                 Layout.fillWidth: true
 
@@ -227,6 +237,14 @@ ContentPage {
                 checked: Config.options.bar.utilButtons.showColorPicker
                 onCheckedChanged: {
                     Config.options.bar.utilButtons.showColorPicker = checked;
+                }
+            }
+            ConfigSwitch {
+                buttonIcon: "wallpaper"
+                text: Translation.tr("Change wallpaper")
+                checked: Config.options.bar.utilButtons.showWallpaperPicker
+                onCheckedChanged: {
+                    Config.options.bar.utilButtons.showWallpaperPicker = checked;
                 }
             }
         }

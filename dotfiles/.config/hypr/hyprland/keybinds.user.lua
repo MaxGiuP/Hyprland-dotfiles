@@ -85,7 +85,7 @@ bind([[Super CTRL]], [[B]], [[exec]], [[~/.config/waybar/toggle.sh]], nil) -- To
 bind([[Super SHIFT]], [[R]], [[exec]], [[~/.config/hypr/hyprland/scripts/loadconfig.sh]], nil) -- Reload hyprland config
 bind([[Super]], [[V]], [[exec]], [[~/.config/hypr/hyprland/scripts/cliphist.sh]], nil) -- Open clipboard manager
 bind([[Super CTRL]], [[T]], [[exec]], [[~/.config/waybar/themeswitcher.sh]], nil) -- Open waybar theme switcher
-bind([[Super CTRL]], [[S]], [[exec]], [[flatpak run com.ml4w.settings]], nil) -- Open ML4W Dotfiles Settings app
+bind([[Super CTRL]], [[S]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_quickshell_settings.sh]], nil) -- Open Quickshell Settings app
 bind([[Super ALT]], [[G]], [[exec]], [[~/.config/hypr/hyprland/scripts/gamemode.sh]], nil) -- Toggle game mode
 bind([[Super CTRL]], [[L]], [[exec]], [[~/.config/hypr/scripts/power.sh lock]], nil) -- Launch Hyprshade
 bind([[Super SHIFT]], [[H]], [[exec]], [[~/.config/hypr/hyprland/scripts/hyprshade.sh]], nil) -- Start wlogout
@@ -151,7 +151,7 @@ bind([[]], [[XF86AudioPrev]], [[exec]], [[playerctl previous]], nil) -- Audio pr
 bind([[]], [[XF86AudioMicMute]], [[exec]], [[pactl set-source-mute @DEFAULT_SOURCE@ toggle]], nil) -- Toggle microphone
 bind([[]], [[XF86Calculator]], [[exec]], [[~/.config/ml4w/settings/calculator.sh]], nil) -- Open calculator
 bind([[]], [[XF86Lock]], [[exec]], [[~/.config/hypr/hyprland/scripts/lock_with_quickshell.sh ii]], nil) -- Open screenlock
-bind([[]], [[XF86Tools]], [[exec]], [[flatpak run com.ml4w.settings]], nil) -- Open ML4W Dotfiles Settings app
+bind([[]], [[XF86Tools]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_quickshell_settings.sh]], nil) -- Open Quickshell Settings app
 
 bind([[]], [[code:238]], [[exec]], [[brightnessctl -d smc::kbd_backlight s +10]], nil)
 bind([[]], [[code:237]], [[exec]], [[brightnessctl -d smc::kbd_backlight s 10-]], nil)

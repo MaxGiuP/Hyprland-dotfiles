@@ -111,7 +111,7 @@ QtObject {
         { label: "Higher contrast", page: root.accessibility, subTab: 0, icon: "contrast" },
         { label: "Reduce transparency", page: root.accessibility, subTab: 0, icon: "opacity" },
         { label: "Cursor size", page: root.accessibility, subTab: 0, icon: "mouse" },
-        { label: "Reduce motion", page: root.accessibility, subTab: 1, icon: "motion_photos_off" },
+        { label: "Motion and effects", page: root.accessibility, subTab: 1, icon: "motion_photos_off", keywords: "reduce motion animation transitions preview Bewegung reduzieren Animationen Übergänge Vorschau" },
         { label: "Live captions", page: root.accessibility, subTab: 2, icon: "subtitles" },
         { label: "On-screen keyboard", page: root.accessibility, subTab: 2, icon: "keyboard" },
 
@@ -148,6 +148,16 @@ QtObject {
         { label: "Workspace bindings", page: root.hyprland, subTab: 1, icon: "workspaces" },
         { label: "Monitor overrides", page: root.hyprland, subTab: 2, icon: "display_settings" },
         { label: "Environment variables", page: root.hyprland, subTab: 0, icon: "variables" },
-        { label: "Startup commands", page: root.hyprland, subTab: 3, icon: "rocket_launch" }
+        { label: "Startup commands", page: root.hyprland, subTab: 3, icon: "rocket_launch" },
+        { label: "Visual bar layout", page: SettingsCatalog.indexOf("bar-layout"), subTab: 0, icon: "view_quilt" },
+        { label: "Portable desktop presets", page: SettingsCatalog.indexOf("presets"), subTab: 0, icon: "save" },
+        { label: "Application audio routing and scenes", page: SettingsCatalog.indexOf("audio-scenes"), subTab: 0, icon: "speaker_group" },
+        { label: "Clipboard favourites and capture privacy", page: SettingsCatalog.indexOf("clipboard"), subTab: 0, icon: "content_paste" },
+        { label: "Search running processes", page: SettingsCatalog.indexOf("system-tools"), subTab: 0, icon: "monitoring" },
+        { label: "VPN profiles and connections", page: SettingsCatalog.indexOf("system-tools"), subTab: 1, icon: "vpn_lock" },
+        { label: "Removable drives mount and eject", page: SettingsCatalog.indexOf("system-tools"), subTab: 2, icon: "usb" },
+        { label: "Timed quiet and screen-sharing privacy", page: SettingsCatalog.indexOf("focus-tools"), subTab: 0, icon: "notifications_paused" },
+        { label: "Indexed filename and file content search", page: SettingsCatalog.indexOf("file-search"), subTab: 0, icon: "manage_search" },
+        { label: "Sidebar dashboard weather news and market widgets", page: SettingsCatalog.indexOf("sidebar-widgets"), subTab: 0, icon: "dashboard_customize" }
     ]
 }

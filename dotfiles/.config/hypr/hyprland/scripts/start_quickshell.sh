@@ -72,6 +72,32 @@ NOTIFICATION_ACTIVATION_BUILD="$HOME/.config/quickshell/ii/native/notification-a
 NOTIFICATION_ACTIVATION_MODULE="$NOTIFICATION_ACTIVATION_QML_ROOT/Linmax/NotificationActivation"
 NOTIFICATION_ACTIVATION_PLUGIN="$NOTIFICATION_ACTIVATION_MODULE/libnotificationactivationplugin.so"
 
+DMABUF_GUARD_BUILD="$HOME/.config/quickshell/ii/native/dmabuf-context-guard/build.sh"
+DMABUF_GUARD_LIB="$HOME/.local/lib/quickshell/libqsdmabufguard.so"
+
+if [ "${QS_DISABLE_DMABUF_GUARD:-0}" != 1 ]; then
+  if [ -x "$DMABUF_GUARD_BUILD" ]; then
+    "$EVENT_LOG" native-dmabuf-context-guard-build "config=$QS_CONFIG" || true
+    if ! "$DMABUF_GUARD_BUILD"; then
+      if [ ! -r "$DMABUF_GUARD_LIB" ] || ldd "$DMABUF_GUARD_LIB" 2>&1 | grep -q 'not found'; then
+        "$EVENT_LOG" native-dmabuf-context-guard-error "config=$QS_CONFIG" || true
+        exit 1
+      fi
+      echo "Warning: using the last working dmabuf context guard library." >&2
+      "$EVENT_LOG" native-dmabuf-context-guard-fallback "config=$QS_CONFIG" || true
+    fi
+  fi
+  if [ -r "$DMABUF_GUARD_LIB" ]; then
+    case ":${LD_PRELOAD:-}:" in
+      *":$DMABUF_GUARD_LIB:"*) ;;
+      *)
+        LD_PRELOAD="$DMABUF_GUARD_LIB${LD_PRELOAD:+:$LD_PRELOAD}"
+        export LD_PRELOAD
+        ;;
+    esac
+  fi
+fi
+
 case "$QS_CONFIG" in
   ii|*/ii)
     if [ -x "$NOTIFICATION_ACTIVATION_BUILD" ]; then

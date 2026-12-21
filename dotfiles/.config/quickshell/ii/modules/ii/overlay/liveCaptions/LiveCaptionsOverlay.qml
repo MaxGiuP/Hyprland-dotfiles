@@ -11,8 +11,9 @@ StyledOverlayWidget {
     showCenterButton: true
     minimumWidth: 320
     minimumHeight: 80
-    readonly property bool showSentenceColors: CaptionAppearance.sentenceHighlighting
-        && LiveCaptions.translating && LiveCaptions.translationSegments.length > 0
+    readonly property bool showPairedView: LiveCaptions.synchronizeOverlays
+    readonly property bool showSegmentView: root.showPairedView
+        || LiveCaptions.translationSegments.some(segment => segment.speaker !== null)
     readonly property bool singleStreamMode: LiveCaptions.backendKind === "asr"
     function asrMarkup() {
         const committedLines = String(LiveCaptions.stableText ?? "")
@@ -44,7 +45,9 @@ StyledOverlayWidget {
         readonly property real minBubbleHeight: stableMetrics.height * 2.6 + 28
         readonly property real maxBubbleHeight: stableMetrics.height * 5.6 + 34
         readonly property real singleStreamHeight: stableMetrics.height * 3.7 + 28
-        implicitHeight: root.singleStreamMode
+        implicitHeight: root.showSegmentView
+            ? Math.min(maxBubbleHeight, Math.max(minBubbleHeight, pairedView.implicitHeight + 24))
+            : root.singleStreamMode
             ? singleStreamHeight
             : Math.min(maxBubbleHeight, Math.max(minBubbleHeight, textColumn.implicitHeight + 24))
         anchors.fill: parent
@@ -59,19 +62,22 @@ StyledOverlayWidget {
 
         CaptionSentenceView {
             id: pairedView
-            visible: root.showSentenceColors
+            visible: root.showSegmentView
             anchors.fill: parent
             anchors.margins: 12
-            segments: LiveCaptions.translationSegments
+            anchors.topMargin: parent.height < 112 ? 6 : 10
+            anchors.bottomMargin: anchors.topMargin
+            segments: root.showPairedView ? LiveCaptions.synchronizedSegments : LiveCaptions.translationSegments
+            sentenceHighlighting: CaptionAppearance.sentenceHighlighting
             translated: false
             foreground: bubble.foreground
             fallbackText: LiveCaptions.active
-                ? Translation.tr("Listening…") : Translation.tr("Not running")
+                ? Translation.tr("Translating…") : Translation.tr("Not running")
         }
 
         Item {
             id: singleStreamViewport
-            visible: root.singleStreamMode && !root.showSentenceColors
+            visible: root.singleStreamMode && !root.showSegmentView
             anchors.fill: parent
             anchors.margins: 12
             clip: true
@@ -93,7 +99,7 @@ StyledOverlayWidget {
                 font.hintingPreference: Font.PreferDefaultHinting
                 lineHeightMode: Text.ProportionalHeight
                 lineHeight: 1.12
-                text: root.asrMarkup()
+                text: singleStreamViewport.visible ? root.asrMarkup() : ""
             }
         }
 
@@ -104,7 +110,7 @@ StyledOverlayWidget {
 
             Column {
                 id: textColumn
-                visible: !root.singleStreamMode && !root.showSentenceColors
+                visible: !root.singleStreamMode && !root.showSegmentView
                 width: parent.width
                 y: Math.min(0, parent.height - height)
                 spacing: root.singleStreamMode ? 0 : (liveTailText.visible && stableText.visible ? 4 : 0)
@@ -123,7 +129,7 @@ StyledOverlayWidget {
                     font.hintingPreference: Font.PreferDefaultHinting
                     lineHeightMode: Text.ProportionalHeight
                     lineHeight: 1.12
-                    text: (LiveCaptions.visibleStableText ?? "").trim()
+                    text: textColumn.visible ? (LiveCaptions.visibleStableText ?? "").trim() : ""
                 }
 
                 Text {
@@ -141,6 +147,7 @@ StyledOverlayWidget {
                     lineHeightMode: Text.ProportionalHeight
                     lineHeight: 1.12
                     text: {
+                        if (!textColumn.visible) return ""
                         const tail = (LiveCaptions.visibleUnstableText ?? "").trim()
                         if (tail.length > 0)
                             return tail

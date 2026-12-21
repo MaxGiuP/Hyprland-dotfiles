@@ -76,14 +76,19 @@ FooterRectangle {
                 id: searchInput
                 focus: true
                 Layout.fillWidth: true
+                Accessible.name: searchHint.text
 
                 WText {
+                    id: searchHint
                     anchors {
                         left: parent.left
+                        right: parent.right
+                        rightMargin: 10
                         verticalCenter: parent.verticalCenter
                     }
                     color: Looks.colors.accentUnfocused
-                    text: Translation.tr("Search for apps") // should also have "", settings, and documents" but we don't have those
+                    text: Translation.tr("Search for apps")
+                    elide: Text.ElideRight
                     visible: searchInput.text.length === 0
                     font.pixelSize: Looks.font.pixelSize.large
                 }

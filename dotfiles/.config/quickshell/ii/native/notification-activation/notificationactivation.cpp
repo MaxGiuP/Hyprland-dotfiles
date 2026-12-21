@@ -7,11 +7,17 @@
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QVariant>
 #include <QWindow>
 #include <qguiapplication_platform.h>
+#include <cerrno>
 #include <cstring>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <unistd.h>
 #include <wayland-client-core.h>
 
 #if QT_CONFIG(wayland)
@@ -36,6 +42,67 @@ QWindow* windowForSource(QObject* source) {
     }
 
     return nullptr;
+}
+
+bool sendHyprlandSocketCommand(const QByteArray& payload) {
+    const QByteArray runtimeDir = qgetenv("XDG_RUNTIME_DIR");
+    const QByteArray signature = qgetenv("HYPRLAND_INSTANCE_SIGNATURE");
+    if (runtimeDir.isEmpty() || signature.isEmpty() || payload.isEmpty())
+        return false;
+
+    const QByteArray socketPath = runtimeDir + "/hypr/" + signature + "/.socket.sock";
+    if (socketPath.size() >= static_cast<qsizetype>(sizeof(sockaddr_un::sun_path)))
+        return false;
+
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+        return false;
+
+    timeval timeout {};
+    timeout.tv_sec = 0;
+    timeout.tv_usec = 150000; // 150 ms safety cap
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+
+    sockaddr_un addr {};
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, socketPath.constData(), static_cast<size_t>(socketPath.size()));
+
+    if (::connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) < 0) {
+        ::close(fd);
+        return false;
+    }
+
+    qsizetype offset = 0;
+    while (offset < payload.size()) {
+        const ssize_t written = ::send(
+            fd,
+            payload.constData() + offset,
+            static_cast<size_t>(payload.size() - offset),
+            MSG_NOSIGNAL
+        );
+        if (written < 0) {
+            if (errno == EINTR)
+                continue;
+            ::close(fd);
+            return false;
+        }
+        offset += static_cast<qsizetype>(written);
+    }
+
+    char reply[256] {};
+    ssize_t received = 0;
+    do {
+        received = ::recv(fd, reply, sizeof(reply) - 1, 0);
+    } while (received < 0 && errno == EINTR);
+
+    ::close(fd);
+    return received >= 0;
+}
+
+bool isValidHexAddress(const QString& address) {
+    static const QRegularExpression hexRe(QStringLiteral("^0x[0-9a-fA-F]+$"));
+    return hexRe.match(address).hasMatch();
 }
 
 } // namespace
@@ -97,12 +164,15 @@ void NotificationActivation::clearPendingRequests(bool invokeActions) {
         auto request = this->pendingRequests.begin();
         auto* activationToken = request.key();
         const auto action = request->action;
+        const auto notificationId = request->notificationId;
         this->pendingRequests.erase(request);
 
         if (activationToken)
             xdg_activation_token_v1_destroy(activationToken);
-        if (invokeActions && action)
+        if (invokeActions && action) {
             this->queueInvocation(action);
+            emit this->actionDispatched(notificationId);
+        }
     }
 #else
     Q_UNUSED(invokeActions);
@@ -139,6 +209,7 @@ void NotificationActivation::completePendingRequest(
     }
 
     this->queueInvocation(request.action);
+    emit this->actionDispatched(request.notificationId);
 #else
     Q_UNUSED(activationToken);
     Q_UNUSED(token);
@@ -228,7 +299,8 @@ void NotificationActivation::queueInvocation(QObject* action) const {
 bool NotificationActivation::invokeAction(
     quint32 notificationId,
     QObject* action,
-    QObject* source
+    QObject* source,
+    const QString& appId
 ) {
     if (!action || action->metaObject()->indexOfMethod("invoke()") < 0)
         return false;
@@ -253,6 +325,7 @@ bool NotificationActivation::invokeAction(
         if (!activationToken) {
             qWarning("NotificationActivation: failed to allocate an activation token request");
             this->queueInvocation(action);
+            emit this->actionDispatched(notificationId);
             return true;
         }
 
@@ -267,6 +340,11 @@ bool NotificationActivation::invokeAction(
         xdg_activation_token_v1_add_listener(activationToken, &listener, this);
         xdg_activation_token_v1_set_serial(activationToken, serial, seat);
         xdg_activation_token_v1_set_surface(activationToken, surface);
+        const QString trimmedAppId = appId.trimmed();
+        if (!trimmedAppId.isEmpty()) {
+            const QByteArray utf8AppId = trimmedAppId.toUtf8();
+            xdg_activation_token_v1_set_app_id(activationToken, utf8AppId.constData());
+        }
         xdg_activation_token_v1_commit(activationToken);
 
         wl_display_flush(application->display());
@@ -286,11 +364,54 @@ bool NotificationActivation::invokeAction(
     else
         qWarning("NotificationActivation: click has no Wayland input serial");
 #else
-    Q_UNUSED(notificationId);
     Q_UNUSED(source);
+    Q_UNUSED(appId);
 #endif
 
     // X11 and headless/non-surface callers retain the existing action path.
     this->queueInvocation(action);
+    emit this->actionDispatched(notificationId);
     return true;
+}
+
+QString NotificationActivation::grantHyprlandActivation(int seconds) {
+    const int clampedSeconds = qBound(1, seconds, 10);
+    const QString token = QString::number(++this->nextGrantId);
+    const QByteArray command = QStringLiteral(
+        "/eval if _G.notification_activation_grant then _G.notification_activation_grant(%1, \"%2\") end"
+    ).arg(clampedSeconds).arg(token).toUtf8();
+
+    return sendHyprlandSocketCommand(command) ? token : QString();
+}
+
+bool NotificationActivation::focusHyprlandWindow(const QString& address) const {
+    const QString trimmed = address.trimmed();
+    if (!isValidHexAddress(trimmed))
+        return false;
+
+    const QByteArray command = QStringLiteral(
+        "/eval if _G.notification_focus_window then _G.notification_focus_window(\"%1\") else hl.dispatch(hl.dsp.focus({ window = \"address:%1\" })) end"
+    ).arg(trimmed).toUtf8();
+
+    return sendHyprlandSocketCommand(command);
+}
+
+bool NotificationActivation::focusHyprlandWindowFallback(
+    const QString& grantToken,
+    const QString& address
+) const {
+    static const QRegularExpression tokenRe(QStringLiteral("^[0-9]+$"));
+    const QString trimmedToken = grantToken.trimmed();
+    const QString trimmedAddr = address.trimmed();
+    if (!isValidHexAddress(trimmedAddr))
+        return false;
+
+    if (trimmedToken.isEmpty() || !tokenRe.match(trimmedToken).hasMatch())
+        return this->focusHyprlandWindow(trimmedAddr);
+
+    const QByteArray command = QStringLiteral(
+        "/eval if _G.notification_focus_fallback then _G.notification_focus_fallback(\"%1\", \"%2\") elseif _G.notification_focus_window then _G.notification_focus_window(\"%2\") else hl.dispatch(hl.dsp.focus({ window = \"address:%2\" })) end"
+    ).arg(trimmedToken, trimmedAddr).toUtf8();
+
+    return sendHyprlandSocketCommand(command);
 }

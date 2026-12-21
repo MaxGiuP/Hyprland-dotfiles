@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const file=path.join(__dirname,'../desktop_expansion/bar_layout_presets.js');
+assert.ok(fs.existsSync(file),'preview transaction helper must exist');
+let api={}; vm.createContext(api); vm.runInContext(fs.readFileSync(file,'utf8'),api);
+const plain=x=>JSON.parse(JSON.stringify(x));
+const current={'bar.bottom':false,'bar.backgroundOpacity':0,'desktopExpansion.barLayouts':{}};
+let first=api.preview(current,{'bar.bottom':true},null,'One');
+assert.equal(first.state.active,true);
+assert.deepEqual(plain(first.patch),{'bar.bottom':true});
+assert.deepEqual(plain(first.state.prior),{'bar.bottom':false});
+let second=api.preview({...current,...first.patch},{'bar.bottom':false,'bar.backgroundOpacity':2},first.state,'Two');
+assert.deepEqual(plain(second.state.prior),{'bar.bottom':false,'bar.backgroundOpacity':0});
+assert.deepEqual(plain(api.restore(second.state)),{'bar.bottom':false,'bar.backgroundOpacity':0});
+assert.equal(api.keep(second.state).active,false);
+assert.deepEqual(plain(api.restore(api.keep(second.state))),plain(second.state.prior));
+assert.equal(first.state.name,'One','transactions immutable');
+console.log('preset preview: prior snapshot, chained preview, keep, restore PASS');

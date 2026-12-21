@@ -42,7 +42,9 @@ call_lock_ipc() {
 }
 
 "$EVENT_LOG" resume-invoked "argv=$*" || true
-sleep 0.1
+# Capture a journal cursor synchronously before any resume work. A delayed unit
+# reads from that cursor, so losses before journal subscription are not missed.
+/usr/bin/python3 "$HOME/.local/libexec/quickshell-resume-recovery.py" --arm || true
 "$EVENT_LOG" resume-before-ensure || true
 ensure_status=0
 "$SCRIPT_DIR/ensure_quickshell.sh" ii || ensure_status=$?

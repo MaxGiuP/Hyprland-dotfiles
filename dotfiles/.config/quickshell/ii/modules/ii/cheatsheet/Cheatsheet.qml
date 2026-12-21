@@ -31,6 +31,9 @@ Scope { // Scope
         sourceComponent: PanelWindow { // Window
             id: cheatsheetRoot
             visible: cheatsheetLoader.active
+            // Choose the active display once. Focus can move while searching.
+            property string targetOutput
+            screen: Quickshell.screens.find(s => s.name === targetOutput) ?? Quickshell.screens[0] ?? null
 
             anchors {
                 top: true
@@ -55,6 +58,7 @@ Scope { // Scope
             }
 
             Component.onCompleted: {
+                targetOutput = Hyprland.focusedMonitor?.name ?? ""
                 GlobalFocusGrab.addDismissable(cheatsheetRoot);
                 if (swipeView.currentIndex === 0)
                     shortcuts.focusSearch();
@@ -117,6 +121,7 @@ Scope { // Scope
 
                 RippleButton { // Close button
                     id: closeButton
+                    Accessible.name: Translation.tr("Close")
                     focus: cheatsheetRoot.visible
                     implicitWidth: 40
                     implicitHeight: 40
@@ -226,7 +231,7 @@ Scope { // Scope
 
     GlobalShortcut {
         name: "cheatsheetToggle"
-        description: "Toggles cheatsheet on press"
+        description: Translation.tr("Toggles cheatsheet on press")
 
         onPressed: {
             cheatsheetLoader.active = !cheatsheetLoader.active;
@@ -235,7 +240,7 @@ Scope { // Scope
 
     GlobalShortcut {
         name: "cheatsheetOpen"
-        description: "Opens cheatsheet on press"
+        description: Translation.tr("Opens cheatsheet on press")
 
         onPressed: {
             cheatsheetLoader.active = true;
@@ -244,7 +249,7 @@ Scope { // Scope
 
     GlobalShortcut {
         name: "cheatsheetClose"
-        description: "Closes cheatsheet on press"
+        description: Translation.tr("Closes cheatsheet on press")
 
         onPressed: {
             cheatsheetLoader.active = false;

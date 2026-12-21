@@ -34,7 +34,7 @@ MaterialShape { // App icon
     color: isUrgent ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSecondaryContainer
     Loader {
         id: materialSymbolLoader
-        active: root.appIcon == "" || root.isMaterialOverride
+        active: root.appIcon == "" || root.isMaterialOverride || appIconLoader.item?.status === Image.Error
         anchors.fill: parent
         sourceComponent: MaterialSymbol {
             text: {

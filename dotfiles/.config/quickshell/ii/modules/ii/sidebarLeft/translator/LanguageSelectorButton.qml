@@ -1,41 +1,51 @@
-import qs
-import qs.services
+import QtQuick
+import QtQuick.Controls.Basic as Basic
+import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.common.functions
-import QtQuick
-import QtQuick.Layouts
 
-RippleButton {
+Basic.Button {
     id: root
-    property string displayText: ""
-    colBackground: Appearance.colors.colLayer2
-
-    implicitWidth: contentItem.implicitWidth + horizontalPadding * 2
-    implicitHeight: contentItem.implicitHeight + verticalPadding * 2
-
-    contentItem: Item {
-        anchors.centerIn: parent
-        implicitWidth: languageRow.implicitWidth
-        implicitHeight: languageText.implicitHeight
-        RowLayout {
-            id: languageRow
-            anchors.centerIn: parent
+    property string caption
+    Layout.fillWidth: true
+    Layout.minimumWidth: 0
+    implicitWidth: 160
+    implicitHeight: 58
+    horizontalPadding: 12
+    hoverEnabled: true
+    Accessible.name: caption + " · " + text
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    background: Rectangle {
+        radius: 15
+        color: root.down || root.hovered ? Appearance.colors.colLayer2Hover : Appearance.colors.colLayer2
+        border.width: root.visualFocus ? 2 : 0
+        border.color: Appearance.colors.colPrimary
+    }
+    contentItem: RowLayout {
+        spacing: 2
+        ColumnLayout {
+            Layout.fillWidth: true
             spacing: 0
             StyledText {
-                id: languageText
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 5
-                text: root.displayText
-                color: Appearance.colors.colOnLayer2
-                font.pixelSize: Appearance.font.pixelSize.small
+                text: root.caption
+                font.pixelSize: 12
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                color: Appearance.m3colors.m3onSurfaceVariant
             }
-            MaterialSymbol {
-                Layout.alignment: Qt.AlignVCenter
-                iconSize: Appearance.font.pixelSize.hugeass
-                text: "arrow_drop_down"
-                color: Appearance.colors.colOnLayer2
+            StyledText {
+                text: root.text
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                color: Appearance.m3colors.m3onSurface
             }
+        }
+        MaterialSymbol {
+            text: "expand_more"
+            iconSize: 19
+            color: Appearance.colors.colPrimary
         }
     }
 }

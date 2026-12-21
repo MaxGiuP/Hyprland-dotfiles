@@ -2,6 +2,7 @@ import qs
 import qs.services
 import qs.services as Services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Layouts
@@ -17,7 +18,28 @@ Item {
     implicitWidth: rowLayout.implicitWidth + rowLayout.spacing * 2
     implicitHeight: rowLayout.implicitHeight
 
+    readonly property string wallpaperLabel: Translation.tr("Change wallpaper")
     property bool barAutoHideEnabled: Config.options.bar.autoHide.enable
+    readonly property bool groupUtilities: Config.options.bar.utilButtons.groupUtilities ?? true
+    readonly property var groupedActions: {
+        const buttons = Config.options.bar.utilButtons
+        const actions = []
+        if (buttons.showColorPicker) actions.push({label: Translation.tr("Color picker"), icon: "colorize", run: () => Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch", "--color"])})
+        if (buttons.showWallpaperPicker) actions.push({label: root.wallpaperLabel, icon: "wallpaper", run: () => root.openWallpaperPicker()})
+        if (buttons.showKeyboardToggle) actions.push({label: Translation.tr("On-screen keyboard"), icon: "keyboard", run: () => GlobalStates.oskOpen = !GlobalStates.oskOpen})
+        if (buttons.showLiveCaptions) actions.push({label: Translation.tr("Live captions"), icon: "closed_caption", run: () => Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "liveCaptionsWindow", "toggle"])})
+        actions.push({label: Translation.tr("Settings"), icon: "settings", run: () => GlobalStates.openSettings()})
+        return actions
+    }
+    UtilitiesPopup {
+        id: utilitiesPopup
+        anchorItem: utilitiesButton
+        actions: root.groupedActions
+    }
+
+    function openWallpaperPicker() {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "wallpaperSelector", "toggle"])
+    }
 
     function launchUpdateScript() {
         Quickshell.execDetached(["kitty", "-1", "--hold=yes", Services.Updates.updateScriptPath])
@@ -29,7 +51,7 @@ Item {
 
     GlobalShortcut {
         name: "barAutoHideToggle"
-        description: "Toggle bar autoHide.enable in illogical-impulse config.json"
+        description: Translation.tr("Toggle bar autoHide.enable in illogical-impulse config.json")
         onPressed: root.toggleBarAutoHideInFile()
     }
 
@@ -38,6 +60,19 @@ Item {
         id: rowLayout
         spacing: 4
         anchors.centerIn: parent
+
+        CircleUtilButton {
+            id: utilitiesButton
+            visible: root.groupUtilities
+            Accessible.name: Translation.tr("Utilities")
+            onClicked: utilitiesPopup.expanded = !utilitiesPopup.expanded
+            MaterialSymbol {
+                text: "more_horiz"
+                iconSize: Appearance.font.pixelSize.large
+                color: Appearance.colors.colOnLayer2
+            }
+            Accessible.description: Translation.tr("Utilities and settings")
+        }
 
         Loader {
             active: Config.options.bar.utilButtons.showUpdates
@@ -139,8 +174,8 @@ Item {
         }
 
         Loader {
-            active: Config.options.bar.utilButtons.showColorPicker
-            visible: Config.options.bar.utilButtons.showColorPicker
+            active: !root.groupUtilities && Config.options.bar.utilButtons.showColorPicker
+            visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch", "--color"])
@@ -155,8 +190,31 @@ Item {
         }
 
         Loader {
-            active: Config.options.bar.utilButtons.showKeyboardToggle
-            visible: Config.options.bar.utilButtons.showKeyboardToggle
+            active: !root.groupUtilities && Config.options.bar.utilButtons.showWallpaperPicker
+            visible: active
+            sourceComponent: CircleUtilButton {
+                id: wallpaperButton
+                Layout.alignment: Qt.AlignVCenter
+                Accessible.name: root.wallpaperLabel
+                onClicked: root.openWallpaperPicker()
+
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    text: "wallpaper"
+                    iconSize: Appearance.font.pixelSize.large
+                    color: Appearance.colors.colOnLayer2
+
+                    StyledToolTip {
+                        parent: wallpaperButton
+                        text: root.wallpaperLabel
+                    }
+                }
+            }
+        }
+
+        Loader {
+            active: !root.groupUtilities && Config.options.bar.utilButtons.showKeyboardToggle
+            visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: GlobalStates.oskOpen = !GlobalStates.oskOpen

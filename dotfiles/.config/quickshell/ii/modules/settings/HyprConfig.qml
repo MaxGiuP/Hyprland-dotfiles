@@ -36,8 +36,11 @@ ContentPage {
 
         StyledText {
             Layout.leftMargin: 8
-            color: Appearance.colors.colOnSecondaryContainer
-            text: title
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            wrapMode: Text.Wrap
+            color: Appearance.colors.colOnLayer1
+            text: editorRoot.title
         }
 
         ScrollView {
@@ -65,10 +68,12 @@ ContentPage {
 
             StyledText {
                 Layout.fillWidth: true
-                color: Appearance.colors.colSubtext
+                Layout.minimumWidth: 0
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
-                text: editorRoot.filePath
-                elide: Text.ElideLeft
+                text: editorRoot.filePath.replace(root.hyprConfigRoot + "/", "~/.config/hypr/")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
             }
 
             RippleButtonWithIcon {

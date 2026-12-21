@@ -579,7 +579,172 @@ Singleton {
         return notification.actions.find((action) => action.identifier === identifier) ?? null;
     }
 
+    readonly property bool isStandaloneSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+    property var pendingSurfaceDismissals: ({})
+
+    Component {
+        id: actionFallbackTimerComponent
+        Timer {
+            id: fbTimer
+            property string grantToken: ""
+            property var notifSnapshot: null
+            property var entrySnapshot: null
+            property string initialAddress: ""
+            interval: 140
+            repeat: false
+            running: true
+            onTriggered: {
+                root.applyActionWindowFallback(grantToken, notifSnapshot, entrySnapshot, initialAddress);
+                fbTimer.destroy();
+            }
+        }
+    }
+
+    Component {
+        id: surfaceDismissSafetyTimerComponent
+        Timer {
+            id: safetyTimer
+            property int rawNotificationId: 0
+            property bool keepOverlay: false
+            interval: 60
+            repeat: false
+            running: true
+            onTriggered: {
+                root.consumePendingSurfaceDismissal(rawNotificationId, keepOverlay);
+                safetyTimer.destroy();
+            }
+        }
+    }
+
+    Connections {
+        target: NotificationActivator
+        function onActionDispatched(rawNotificationId) {
+            root.consumePendingSurfaceDismissal(rawNotificationId, false);
+        }
+    }
+
+    function dismissNotificationSurfaces(keepOverlay = false) {
+        GlobalStates.closeSidebarRight();
+        if (!keepOverlay && GlobalStates.overlayOpen)
+            GlobalStates.closeOverlay();
+    }
+
+    function scheduleSurfaceDismissalOnDispatch(rawNotificationId, keepOverlay = false) {
+        const next = Object.assign({}, root.pendingSurfaceDismissals);
+        next[rawNotificationId] = { keepOverlay: keepOverlay };
+        root.pendingSurfaceDismissals = next;
+        surfaceDismissSafetyTimerComponent.createObject(root, {
+            "rawNotificationId": rawNotificationId,
+            "keepOverlay": keepOverlay,
+        });
+    }
+
+    function consumePendingSurfaceDismissal(rawNotificationId, fallbackKeepOverlay = false) {
+        const pending = root.pendingSurfaceDismissals?.[rawNotificationId];
+        if (!pending)
+            return;
+        const next = Object.assign({}, root.pendingSurfaceDismissals);
+        delete next[rawNotificationId];
+        root.pendingSurfaceDismissals = next;
+        root.dismissNotificationSurfaces(pending.keepOverlay ?? fallbackKeepOverlay);
+    }
+
+    function snapshotNotification(notif) {
+        if (!notif) return null;
+        return {
+            "notificationId": notif.notificationId,
+            "desktopEntry": String(notif.desktopEntry ?? ""),
+            "appIcon": String(notif.appIcon ?? ""),
+            "appName": String(notif.appName ?? ""),
+            "summary": String(notif.summary ?? ""),
+            "body": String(notif.body ?? ""),
+            "isPhoneNotif": Boolean(notif.isPhoneNotif),
+            "deviceId": String(notif.deviceId ?? ""),
+            "deviceName": String(notif.deviceName ?? "")
+        };
+    }
+
+    function appIdHintForNotif(notif, entry = null) {
+        const resolved = entry ?? root.resolveDesktopEntryForNotif(notif);
+        const candidates = [
+            resolved?.startupClass,
+            resolved?.id,
+            notif?.desktopEntry,
+            notif?.appName
+        ];
+        for (let i = 0; i < candidates.length; i++) {
+            const raw = String(candidates[i] ?? "").trim().replace(/\.desktop$/i, "");
+            if (raw.length > 0 && raw.toLowerCase() !== "notify-send" && raw.toLowerCase() !== "shell")
+                return raw;
+        }
+        return "";
+    }
+
+    function isDismissOnlyAction(notifIdentifier, actionText) {
+        const combined = (String(notifIdentifier ?? "") + " " + String(actionText ?? "")).trim().toLowerCase();
+        return /\b(dismiss|close|delete|remove|elimina|löschen|ignora|ignore|cancel|abbrechen|annulla|mute|snooze|mark[_ -]?read)\b/.test(combined);
+    }
+
+    function applyActionWindowFallback(grantToken, notifSnapshot, entrySnapshot, initialAddress) {
+        if (!notifSnapshot)
+            return;
+        const freshMatch = NotificationRouting.findMatchingWindow(
+            notifSnapshot,
+            entrySnapshot,
+            HyprlandData.windowList ?? []
+        );
+        const targetAddress = String(freshMatch?.address ?? initialAddress ?? "").trim();
+        if (!targetAddress)
+            return;
+
+        if (!WindowActions.dryRun
+            && Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+            && NotificationActivator.focusHyprlandWindowFallback(grantToken, targetAddress)) {
+            return;
+        }
+        if (!grantToken)
+            WindowActions.focus(targetAddress);
+    }
+
+    function scheduleActionWindowFallback(grantToken, notif) {
+        if (!notif || NotificationRouting.isKdeConnectNotification(notif))
+            return;
+        const notifSnapshot = root.snapshotNotification(notif);
+        const entrySnapshot = root.resolveDesktopEntryForNotif(notif);
+        const initialWin = NotificationRouting.findMatchingWindow(
+            notifSnapshot,
+            entrySnapshot,
+            HyprlandData.windowList ?? []
+        );
+        if (HyprlandData?.updateWindowList)
+            Qt.callLater(HyprlandData.updateWindowList);
+        actionFallbackTimerComponent.createObject(root, {
+            "grantToken": String(grantToken ?? ""),
+            "notifSnapshot": notifSnapshot,
+            "entrySnapshot": entrySnapshot,
+            "initialAddress": String(initialWin?.address ?? "")
+        });
+    }
+
+    function notifyActivationIntent(seconds = 3) {
+        if (!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE"))
+            return "";
+        const duration = Math.max(1, Math.min(10, Math.ceil(Number(seconds) || 3)));
+        if (NotificationActivator?.grantHyprlandActivation) {
+            const token = NotificationActivator.grantHyprlandActivation(duration);
+            if (token && token.length > 0)
+                return token;
+        }
+        Quickshell.execDetached([
+            "hyprctl",
+            "eval",
+            `if _G.notification_activation_grant then _G.notification_activation_grant(${duration}) end`
+        ]);
+        return "";
+    }
+
     function attemptInvokeAction(id, notifIdentifier, activationSource = null) {
+        const notif = root.getNotificationById(id);
         const notification = root.trackedNotificationById(id);
         const action = notification?.actions.find((candidate) => candidate.identifier === notifIdentifier) ?? null;
         if (!action) {
@@ -588,7 +753,19 @@ Singleton {
         }
 
         console.log("[Notifications] Invoking action " + notifIdentifier + " for notification " + id);
-        return NotificationActivator.invokeAction(notification.id, action, activationSource);
+        const dismissOnly = root.isDismissOnlyAction(notifIdentifier, action.text);
+        const grantToken = dismissOnly ? "" : root.notifyActivationIntent(3);
+        const entry = root.resolveDesktopEntryForNotif(notif);
+        const appIdHint = root.appIdHintForNotif(notif, entry);
+        if (!dismissOnly) {
+            root.scheduleSurfaceDismissalOnDispatch(notification.id, false);
+        }
+        if (!NotificationActivator.invokeAction(notification.id, action, activationSource, appIdHint))
+            return false;
+        if (!dismissOnly) {
+            root.scheduleActionWindowFallback(grantToken, notif);
+        }
+        return true;
     }
 
     function getNotificationById(id) {
@@ -598,75 +775,277 @@ Singleton {
 
     function resolveDesktopEntryForNotif(notif) {
         if (!notif) return null;
+        if (NotificationRouting.isKdeConnectNotification(notif))
+            return null;
 
         const candidates = [];
         const desktopEntry = (notif.desktopEntry || "").trim();
         const appName = (notif.appName || "").trim();
+        const appIcon = (notif.appIcon || "").trim();
 
         if (desktopEntry.length > 0) {
             candidates.push(desktopEntry);
             candidates.push(desktopEntry.replace(/\.desktop$/i, ""));
         }
-        if (appName.length > 0) {
+        if (appName.length > 0 && appName.toLowerCase() !== "notify-send" && appName.toLowerCase() !== "shell") {
             candidates.push(appName);
+        }
+        if (appIcon.length > 0 && !appIcon.startsWith("/") && !appIcon.startsWith("image://") && !appIcon.startsWith("material:")) {
+            candidates.push(appIcon);
         }
 
         for (let i = 0; i < candidates.length; i++) {
             const id = candidates[i];
             if (!id || id.length === 0) continue;
 
-            const byId = DesktopEntries.byId(id);
-            if (byId) return byId;
-
-            const heuristic = DesktopEntries.heuristicLookup(id);
-            if (heuristic) return heuristic;
+            const resolved = TaskbarApps?.resolveDesktopEntry
+                ? TaskbarApps.resolveDesktopEntry(id)
+                : (DesktopEntries.byId(id) ?? DesktopEntries.heuristicLookup(id));
+            if (resolved) {
+                const execCmd = String(resolved.command ?? resolved.execString ?? "").toLowerCase();
+                if (resolved.noDisplay === true || execCmd.includes("kdeconnectd"))
+                    continue;
+                return resolved;
+            }
         }
 
         return null;
     }
 
+    function matchingWindowForNotif(notif) {
+        if (!notif) return null;
+        const entry = root.resolveDesktopEntryForNotif(notif);
+        return NotificationRouting.findMatchingWindow(notif, entry, HyprlandData.windowList ?? []);
+    }
+
+    function focusWindowAddress(address) {
+        const cleanAddress = String(address ?? "").trim();
+        if (!cleanAddress)
+            return false;
+        if (!WindowActions.dryRun
+            && Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+            && NotificationActivator?.focusHyprlandWindow
+            && NotificationActivator.focusHyprlandWindow(cleanAddress)) {
+            WindowActions.lastCommand = ["hyprctl", "dispatch", `hl.dsp.focus({ window = "address:${cleanAddress}" })`];
+            WindowActions.dispatched(WindowActions.lastCommand);
+            return true;
+        }
+        return WindowActions.focus(cleanAddress);
+    }
+
+    function focusNotificationWindow(id) {
+        const notif = root.getNotificationById(id);
+        const win = root.matchingWindowForNotif(notif);
+        if (!win?.address)
+            return false;
+
+        console.log("[Notifications] Focusing existing window " + win.address + " (" + (win.class ?? "") + ") for notification " + id);
+        return root.focusWindowAddress(win.address);
+    }
+
+    function recordingsFolderPath() {
+        const customPath = String(Config.options?.screenRecord?.savePath ?? "").trim();
+        if (customPath.length > 0)
+            return FileUtils.trimFileProtocol(customPath);
+        return FileUtils.trimFileProtocol(Directories.videos);
+    }
+
+    function expandHomePath(rawPath) {
+        const homeDir = FileUtils.trimFileProtocol(Directories.home).replace(/\/+$/, "");
+        const trimmed = String(rawPath ?? "").trim();
+        if (trimmed === "~")
+            return homeDir;
+        if (trimmed.startsWith("~/"))
+            return homeDir + "/" + trimmed.slice(2);
+        return trimmed;
+    }
+
+    function forwardShellIpc(target, method, args = []) {
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", target, method, ...args]);
+        return true;
+    }
+
+    function openSpecialDestination(destination) {
+        if (!destination?.kind)
+            return false;
+
+        switch (destination.kind) {
+        case "kde_connect":
+            root.dismissNotificationSurfaces(false);
+            if (root.isStandaloneSettingsApp)
+                return root.forwardShellIpc("sidebarLeft", "kdeConnect");
+            GlobalStates.openKdeConnect("", destination);
+            return true;
+        case "timer":
+            if (!root.isStandaloneSettingsApp && GlobalStates.overlayOpen)
+                GlobalStates.closeOverlay();
+            if (root.isStandaloneSettingsApp)
+                return root.forwardShellIpc("sidebarRight", "timer");
+            GlobalStates.openTimer();
+            return true;
+        case "calendar":
+            if (!root.isStandaloneSettingsApp && GlobalStates.overlayOpen)
+                GlobalStates.closeOverlay();
+            if (root.isStandaloneSettingsApp)
+                return root.forwardShellIpc("sidebarRight", "calendar");
+            GlobalStates.openCalendar();
+            return true;
+        case "todo":
+            if (!root.isStandaloneSettingsApp && GlobalStates.overlayOpen)
+                GlobalStates.closeOverlay();
+            if (root.isStandaloneSettingsApp)
+                return root.forwardShellIpc("sidebarRight", "todo");
+            GlobalStates.openTodo();
+            return true;
+        case "sidebar_today":
+            root.dismissNotificationSurfaces(false);
+            if (root.isStandaloneSettingsApp)
+                return root.forwardShellIpc("sidebarLeft", "openTab", ["today"]);
+            GlobalStates.openSidebarLeftTab("today");
+            return true;
+        case "sidebar_left_tab": {
+            const tab = destination.tab || "today";
+            root.dismissNotificationSurfaces(false);
+            if (root.isStandaloneSettingsApp)
+                return root.forwardShellIpc("sidebarLeft", "openTab", [tab]);
+            GlobalStates.openSidebarLeftTab(tab);
+            return true;
+        }
+        case "settings":
+            GlobalStates.closeSidebarRight();
+            GlobalStates.openSettingsPage(
+                destination.pageId || "home",
+                destination.subTab ?? -1,
+                destination.sectionId ?? ""
+            );
+            return true;
+        case "wallpaper_selector":
+            root.dismissNotificationSurfaces(false);
+            if (root.isStandaloneSettingsApp)
+                return root.forwardShellIpc("wallpaperSelector", "open");
+            GlobalStates.wallpaperSelectorOpen = true;
+            return true;
+        case "recordings_dir": {
+            const dir = root.recordingsFolderPath();
+            if (!dir) return false;
+            root.dismissNotificationSurfaces(false);
+            Qt.openUrlExternally("file://" + dir);
+            return true;
+        }
+        case "path":
+            return root.openContentDestination(destination);
+        default:
+            return false;
+        }
+    }
+
+    function openContentDestination(destination) {
+        if (!destination?.kind || !destination?.target)
+            return false;
+
+        root.notifyActivationIntent(3);
+        root.dismissNotificationSurfaces(false);
+        if (destination.kind === "url") {
+            Qt.openUrlExternally(destination.target);
+            return true;
+        }
+        if (destination.kind === "path") {
+            const expanded = root.expandHomePath(destination.target);
+            Quickshell.execDetached(["xdg-open", expanded]);
+            return true;
+        }
+        return false;
+    }
+
     function canOpenNotificationSourceApp(id) {
         const notif = getNotificationById(id);
-        return resolveDesktopEntryForNotif(notif) !== null;
+        return root.matchingWindowForNotif(notif) !== null
+            || resolveDesktopEntryForNotif(notif) !== null;
     }
 
     function openNotificationSourceApp(id) {
+        if (root.focusNotificationWindow(id))
+            return true;
+
         const notif = getNotificationById(id);
         const entry = resolveDesktopEntryForNotif(notif);
         if (!entry) return false;
+        root.notifyActivationIntent(4);
         return AppLaunch.launchDesktopEntry(entry);
     }
 
     function canActivateNotification(id) {
+        const notif = root.getNotificationById(id);
+        if (!notif)
+            return false;
         return root.liveActionForNotification(id, "default") !== null
-            || root.canOpenNotificationSourceApp(id);
+            || NotificationRouting.resolveSpecialDestination(notif) !== null
+            || root.canOpenNotificationSourceApp(id)
+            || NotificationRouting.resolveContentDestination(notif) !== null;
     }
 
     function activateNotification(id, activationSource = null) {
-        // The sender owns the routing information for a notification. Invoking
-        // its default action lets it restore the exact conversation, document,
-        // browser tab, or terminal window that produced it. Kitty, for example,
-        // maps this notification ID back to its originating tab and split.
+        if (GlobalStates.screenLocked)
+            return false;
+
+        const notif = root.getNotificationById(id);
+        if (!notif)
+            return false;
+
+        // 1. KDE Connect & phone notifications always open the desktop KDE Connect
+        //    panel (and scroll to the matching message/notification) instead of
+        //    triggering kdeconnectd's phone-only default intent.
+        if (NotificationRouting.isKdeConnectNotification(notif)) {
+            const kdeDestination = NotificationRouting.resolveSpecialDestination(notif);
+            if (kdeDestination && root.openSpecialDestination(kdeDestination))
+                return true;
+        }
+
+        // 2. Live sender default action: restores the exact conversation,
+        //    document, browser tab, or terminal split via xdg-activation-v1,
+        //    with a deterministic Hyprland window-focus fallback for apps
+        //    (e.g. Electron/GTK/XWayland) that handle ActionInvoked internally
+        //    without emitting a compositor activation token.
         const notification = root.trackedNotificationById(id);
         const defaultAction = notification?.actions.find((action) => action.identifier === "default") ?? null;
         if (defaultAction) {
             console.log("[Notifications] Invoking default action for notification " + id);
-            // Capture the click surface and Wayland serial while the overlay is
-            // still mapped. The native helper emits ActivationToken before it
-            // invokes ActionInvoked, then the overlay can release its focus grab.
-            if (!NotificationActivator.invokeAction(notification.id, defaultAction, activationSource))
+            const grantToken = root.notifyActivationIntent(3);
+            const entry = root.resolveDesktopEntryForNotif(notif);
+            const appIdHint = root.appIdHintForNotif(notif, entry);
+            // Keep the click surface mapped until the compositor issues the
+            // xdg_activation_token_v1, then release SidebarRight/Overlay focus.
+            root.scheduleSurfaceDismissalOnDispatch(notification.id, false);
+            if (!NotificationActivator.invokeAction(notification.id, defaultAction, activationSource, appIdHint)) {
+                root.consumePendingSurfaceDismissal(notification.id, false);
                 return false;
-            GlobalStates.closeSidebarRight();
+            }
+            root.scheduleActionWindowFallback(grantToken, notif);
             return true;
         }
 
-        // Persisted notifications no longer have a live sender/action. Opening
-        // the desktop entry is intentionally only the last-resort fallback.
-        if (!root.canOpenNotificationSourceApp(id))
-            return false;
+        // 3. Shell and system feature notifications: jump directly to the
+        //    relevant settings page + sub-tab, sidebar panel, timer, or folder.
+        const specialDestination = NotificationRouting.resolveSpecialDestination(notif);
+        if (specialDestination && root.openSpecialDestination(specialDestination)) {
+            return true;
+        }
 
-        GlobalStates.closeSidebarRight();
-        return root.openNotificationSourceApp(id);
+        // 4. Open or persisted desktop app notifications: focus an existing
+        //    Hyprland window first (preferring a matching window title), or
+        //    launch the desktop entry if the app is closed.
+        if (root.canOpenNotificationSourceApp(id)) {
+            root.dismissNotificationSurfaces(false);
+            return root.openNotificationSourceApp(id);
+        }
+
+        // 5. Fallback to embedded URLs or local file paths in the notification.
+        const contentDestination = NotificationRouting.resolveContentDestination(notif);
+        if (contentDestination && root.openContentDestination(contentDestination)) {
+            return true;
+        }
+
+        return false;
     }
 
     function triggerListChange() {

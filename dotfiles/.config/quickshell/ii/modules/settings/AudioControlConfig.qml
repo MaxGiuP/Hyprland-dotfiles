@@ -365,7 +365,7 @@ ContentPage {
 
             StyledText {
                 text: `${Math.round(Audio.value * 100)}%`
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
         }
@@ -376,7 +376,7 @@ ContentPage {
             StyledText {
                 Layout.fillWidth: true
                 text: Translation.tr("Listening to the current default output")
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 elide: Text.ElideMiddle
             }
@@ -591,7 +591,7 @@ ContentPage {
 
             StyledText {
                 text: `${Math.round(Audio.micValue * 100)}%`
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
         }
@@ -604,7 +604,7 @@ ContentPage {
                 text: root.inputVisualizerSource.length > 0
                     ? Translation.tr("Listening to %1").arg(root.inputVisualizerSource)
                     : Translation.tr("No input source available")
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 elide: Text.ElideMiddle
             }
@@ -674,7 +674,7 @@ ContentPage {
 
                     StyledText {
                         text: `${Math.round((modelData.audio?.volume ?? 0) * 100)}%`
-                        color: Appearance.colors.colSubtext
+                        color: Appearance.m3colors.m3onSurfaceVariant
                         font.pixelSize: Appearance.font.pixelSize.smaller
                     }
                 }

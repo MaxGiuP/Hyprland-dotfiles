@@ -246,7 +246,7 @@ Scope {
 
     GlobalShortcut {
         name: "mediaControlsToggle"
-        description: "Toggles media controls on press"
+        description: Translation.tr("Toggles media controls on press")
 
         onPressed: {
             GlobalStates.mediaControlsOpen = !GlobalStates.mediaControlsOpen;
@@ -254,7 +254,7 @@ Scope {
     }
     GlobalShortcut {
         name: "mediaControlsOpen"
-        description: "Opens media controls on press"
+        description: Translation.tr("Opens media controls on press")
 
         onPressed: {
             GlobalStates.mediaControlsOpen = true;
@@ -262,7 +262,7 @@ Scope {
     }
     GlobalShortcut {
         name: "mediaControlsClose"
-        description: "Closes media controls on press"
+        description: Translation.tr("Closes media controls on press")
 
         onPressed: {
             GlobalStates.mediaControlsOpen = false;

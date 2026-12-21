@@ -203,11 +203,27 @@ ContentPage {
                 id: historyCard
                 required property int index
                 readonly property var notificationItem: Notifications.list[Notifications.list.length - 1 - index]
+                readonly property bool activatable: !!notificationItem
+                    && Notifications.canActivateNotification(notificationItem.notificationId)
 
                 Layout.fillWidth: true
                 implicitHeight: historyRow.implicitHeight + 20
                 radius: Appearance.rounding.normal
-                color: Appearance.colors.colLayer1
+                color: historyTapArea.containsMouse && activatable
+                    ? Appearance.colors.colLayer1Hover
+                    : Appearance.colors.colLayer1
+
+                MouseArea {
+                    id: historyTapArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: historyCard.activatable
+                    cursorShape: historyCard.activatable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: {
+                        if (historyCard.notificationItem)
+                            Notifications.activateNotification(historyCard.notificationItem.notificationId, historyCard)
+                    }
+                }
 
                 RowLayout {
                     id: historyRow
@@ -247,7 +263,7 @@ ContentPage {
                             Layout.fillWidth: true
                             visible: text.length > 0
                             text: historyCard.notificationItem?.body || ""
-                            color: Appearance.colors.colSubtext
+                            color: Appearance.m3colors.m3onSurfaceVariant
                             font.pixelSize: Appearance.font.pixelSize.small
                             elide: Text.ElideRight
                         }
@@ -255,7 +271,7 @@ ContentPage {
 
                     StyledText {
                         text: root.formatNotificationTime(historyCard.notificationItem?.time)
-                        color: Appearance.colors.colSubtext
+                        color: Appearance.m3colors.m3onSurfaceVariant
                         font.pixelSize: Appearance.font.pixelSize.smaller
                     }
 
@@ -290,7 +306,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Translation.tr("Modes coordinate notifications, desktop chrome, power policy and idle inhibition as one reversible change.")
         }
 

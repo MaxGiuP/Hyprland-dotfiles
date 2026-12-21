@@ -118,6 +118,29 @@ Singleton {
         return path;
     }
 
+    function isExternalDesktopSettingsApp(app, appId, command) {
+        const lowerId = String(appId ?? "").toLowerCase();
+        const lowerCmd = String(command ?? "").toLowerCase();
+        if (lowerId === "org.gnome.settings"
+                || lowerId === "gnome-control-center"
+                || lowerId === "org.gnome.tweaks"
+                || /^gnome-[a-z0-9_-]+-panel$/.test(lowerId)
+                || lowerId === "systemsettings"
+                || lowerId === "kdesystemsettings"
+                || lowerId === "org.kde.plasma.settings.open"
+                || lowerId === "breezestyleconfig"
+                || lowerId === "darklystyleconfig"
+                || lowerId === "com.ml4w.settings"
+                || lowerId === "com.ml4w.hyprlandsettings"
+                || /^kcm_/.test(lowerId))
+            return true;
+        if (/\b(gnome-control-center|gnome-tweaks|systemsettings|systemsettings5|kcmshell5|kcmshell6|plasma-settings)\b/.test(lowerCmd))
+            return true;
+        if (/\bcom\.ml4w\.(settings|hyprlandsettings)\b/.test(lowerCmd))
+            return true;
+        return false;
+    }
+
     function shouldShowApp(app) {
         if (!app) return false;
         if (app.noDisplay) return false;
@@ -129,6 +152,8 @@ Singleton {
         const categories = Array.from(app?.categories ?? []).map(category => String(category ?? "").trim()).filter(Boolean);
         const hasOnlyToolCategories = categories.length > 0 && categories.every(category => /(?:^|-)tools$/i.test(category));
         const appId = String(app?.id ?? "");
+        if (isExternalDesktopSettingsApp(app, appId, command))
+            return false;
         const iconScore = iconPriority(app?.icon ?? "");
         if (iconScore === 0) return false;
         const launchesLocalHelperScript = /(?:^|[ "'`])(?:~|\/home\/[^/]+)?\/?\.local\/share\/applications\/[^ "'`]+\.sh(?:\s|$)/i.test(command);
@@ -282,6 +307,36 @@ Singleton {
         }).map(r => {
             return r.obj.entry
         });
+    }
+
+    function overviewQuery(search, counts, recentIds) {
+        const needle = normalizeText(search);
+        const recent = new Map(Array.from(recentIds, (id, index) => [id, index]));
+        const fuzzy = new Map((needle ? fuzzyQuery(needle) : []).map((app, index) => [app.id, index]));
+        const hits = [];
+
+        for (const entry of root.list) {
+            const name = normalizeText(entry.name);
+            const words = name.split(/[^\p{L}\p{N}]+/u);
+            let relevance = 0;
+            if (!needle || name === needle)
+                relevance = 4;
+            else if (name.startsWith(needle))
+                relevance = 3;
+            else if (words.some(word => word.startsWith(needle)))
+                relevance = 2;
+            else if (name.includes(needle))
+                relevance = 1;
+            if (!relevance && !fuzzy.has(entry.id))
+                continue;
+
+            hits.push({entry, relevance, count: counts.get(entry.id) ?? 0,
+                recent: recent.get(entry.id) ?? Infinity, fuzzy: fuzzy.get(entry.id) ?? Infinity});
+        }
+
+        return hits.sort((a, b) => b.relevance - a.relevance
+            || b.count - a.count || a.recent - b.recent || a.fuzzy - b.fuzzy
+            || a.entry.name.localeCompare(b.entry.name) || a.entry.id.localeCompare(b.entry.id));
     }
 
     function iconExists(iconName) {

@@ -18,7 +18,11 @@ Item {
     property var returnToSearchAction: null
     property var closeAction: null
 
-    readonly property int columns: 8
+    readonly property int sideInset: Math.round(Math.max(12, Math.min(160, width * 0.085)))
+    readonly property int columns: Math.max(1, Math.min(8, Math.floor((width - 2 * sideInset - 16) / 122)))
+    property int preferredColumn: -1
+    onColumnsChanged: preferredColumn = -1
+    onNavigationAppsChanged: selectedAppIndex = Math.min(selectedAppIndex, Math.max(0, navigationApps.length - 1))
     readonly property int cellHeight: 108
     readonly property int iconSize: 52
     property int selectedAppIndex: 0
@@ -26,6 +30,7 @@ Item {
     readonly property var rowModel: root.buildRowModel(root.sortedApps, root.recentApps)
 
     function activateFirstApp() {
+        root.preferredColumn = -1
         root.selectedAppIndex = 0
         Qt.callLater(() => appList.positionViewAtBeginning())
     }
@@ -54,6 +59,7 @@ Item {
         const count = root.navigationApps.length
         if (count === 0)
             return
+        root.preferredColumn = -1
         root.selectedAppIndex = Math.max(0, Math.min(count - 1, root.selectedAppIndex + delta))
         Qt.callLater(root.revealSelection)
     }
@@ -68,10 +74,13 @@ Item {
                 rowIndex += direction) {
             const row = root.rowModel[rowIndex]
             const apps = row.apps ?? []
-            if (row.type !== "apps" || apps.length <= cell.column)
+            if (row.type !== "apps" || apps.length === 0)
                 continue
 
-            root.selectedAppIndex = row.navigationOffset + cell.column
+            // Short alphabet groups are still reachable. Restore the preferred
+            // column when the next row has enough icons.
+            if (root.preferredColumn < 0) root.preferredColumn = cell.column
+            root.selectedAppIndex = row.navigationOffset + Math.min(root.preferredColumn, apps.length - 1)
             Qt.callLater(root.revealSelection)
             return
         }
@@ -89,6 +98,10 @@ Item {
     }
 
     function handleKey(key) {
+        if (contextMenu.visible) {
+            if (key === Qt.Key_Escape) contextMenu.visible = false
+            return true
+        }
         if (key === Qt.Key_Right) {
             root.moveSelection(1)
         } else if (key === Qt.Key_Left) {
@@ -236,7 +249,7 @@ Item {
                             Layout.alignment: Qt.AlignVCenter
                         }
                         Text {
-                            text: "Open"
+                            text: Translation.tr("Open")
                             color: Appearance.colors.colOnLayer1
                             font.pixelSize: 13
                             Layout.alignment: Qt.AlignVCenter
@@ -280,7 +293,7 @@ Item {
                             Layout.alignment: Qt.AlignVCenter
                         }
                         Text {
-                            text: "Delete"
+                            text: Translation.tr("Uninstall…")
                             color: Appearance.m3colors.m3error
                             font.pixelSize: 13
                             Layout.alignment: Qt.AlignVCenter
@@ -308,28 +321,22 @@ Item {
     // Frosted glass panel — rounded top corners, squared-off at screen bottom, gaps on sides.
     Rectangle {
         anchors.fill: parent
-        anchors.leftMargin: 160
-        anchors.rightMargin: 160
+        anchors.leftMargin: root.sideInset
+        anchors.rightMargin: root.sideInset
         topLeftRadius: Appearance.rounding.large
         topRightRadius: Appearance.rounding.large
-        color: {
-            const c = Appearance.m3colors.m3surfaceContainer
-            const factor = Appearance.m3colors.darkmode ? 1.0 : 0.6
-            return Qt.rgba(c.r * factor, c.g * factor, c.b * factor, 0.88)
-        }
-        border.width: 8
+        color: Qt.alpha(Appearance.m3colors.m3surfaceContainer, 0.97)
+        border.width: 1
         border.color: Appearance.m3colors.m3outlineVariant
-        // Negative bottom margin pushes the rectangle's bottom edge beyond the screen,
-        // so the compositor clips off the bottom border entirely — clean borderless bottom.
-        anchors.bottomMargin: -8
+        anchors.bottomMargin: -1
     }
 
     ListView {
         id: appList
         anchors {
             fill: parent
-            leftMargin: 168
-            rightMargin: 168
+            leftMargin: root.sideInset + 8
+            rightMargin: root.sideInset + 8
             topMargin: 12
             bottomMargin: 12
         }
@@ -391,6 +398,9 @@ Item {
             Text {
                 visible: rowItem.modelData.type === "emptyRecent"
                 anchors.centerIn: parent
+                width: parent.width - 16
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
                 text: Translation.tr("Applications you launch will appear here")
                 color: Appearance.colors.colOnSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
@@ -414,6 +424,9 @@ Item {
                         readonly property bool selected: appCell.navigationIndex === root.selectedAppIndex
                         width: appList.width / root.columns
                         height: root.cellHeight
+                        Accessible.role: Accessible.Button
+                        Accessible.name: appCell.app?.name ?? ""
+                        Accessible.selected: appCell.selected
 
                         Rectangle {
                             anchors.fill: parent
@@ -429,7 +442,7 @@ Item {
                                     0.12
                                   )
                                 : "transparent"
-                            Behavior on color { ColorAnimation { duration: 120 } }
+                            Behavior on color { ColorAnimation { duration: Appearance.reduceMotion ? 0 : 120 } }
                         }
 
                         ColumnLayout {
@@ -442,7 +455,7 @@ Item {
                                 implicitSize: root.iconSize
                                 scale: appArea.containsMouse ? 1.08 : 1.0
                                 Behavior on scale {
-                                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                    NumberAnimation { duration: Appearance.reduceMotion ? 0 : 120; easing.type: Easing.OutCubic }
                                 }
                             }
 
@@ -450,6 +463,7 @@ Item {
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.preferredWidth: (appList.width / root.columns) - 16
                                 text: appCell.app?.name ?? ""
+                                textFormat: Text.PlainText
                                 color: appCell.selected
                                     ? Appearance.colors.colOnPrimary
                                     : Appearance.colors.colOnSurface
@@ -467,7 +481,12 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onEntered: root.selectedAppIndex = appCell.navigationIndex
+                            // Scrolling the list under a stationary pointer must
+                            // not take the selection away from the keyboard.
+                            onPositionChanged: if (containsMouse) {
+                                root.preferredColumn = -1
+                                root.selectedAppIndex = appCell.navigationIndex
+                            }
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: (mouse) => {
                                 if (mouse.button === Qt.RightButton) {

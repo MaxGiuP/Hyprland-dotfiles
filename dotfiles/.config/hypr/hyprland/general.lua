@@ -65,8 +65,8 @@ hl.config({
             xray = true,
             special = false,
             new_optimizations = true,
-            size = 13,
-            passes = 5,
+            size = 7,
+            passes = 3,
             brightness = 1,
             noise = 0.05,
             contrast = 0.89,
@@ -159,7 +159,7 @@ hl.animation({ leaf = "layersIn", enabled = true, speed = 2.7, bezier = "emphasi
 hl.animation({ leaf = "layersOut", enabled = true, speed = 2.4, bezier = "menu_accel", style = "popin 94%" })
 hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 0.5, bezier = "menu_decel" })
 hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 2.7, bezier = "stall" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 7, bezier = "menu_decel", style = "slide" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 4.5, bezier = "menu_decel", style = "slide" })
 hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 2.8, bezier = "emphasizedDecel", style = "slidevert" })
 hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 1.2, bezier = "emphasizedAccel", style = "slidevert" })
 

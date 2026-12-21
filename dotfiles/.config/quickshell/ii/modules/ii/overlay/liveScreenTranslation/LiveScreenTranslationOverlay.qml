@@ -14,7 +14,8 @@ StyledOverlayWidget {
     minimumHeight: 180
     readonly property bool showSentenceColors: CaptionAppearance.sentenceHighlighting
         && LiveScreenTranslation.translationSegments.length > 0
-        && LiveScreenTranslation.status !== "error"
+        && (LiveScreenTranslation.status !== "error"
+            || CaptionSegments.hasCompletedPairs(LiveScreenTranslation.translationSegments))
 
     contentItem: CaptionBubble {
         id: bubble
@@ -174,7 +175,9 @@ StyledOverlayWidget {
                             font.pixelSize: CaptionAppearance.mainTextPixelSize
                             text: root.showSentenceColors
                                 ? CaptionSegments.markup(LiveScreenTranslation.translationSegments, false)
-                                : String(LiveScreenTranslation.ocrText ?? "").trim()
+                                : CaptionSegments.hasCompletedPairs(LiveScreenTranslation.translationSegments)
+                                    ? CaptionSegments.plainText(LiveScreenTranslation.translationSegments, false)
+                                    : String(LiveScreenTranslation.ocrText ?? "").trim()
                         }
                     }
                 }

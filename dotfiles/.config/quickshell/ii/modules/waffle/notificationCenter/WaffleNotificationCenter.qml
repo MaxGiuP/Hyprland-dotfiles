@@ -78,7 +78,7 @@ Scope {
 
     GlobalShortcut {
         name: "sidebarRightToggle"
-        description: "Toggles notification center on press"
+        description: Translation.tr("Toggles notification center on press")
 
         onPressed: root.toggleOpen();
     }

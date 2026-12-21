@@ -89,7 +89,7 @@ ExpandableChoiceButton {
 
                 onClicked: {
                     if (root.wifiNetwork?.active) {
-                        Network.disconnectWifiNetwork();
+                        Network.disconnectWifiNetwork(root.wifiNetwork);
                     } else {
                         Network.connectToWifiNetwork(root.wifiNetwork);
                     }

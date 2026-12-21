@@ -20,6 +20,8 @@ import numpy as np
 
 # Resolve this also when loaded by importlib or launched from another directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from local_translation import LocalSentenceTranslator
+from speaker_diarization import LiveSpeakerDiarizer, TimedWord, group_words
 from translation_segments import SegmentTracker
 
 RUNNING = True
@@ -631,10 +633,11 @@ class AsyncTranslator:
     RETRY_SECONDS = 2.0
     MAX_WORKERS = 2
 
-    def __init__(self, translation_style: str = "natural"):
+    def __init__(self, translation_style: str = "natural", model_cache_dir: str = ""):
         if translation_style not in {"natural", "literal"}:
             raise ValueError("Translation style must be 'natural' or 'literal'.")
         self.translation_style = translation_style
+        self.local_translation = LocalSentenceTranslator(model_cache_dir)
         self._lock = threading.Lock()
         self._ready = threading.Condition(self._lock)
         self._stop_event = threading.Event()
@@ -646,12 +649,15 @@ class AsyncTranslator:
         self._errors: OrderedDict[tuple[str, str, str], str] = OrderedDict()
         self._cache: OrderedDict[tuple[str, str, str], str] = OrderedDict()
         self._progress: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
+        self._shown_snapshots: dict[str, tuple[str, str, dict]] = {}
         self._literal_cache = None
         if translation_style == "literal":
             from literal_translation import LiteralCache
             self._literal_cache = LiteralCache()
         self._retry_after: OrderedDict[tuple[str, str, str], float] = OrderedDict()
         self._latest_by_target: dict[tuple[str, str, str], tuple[str, str]] = {}
+        self._whole_snapshots: OrderedDict[tuple[str, str, str], tuple[int, str, str]] = OrderedDict()
+        self._whole_generation = 0
         self._threads = [threading.Thread(target=self._run,
                                          name=f"live-captions-translator-{index + 1}", daemon=True)
                          for index in range(1 if translation_style == "literal" else self.MAX_WORKERS)]
@@ -715,6 +721,32 @@ class AsyncTranslator:
                 and text[len(prefix)] not in "'’_-\u2010\u2011")
         )
 
+    def request_utterance(self, text: str, target_language: str, source_language: str = "", *,
+                          stream: str = "live") -> dict:
+        """Keep a complete prior translation visible while this utterance changes."""
+        text = normalize_text(text)
+        source_code = source_language.replace("_", "-").split("-")[0].lower()
+        if source_code == "auto":
+            source_code = ""
+        translated = self.request(text, target_language, source_code, stream=stream, allow_partial=False)
+        empty = {"source": "", "translated": "", "complete": False}
+        with self._lock:
+            if self._stop_event.is_set() or not text:
+                return empty
+            key = (target_language, source_code, stream)
+            previous = self._whole_snapshots.get(key)
+            if translated:
+                # A cached revision may become current again. Older in-flight
+                # requests must not overwrite this explicitly selected result.
+                if previous is None or previous[1:] != (text, translated):
+                    self._whole_generation += 1
+                    self._whole_snapshots[key] = (self._whole_generation, text, translated)
+                return {"source": text, "translated": translated, "complete": True}
+            if previous is not None:
+                return {"source": previous[1], "translated": previous[2],
+                        "complete": previous[1] == text}
+        return empty
+
     def request_snapshot(self, text: str, target_language: str, source_language: str = "", *,
                          stream: str = "live") -> dict:
         """Keep completed prefixes visible while a growing source is translated."""
@@ -753,6 +785,29 @@ class AsyncTranslator:
                             "complete": prefix == text and candidate.get("complete", True)}
         return best
 
+    def request_caption_snapshot(self, text: str, target_language: str, source_language: str,
+                                 *, stream: str) -> dict:
+        snapshot = self.request_snapshot(text, target_language, source_language, stream=stream)
+        with self._lock:
+            if self._stop_event.is_set():
+                return {"source": "", "translated": "", "complete": False}
+            previous = self._shown_snapshots.get(stream)
+            if previous and previous[:2] == (target_language, source_language) and not snapshot["complete"]:
+                shown = previous[2]
+                # A growing sentence may temporarily have only a short reusable
+                # prefix. Keep the text already on screen until it can advance.
+                if self._exact_prefix(shown["source"], text):
+                    if len(snapshot["source"]) <= len(shown["source"]):
+                        snapshot = shown
+                elif shown["complete"]:
+                    # A corrected sentence keeps its previous whole pair until
+                    # its replacement is ready. The pair retains its old source.
+                    snapshot = shown
+
+            if snapshot["translated"]:
+                self._shown_snapshots[stream] = (target_language, source_language, snapshot)
+            return snapshot
+
     def _publish_progress(self, task: tuple[str, str, str], snapshot: dict) -> None:
         prefix = normalize_text(snapshot.get("source", ""))
         translated = normalize_text(snapshot.get("translated", ""))
@@ -777,8 +832,12 @@ class AsyncTranslator:
                                        if key in streams}
             self._visible_tasks = {key: value for key, value in self._visible_tasks.items()
                                    if key in streams}
+            self._shown_snapshots = {key: value for key, value in self._shown_snapshots.items()
+                                     if key in streams}
             self._latest_by_target = {key: value for key, value in self._latest_by_target.items()
                                       if key[2] in streams}
+            self._whole_snapshots = OrderedDict((key, value) for key, value in self._whole_snapshots.items()
+                                                if key[2] in streams)
             self._cancel_obsolete_literal_work()
 
     def _cancel_obsolete_literal_work(self) -> None:
@@ -813,6 +872,7 @@ class AsyncTranslator:
             self._pending.clear()
             self._desired_by_stream.clear()
             self._visible_tasks.clear()
+            self._shown_snapshots.clear()
             for stop in self._task_stops.values():
                 stop.set()
             self._ready.notify_all()
@@ -838,7 +898,7 @@ class AsyncTranslator:
             while len(self._cache) > self.CACHE_LIMIT:
                 self._cache.popitem(last=False)
         else:
-            if self.translation_style == "literal":
+            if error or self.translation_style == "literal":
                 self._errors[task] = error or "Literal translation unavailable. Retrying…"
                 self._errors.move_to_end(task)
                 while len(self._errors) > self.CACHE_LIMIT:
@@ -874,6 +934,8 @@ class AsyncTranslator:
                         self._desired_by_stream.pop(stream, None)
                         continue
                     self._inflight.add(task)
+                    self._whole_generation += 1
+                    generation = self._whole_generation
                     task_stop = self._stop_event
                     if self.translation_style == "literal":
                         task_stop = threading.Event()
@@ -887,13 +949,15 @@ class AsyncTranslator:
                     translated = translate_literal(text, target_language, source_language,
                         task_stop, cache=self._literal_cache,
                         on_progress=lambda snapshot: self._publish_progress(task, snapshot))
+                elif self.local_translation.supports(source_language, target_language):
+                    translated = self.local_translation.translate(text)
                 else:
                     translated = translate_text(text, target_language, source_language, self._stop_event)
             except Exception as exception:
                 # A provider or decoding error must not permanently kill a worker.
                 translated = ""
-                if self.translation_style == "literal":
-                    error = str(exception) or "Literal translation unavailable. Retrying…"
+                if self.translation_style == "literal" or self.local_translation.supports(source_language, target_language):
+                    error = str(exception) or "Translation unavailable. Retrying…"
 
             with self._ready:
                 self._inflight.discard(task)
@@ -902,6 +966,16 @@ class AsyncTranslator:
                     return
                 if not task_stop.is_set():
                     self._finish(task, translated, error)
+                    visible = self._visible_tasks.get(stream)
+                    if (translated and self.translation_style == "natural" and visible is not None
+                            and visible[1:] == task[1:]):
+                        key = (target_language, source_language, stream)
+                        previous = self._whole_snapshots.get(key)
+                        if previous is None or generation >= previous[0]:
+                            self._whole_snapshots[key] = (generation, text, translated)
+                            self._whole_snapshots.move_to_end(key)
+                            while len(self._whole_snapshots) > self.CACHE_LIMIT:
+                                self._whole_snapshots.popitem(last=False)
                 self._ready.notify_all()
 
 
@@ -925,31 +999,125 @@ def translated_texts(translator: AsyncTranslator, display_text: str, stable_text
 
 def paired_translations(translator: AsyncTranslator, tracker: SegmentTracker,
                         display_text: str, stable_text: str, target_language: str,
-                        source_language: str) -> tuple[str, str, str, list[dict]]:
+                        source_language: str, *, speaker_turns=None) -> tuple[str, str, str, list[dict]]:
     """Translate exact source units, without guessing alignment from target order."""
-    segments = tracker.update(display_text)
+    segments = (tracker.update(display_text) if speaker_turns is None
+                else tracker.update_turns(speaker_turns))
     translator.retain_streams({item["id"] for item in segments})
     # Start the most recent phrase first; unchanged older phrases use the cache.
     for item in reversed(segments):
-        snapshot = translator.request_snapshot(item["source"], target_language, source_language,
-                                               stream=item["id"])
-        item.update({"translated": snapshot["translated"], "translated_source": snapshot["source"],
-                     "pending": not snapshot["complete"]})
+        source = item["source"]
+        snapshot = translator.request_caption_snapshot(source, target_language, source_language,
+                                                       stream=item["id"])
+        paired_source = snapshot["source"]
+        if paired_source and not AsyncTranslator._exact_prefix(paired_source, source):
+            item["source"] = paired_source
+        item.update({"translated": snapshot["translated"], "translated_source": paired_source,
+                     "pending": not snapshot["complete"] or paired_source != source})
 
     stable_source = normalize_text(stable_text)
     stable_parts, live_parts = [], []
+    settled = set()
     offset = 0
-    for item in segments:
+    for index, item in enumerate(segments):
         completed_source = item["translated_source"]
         position = stable_source.find(completed_source, offset)
         if completed_source and position >= 0:
             stable_parts.append(item["translated"])
             offset = position + len(completed_source)
+            full_span = ((position == 0 or stable_source[position - 1] == " ")
+                         and (offset == len(stable_source) or stable_source[offset] == " "))
+            if full_span and index < len(segments) - 1 and not item["pending"]:
+                settled.add(item["id"])
         else:
             live_parts.append(item["translated"])
+    tracker.settle(settled)
     return (" ".join(item["translated"] for item in segments if item["translated"]),
             " ".join(part for part in stable_parts if part),
             " ".join(part for part in live_parts if part), segments)
+
+
+class UtteranceBuffer:
+    """ASR boundaries, independent of guessed punctuation and rolling display text."""
+
+    def __init__(self, limit: int = 8):
+        self.completed: deque[dict] = deque(maxlen=limit)
+        self.words: list[str] = []
+        self.latest_source = ""
+        self.sequence = 1
+
+    def append(self, words: list[str]) -> None:
+        self.words.extend(words)
+        self.words = normalized_words(clean_transcript_text(" ".join(self.words)))[-MAX_COMMITTED_WORDS:]
+
+    def finalize(self, text: str | None = None, *, require_sentence_end: bool = False) -> None:
+        source = normalize_text(" ".join(self.words) if text is None else text)
+        # A pause can precede the verb in German and other languages. Whisper
+        # still flushes its audio, but an unfinished sentence keeps its context.
+        if require_sentence_end and not source.rstrip(" \t\r\n\"'”’“»)]}").endswith((".", "!", "?", "。", "！", "？")):
+            return
+        if source:
+            self.completed.append({"id": f"utterance-{self.sequence}", "source": source, "final": True})
+            self.sequence += 1
+        self.words = []
+        self.latest_source = ""
+
+    def snapshot(self, partial: str = "") -> list[dict]:
+        stable, live = split_display_text(self.words, partial)
+        source = merge_continuous_text(stable, live)
+        if source:
+            self.latest_source = source
+        else:
+            source = self.latest_source
+        items = [dict(item) for item in self.completed]
+        if source:
+            items.append({"id": f"utterance-{self.sequence}", "source": source, "final": False})
+        return items
+
+
+class NaturalUtteranceTranslations:
+    """Translate whole utterances; freeze each final result until it scrolls out."""
+
+    def __init__(self, translator: AsyncTranslator):
+        self.translator = translator
+        self._pairs: dict[str, dict] = {}
+        self._target = ""
+
+    def update(self, utterances: list[dict], target_language: str,
+               source_language: str) -> tuple[str, str, str, list[dict]]:
+        if target_language != self._target:
+            self._pairs.clear()
+            self._target = target_language
+        visible = {item["id"] for item in utterances}
+        self._pairs = {key: pair for key, pair in self._pairs.items() if key in visible}
+        unfinished = {item["id"] for item in utterances
+                      if not self._pairs.get(item["id"], {}).get("frozen", False)}
+        self.translator.retain_streams(unfinished)
+        segments, stable_parts, live_parts = [], [], []
+        for item in utterances:
+            identity, source = item["id"], item["source"]
+            pair = self._pairs.get(identity, {})
+            if not pair.get("frozen", False):
+                snapshot = self.translator.request_utterance(source, target_language, source_language,
+                                                             stream=identity)
+                if snapshot["translated"]:
+                    pair = {"source": snapshot["source"], "translated": snapshot["translated"],
+                            "frozen": item["final"] and snapshot["complete"]}
+                    self._pairs[identity] = pair
+            translated = pair.get("translated", "")
+            # Retained translations keep their actual matching source snapshot;
+            # live raw captions continue independently in current_text.
+            paired_source = pair.get("source", source)
+            pending = not (translated and paired_source == source)
+            visible_source = source if AsyncTranslator._exact_prefix(paired_source, source) else paired_source
+            segments.append({"id": identity, "source": visible_source,
+                             "translated_source": paired_source if translated else "",
+                             "translated": translated, "pending": pending,
+                             "separator": "\n" if segments else ""})
+            if translated:
+                (stable_parts if item["final"] else live_parts).append(translated)
+        return ("\n".join(item["translated"] for item in segments if item["translated"]),
+                "\n".join(stable_parts), "\n".join(live_parts), segments)
 
 
 class VoskStreamingTranscriber:
@@ -965,6 +1133,7 @@ class VoskStreamingTranscriber:
         self.recognizer = KaldiRecognizer(self.model, SAMPLE_RATE)
         self.recognizer.SetWords(True)
         self.committed_segments: list[str] = []
+        self.utterances = UtteranceBuffer()
         self.partial_text = ""
         self.source_language = language
         self.runtime_device = "vosk"
@@ -1004,6 +1173,9 @@ class VoskStreamingTranscriber:
     def committed_word_count(self) -> int:
         return sum(len(normalized_words(segment)) for segment in self.committed_segments)
 
+    def translation_units(self) -> list[dict]:
+        return self.utterances.snapshot(self.partial_text)
+
     def _append_committed_segment(self, text: str) -> None:
         segment = clean_transcript_text(text)
         if not segment:
@@ -1012,6 +1184,9 @@ class VoskStreamingTranscriber:
         # Vosk final results are separate utterances, not overlapping windows.
         self.committed_segments.append(segment)
         self.committed_segments = self.committed_segments[-8:]
+        if not hasattr(self, "utterances"):
+            self.utterances = UtteranceBuffer()
+        self.utterances.finalize(segment)
 
 
 class StreamingTranscriber:
@@ -1040,6 +1215,11 @@ class StreamingTranscriber:
         self.audio_buffer = np.zeros(0, dtype=np.float32)
         self.committed_audio_end = 0.0
         self.committed_words: list[str] = []
+        self.diarizer = None
+        self.captured_samples = 0
+        self.timed_words = deque(maxlen=MAX_COMMITTED_WORDS)
+        self.preview_words = []
+        self.utterances = UtteranceBuffer()
         self.source_language = ""
         self.last_partial = ""
         self.pending_partial = ""
@@ -1047,6 +1227,9 @@ class StreamingTranscriber:
         self.runtime_device = "cpu"
 
     def feed(self, chunk: np.ndarray) -> None:
+        if self.diarizer is not None:
+            self.captured_samples += len(chunk)
+            self.diarizer.feed(chunk)
         self.audio_buffer = np.concatenate([self.audio_buffer, chunk])
         if len(self.audio_buffer) > self.MAX_BUFFER_SAMPLES:
             dropped_seconds = (len(self.audio_buffer) - self.MAX_BUFFER_SAMPLES) / SAMPLE_RATE
@@ -1137,6 +1320,7 @@ class StreamingTranscriber:
         if not words:
             return self._committed_tail()
 
+        origin = (self.captured_samples - len(audio)) / SAMPLE_RATE if self.diarizer is not None else 0.0
         to_commit = [
             (s, e, w) for s, e, w in words
             if e <= threshold and e > self.committed_audio_end
@@ -1146,7 +1330,8 @@ class StreamingTranscriber:
 
         if to_commit:
             last_end = to_commit[-1][1]
-            self._append_committed_words([w for _, _, w in to_commit])
+            self._append_committed_words([w for _, _, w in to_commit],
+                                         [(origin + start, origin + end) for start, end, _ in to_commit])
             # A final pass must cover the entire remaining utterance. Keep its
             # timestamp origin intact until finalize_phrase clears the buffer.
             trim_secs = 0.0 if final else max(0.0, last_end - 0.45)
@@ -1154,6 +1339,12 @@ class StreamingTranscriber:
             self.committed_audio_end = last_end - trim_samples / SAMPLE_RATE
             if trim_samples > 0:
                 self.audio_buffer = self.audio_buffer[trim_samples:]
+        if self.diarizer is not None:
+            boundary = to_commit[-1][1] if to_commit else self.committed_audio_end
+            self.preview_words = [] if final else [
+                TimedWord(origin + start, origin + end, word) for start, end, word in words
+                if end > boundary and start >= boundary - 0.05
+            ]
         return self._committed_tail()
 
     def _word_has_audio(self, start: float, end: float) -> bool:
@@ -1179,8 +1370,14 @@ class StreamingTranscriber:
             return False
         return float(np.sqrt(np.mean(audio ** 2))) >= self.silence_threshold
 
-    def _append_committed_words(self, new_words: list[str]) -> None:
-        for word in new_words:
+    def speaker_turns(self):
+        if self.diarizer is None or self.diarizer.stopping:
+            return None
+        return group_words(self.timed_words, self.preview_words, self.diarizer.snapshot(), clean_transcript_text)
+
+    def _append_committed_words(self, new_words: list[str], timings=None) -> None:
+        appended = []
+        for index, word in enumerate(new_words):
             normalized = normalize_text(word)
             if not normalized:
                 continue
@@ -1196,9 +1393,17 @@ class StreamingTranscriber:
                         continue
 
             self.committed_words.append(normalized)
+            if self.diarizer is not None:
+                start, end = timings[index] if timings is not None else (0.0, 0.0)
+                self.timed_words.append(TimedWord(start, end, normalized))
+            appended.append(normalized)
 
         committed_text = clean_transcript_text(" ".join(self.committed_words))
         self.committed_words = normalized_words(committed_text)[-MAX_COMMITTED_WORDS:]
+        self.utterances.append(appended)
+
+    def translation_units(self, partial_text: str = "") -> list[dict]:
+        return self.utterances.snapshot(partial_text)
 
     def _smooth_partial(self, candidate: str) -> str:
         candidate = normalize_text(candidate)
@@ -1276,6 +1481,8 @@ class StreamingTranscriber:
         candidate_words = normalized_words(candidate)
         if candidate_words:
             self._append_committed_words(candidate_words)
+        self.utterances.finalize(require_sentence_end=True)
+        self.preview_words = []
         # Silence closes the audio window even if its final word was already committed.
         self.audio_buffer = np.zeros(0, dtype=np.float32)
         self.committed_audio_end = 0.0
@@ -1288,6 +1495,9 @@ class StreamingTranscriber:
         self.audio_buffer = np.zeros(0, dtype=np.float32)
         self.committed_audio_end = 0.0
         self.committed_words = []
+        self.timed_words.clear()
+        self.preview_words = []
+        self.utterances = UtteranceBuffer()
         self.source_language = ""
         self.last_partial = ""
         self.pending_partial = ""
@@ -1346,8 +1556,9 @@ def run_streaming_asr_backend(args: argparse.Namespace, state_path: Path, state:
     except OSError as error:
         set_status(state_path, state, "error", f"Could not start audio capture: {error}")
         return 3
-    translator = AsyncTranslator(getattr(args, "translation_style", "natural"))
+    translator = AsyncTranslator(getattr(args, "translation_style", "natural"), args.model_cache_dir)
     segment_tracker = SegmentTracker(granularity=getattr(args, "translation_granularity", "sentence"))
+    natural_translations = NaturalUtteranceTranslations(translator)
     last_display_text = ""
     last_translated_text = ""
     last_translated_stable_text = ""
@@ -1378,6 +1589,12 @@ def run_streaming_asr_backend(args: argparse.Namespace, state_path: Path, state:
             if args.display_mode == "captions":
                 translated_text, translated_stable_text, translated_unstable_text = "", "", ""
                 translation_segments = []
+            elif (getattr(args, "translation_style", "natural") == "natural"
+                  and not translator.local_translation.supports(transcriber.source_language, args.target_language)):
+                (translated_text, translated_stable_text, translated_unstable_text,
+                 translation_segments) = natural_translations.update(
+                    transcriber.translation_units(), args.target_language, transcriber.source_language,
+                )
             else:
                 (translated_text, translated_stable_text, translated_unstable_text,
                  translation_segments) = paired_translations(
@@ -1502,8 +1719,10 @@ def main() -> int:
         args.fast_window_seconds,
     )
     transcriber.runtime_device = runtime_device
-    translator = AsyncTranslator(getattr(args, "translation_style", "natural"))
+    transcriber.diarizer = LiveSpeakerDiarizer.from_cache(args.model_cache_dir)
+    translator = AsyncTranslator(getattr(args, "translation_style", "natural"), args.model_cache_dir)
     segment_tracker = SegmentTracker(granularity=getattr(args, "translation_granularity", "sentence"))
+    natural_translations = NaturalUtteranceTranslations(translator)
     last_fast_tick = time.monotonic()
     last_stable_tick = time.monotonic()
     last_display_text = ""
@@ -1597,14 +1816,21 @@ def main() -> int:
             stable_text, unstable_text = split_display_text(transcriber.committed_words, current_partial)
             display_text = merge_continuous_text(stable_text, unstable_text)
 
+            speaker_turns = transcriber.speaker_turns()
             if args.display_mode == "captions":
                 translated_text, translated_stable_text, translated_unstable_text = "", "", ""
-                translation_segments = []
+                translation_segments = [] if speaker_turns is None else segment_tracker.update_turns(speaker_turns)
+            elif (speaker_turns is None and getattr(args, "translation_style", "natural") == "natural"
+                  and not translator.local_translation.supports(transcriber.source_language, args.target_language)):
+                (translated_text, translated_stable_text, translated_unstable_text,
+                 translation_segments) = natural_translations.update(
+                    transcriber.translation_units(current_partial), args.target_language, transcriber.source_language,
+                )
             else:
                 (translated_text, translated_stable_text, translated_unstable_text,
                  translation_segments) = paired_translations(
                     translator, segment_tracker, display_text, stable_text,
-                    args.target_language, transcriber.source_language,
+                    args.target_language, transcriber.source_language, speaker_turns=speaker_turns,
                 )
 
             translation_error = translator.error() if args.display_mode != "captions" else ""
@@ -1654,6 +1880,8 @@ def main() -> int:
         set_status(state_path, state, "error", str(error))
         return 4
     finally:
+        if transcriber.diarizer is not None:
+            transcriber.diarizer.close()
         translator.stop()
         capture.stop()
 

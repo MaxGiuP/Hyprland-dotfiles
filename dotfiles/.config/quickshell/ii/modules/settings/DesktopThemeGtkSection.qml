@@ -156,7 +156,7 @@ ContentSection {
 
         StyledText {
             text: parent.label
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
         }
 
@@ -178,7 +178,7 @@ ContentSection {
 
         StyledText {
             text: parent.label
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
         }
 
@@ -259,7 +259,7 @@ RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 text: Translation.tr("Cursor")
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
             }
         }
     }
@@ -271,7 +271,7 @@ RowLayout {
         StyledText {
             text: Translation.tr("Icons: %1").arg(gtk3IconCombo.combo.model[gtk3IconCombo.combo.currentIndex]?.value ?? "—")
             font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             elide: Text.ElideRight
             Layout.fillWidth: true
         }
@@ -405,7 +405,7 @@ RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 text: Translation.tr("Cursor")
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
             }
         }
     }
@@ -416,7 +416,7 @@ RowLayout {
         StyledText {
             text: Translation.tr("Icons: %1").arg(gtk4IconCombo.combo.model[gtk4IconCombo.combo.currentIndex]?.value ?? "—")
             font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             elide: Text.ElideRight
             Layout.fillWidth: true
         }
@@ -518,7 +518,7 @@ title: Translation.tr("Advanced GTK values")
 StyledText {
     Layout.fillWidth: true
     wrapMode: Text.Wrap
-    color: Appearance.colors.colSubtext
+    color: Appearance.m3colors.m3onSurfaceVariant
     text: Translation.tr("Preset lists handle the common cases. Keep the exact font strings here, and use file shortcuts above when you need to hand-edit edge cases.")
 }
 

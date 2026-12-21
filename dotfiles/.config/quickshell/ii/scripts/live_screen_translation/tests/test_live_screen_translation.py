@@ -490,30 +490,42 @@ class TranslatorTests(unittest.TestCase):
                 release.set()
                 worker.close()
 
-    def test_old_translation_never_appears_with_new_source(self):
+    def test_previous_completed_source_and_translation_stay_paired_while_new_text_waits(self):
         started, release = threading.Event(), threading.Event()
 
-        def translate(text, language, stop_event):
-            if text == "new":
+        def translate(text, *_):
+            if text == "new source":
                 started.set()
                 release.wait(2)
             return text.upper()
 
         with patch.object(backend, "translate_text", side_effect=translate):
-            worker = backend.AsyncTranslator("en")
+            worker = backend.AsyncTranslator("de")
             try:
-                worker.submit("old")
-                wait_for(lambda: worker.result() == "OLD")
-                worker.submit("new")
+                worker.submit("old source")
+                wait_for(lambda: worker._thread is None)
+                completed = worker.snapshot_segments()[2][0]
+                worker.submit("new source")
                 self.assertTrue(started.wait(1))
-                self.assertEqual(worker.result(), "")
+                result, error, segments = worker.snapshot_segments()
+                self.assertEqual(result, "OLD SOURCE")
+                self.assertEqual(error, "")
+                self.assertEqual(segments, [completed])
+                self.assertEqual(segments[0]["source"], "old source")
+                self.assertEqual(segments[0]["translated_source"], "old source")
+                self.assertFalse(segments[0]["pending"])
+                release.set()
+                wait_for(lambda: worker._thread is None)
+                self.assertEqual(worker.snapshot_segments()[2][0]["source"], "new source")
+                self.assertEqual(worker.result(), "NEW SOURCE")
             finally:
                 release.set()
                 worker.close()
 
-    def test_natural_growth_retains_completed_prefix_until_new_context_finishes(self):
+    def test_growing_blocks_retain_completed_output_and_publish_each_finished_request(self):
+        first, latest = "I have read", "I have read the complete book"
+        releases = {first: threading.Event(), latest: threading.Event()}
         calls = []
-        releases = {source: threading.Event() for source in ("I have read", "I have read the book")}
 
         def translate(text, *_):
             calls.append(text)
@@ -526,89 +538,188 @@ class TranslatorTests(unittest.TestCase):
             try:
                 worker.submit("I have")
                 wait_for(lambda: worker._thread is None)
-                original_id = worker.snapshot_segments()[2][0]["id"]
-                worker.submit("I have read")
-                wait_for(lambda: "I have read" in calls)
-                worker.submit("I have read the book")
-                wait_for(lambda: "I have read the book" in calls)
-                self.assertEqual(worker.result(), "I HAVE")
-                releases["I have read"].set()
-                wait_for(lambda: worker.result() == "I HAVE READ")
-                current = worker.snapshot_segments()[2][0]
-                self.assertEqual(current["source"], "I have read the book")
-                self.assertEqual(current["translated_source"], "I have read")
-                self.assertEqual(current["id"], original_id)
-                self.assertTrue(current["pending"])
-                releases["I have read the book"].set()
+                worker.submit(first)
+                wait_for(lambda: first in calls)
+                for source in ("I have read the", "I have read the complete", latest):
+                    worker.submit(source)
+                    self.assertEqual(worker.result(), "I HAVE")
+                    self.assertEqual(worker.snapshot_segments()[2][0]["source"], "I have")
+                self.assertNotIn(latest, calls, "natural requests are serial")
+                releases[first].set()
+                wait_for(lambda: latest in calls)
+                self.assertEqual(worker.result(), "I HAVE READ")
+                self.assertEqual(worker.snapshot_segments()[2][0]["source"], first)
+                releases[latest].set()
                 wait_for(lambda: worker._thread is None)
-                final = worker.snapshot_segments()[2][0]
-                self.assertEqual(final["translated_source"], final["source"])
-                self.assertFalse(final["pending"])
+                self.assertEqual(worker.result(), latest.upper())
+                self.assertEqual(calls, ["I have", first, latest])
             finally:
                 for release in releases.values():
                     release.set()
                 worker.close()
 
-    def test_completed_prefix_requires_exact_text_and_a_word_boundary(self):
-        cases = (("read", "reading", False), ("can", "can't", False),
-                 ("can", "can’t", False), ("under", "under_score", False),
-                 ("long", "long-term", False), ("long", "long‐term", False),
-                 ("long", "long‑term", False), ("Hello", "hello world", False),
-                 ("Hello", "Hello, world", True), ("Hello", "Hello world", True))
-        for previous, current, accepted in cases:
-            with self.subTest(previous=previous, current=current):
-                worker = backend.AsyncTranslator("de")
+    def test_full_ocr_context_is_one_request_regardless_of_grouping_setting(self):
+        text = "Alice met Bob. She gave him her notes.\nHe thanked her, and he read them."
+        for grouping in ("sentence", "phrase"):
+            with self.subTest(grouping=grouping), \
+                 patch.object(backend, "translate_text", return_value="Complete contextual translation") as translate, \
+                 patch.object(backend, "translate_literal") as literal, \
+                 patch.object(backend, "create_literal_cache") as literal_cache:
+                worker = backend.AsyncTranslator("de", granularity=grouping)
                 try:
-                    # Synthetic completed output isolates the correspondence
-                    # rule without making translation or capture requests.
-                    with worker._lock:
-                        worker._cache[previous] = "Completed translation"
-                        worker._segments = [{"id": "segment-1", "source": current, "separator": ""}]
-                    translated, _, segments = worker.snapshot_segments()
-                    self.assertEqual(translated, "Completed translation" if accepted else "")
-                    self.assertEqual(segments[0]["translated_source"], previous if accepted else "")
-                    self.assertTrue(segments[0]["pending"])
+                    worker.submit(text)
+                    wait_for(lambda: worker._thread is None)
+                    translate.assert_called_once_with(text, "de", worker._closed)
+                    literal.assert_not_called()
+                    literal_cache.assert_not_called()
+                    result, _, segments = worker.snapshot_segments()
+                    self.assertEqual(result, "Complete contextual translation")
+                    self.assertEqual(len(segments), 1)
+                    self.assertEqual(segments[0]["source"], text)
+                    self.assertEqual(segments[0]["translated_source"], text)
+                    self.assertFalse(segments[0]["pending"])
                 finally:
                     worker.close()
 
-    def test_reset_discards_in_flight_result(self):
+    def test_different_target_punctuation_does_not_invent_smaller_source_pairs(self):
+        with patch.object(backend, "translate_text", return_value="Bonjour ! Salut ! Et maintenant"):
+            worker = backend.AsyncTranslator("fr")
+            try:
+                worker.submit("Hello there. What now?")
+                wait_for(lambda: worker._thread is None)
+                _, _, segments = worker.snapshot_segments()
+                self.assertEqual(len(segments), 1)
+                self.assertEqual(segments[0]["source"], "Hello there. What now?")
+                self.assertEqual(segments[0]["translated"], "Bonjour ! Salut ! Et maintenant")
+            finally:
+                worker.close()
+
+    def test_long_ocr_block_is_not_truncated_to_twelve_sentences(self):
+        text = " ".join(f"Sentence {index}." for index in range(20))
+        with patch.object(backend, "translate_text", return_value="All twenty sentences") as translate:
+            worker = backend.AsyncTranslator("fr")
+            try:
+                worker.submit(text)
+                wait_for(lambda: worker._thread is None)
+                translate.assert_called_once_with(text, "fr", worker._closed)
+                self.assertEqual(worker.snapshot_segments()[2][0]["source"], text)
+                self.assertEqual(worker.result(), "All twenty sentences")
+            finally:
+                worker.close()
+
+    def test_failure_retains_completed_pair_and_same_text_retries_after_backoff(self):
+        with patch.object(backend, "translate_text", side_effect=["Previous translation", RuntimeError("Offline"), "Recovered"]) as translate:
+            worker = backend.AsyncTranslator("de")
+            try:
+                worker.submit("previous source")
+                wait_for(lambda: worker._thread is None)
+                previous = worker.snapshot_segments()[2][0]
+                worker.submit("new source")
+                wait_for(lambda: worker._thread is None)
+                self.assertEqual(worker.snapshot(), ("Previous translation", "Offline"))
+                self.assertEqual(worker.snapshot_segments()[2], [previous])
+                worker.submit("new source")
+                self.assertEqual(translate.call_count, 2)
+                with worker._lock:
+                    worker._retry_after = 0
+                worker.submit("new source")
+                wait_for(lambda: worker._thread is None)
+                self.assertEqual(worker.snapshot(), ("Recovered", ""))
+                self.assertEqual(worker.snapshot_segments()[2][0]["source"], "new source")
+                worker.submit("new source")
+                self.assertEqual(translate.call_count, 3)
+            finally:
+                worker.close()
+
+    def test_reset_discards_in_flight_result_and_completed_pair(self):
         started, release = threading.Event(), threading.Event()
 
-        def translate(text, language, stop_event):
-            started.set()
-            release.wait(2)
-            return "stale translation"
+        def translate(text, *_):
+            if text == "old":
+                started.set()
+                release.wait(2)
+            return text.upper()
 
         with patch.object(backend, "translate_text", side_effect=translate):
-            worker = backend.AsyncTranslator("en")
+            worker = backend.AsyncTranslator("de")
             try:
+                worker.submit("completed")
+                wait_for(lambda: worker._thread is None)
                 worker.submit("old")
                 self.assertTrue(started.wait(1))
                 worker.reset()
+                self.assertEqual(worker.snapshot_segments(), ("", "", []))
                 release.set()
                 wait_for(lambda: worker._thread is None)
-                self.assertEqual(worker.result(), "")
+                self.assertEqual(worker.snapshot_segments(), ("", "", []))
+                self.assertNotIn("old", worker._cache)
+                worker.submit("fresh")
+                wait_for(lambda: worker._thread is None)
+                self.assertEqual(worker.result(), "FRESH")
             finally:
                 release.set()
                 worker.close()
 
-    def test_unchanged_text_retries_after_temporary_failure(self):
-        with patch.object(backend, "translate_text", side_effect=[RuntimeError("Offline"), "Recovered"]) as translate:
-            worker = backend.AsyncTranslator("en")
+    def test_cache_is_bounded_and_identical_full_blocks_do_not_repeat_requests(self):
+        with patch.object(backend, "translate_text", side_effect=lambda text, *_: text.upper()) as translate:
+            worker = backend.AsyncTranslator("de")
+            worker.CACHE_LIMIT = 6
             try:
-                worker.submit("same text")
+                for index in range(10):
+                    worker.submit(f"Unique block {index}.")
+                    wait_for(lambda: worker._thread is None)
+                self.assertEqual(len(worker._cache), 6)
+                worker.submit("Unique block 8.")
                 wait_for(lambda: worker._thread is None)
-                self.assertEqual(worker.snapshot(), ("", "Offline"))
-                worker.submit("same text")
-                self.assertEqual(translate.call_count, 1)
-                with worker._lock:
-                    worker._retry_after = 0
-                worker.submit("same text")
-                wait_for(lambda: worker.result() == "Recovered")
-                worker.submit("same text")
-                self.assertEqual(translate.call_count, 2)
+                self.assertEqual(worker.result(), "UNIQUE BLOCK 8.")
+                self.assertEqual(translate.call_count, 10)
             finally:
                 worker.close()
+
+    def test_late_request_cannot_overwrite_newer_cached_completed_pair(self):
+        started, release = threading.Event(), threading.Event()
+
+        def translate(text, *_):
+            if text == "slow":
+                started.set()
+                release.wait(2)
+            return text.upper()
+
+        with patch.object(backend, "translate_text", side_effect=translate):
+            worker = backend.AsyncTranslator("de")
+            try:
+                worker.submit("cached")
+                wait_for(lambda: worker._thread is None)
+                worker.submit("slow")
+                self.assertTrue(started.wait(1))
+                worker.submit("cached")
+                self.assertEqual(worker.result(), "CACHED")
+                release.set()
+                wait_for(lambda: worker._thread is None)
+                self.assertEqual(worker.result(), "CACHED")
+                self.assertEqual(worker.snapshot_segments()[2][0]["source"], "cached")
+            finally:
+                release.set()
+                worker.close()
+
+    def test_close_interrupts_active_natural_request_and_discards_pending(self):
+        started, calls = threading.Event(), []
+
+        def translate(text, language, stop_event):
+            calls.append(text)
+            started.set()
+            stop_event.wait(2)
+            return ""
+
+        with patch.object(backend, "translate_text", side_effect=translate):
+            worker = backend.AsyncTranslator("de")
+            worker.submit("First sentence. Second sentence.")
+            self.assertTrue(started.wait(1))
+            worker.submit("Pending source")
+            worker.close()
+            self.assertIsNone(worker._thread)
+            self.assertEqual(calls, ["First sentence. Second sentence."])
+            self.assertEqual(worker.snapshot_segments(), ("", "", []))
 
     def test_input_is_literal_and_diagnostics_are_not_a_translation(self):
         with patch.object(backend, "run_command", return_value=subprocess.CompletedProcess([], 0, "hello\n", "")) as run:
@@ -622,185 +733,15 @@ class TranslatorTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Translation unavailable"):
                 backend.translate_text("hello", "en")
 
-    def test_exact_source_sentences_remain_paired_when_target_punctuation_differs(self):
-        translations = {"Hello there.": "Bonjour ! Salut !", "What now?": "Et maintenant"}
-        with patch.object(backend, "translate_text", side_effect=lambda text, *_: translations[text]) as translate:
-            worker = backend.AsyncTranslator("fr")
-            try:
-                worker.submit("Hello there. What now?")
-                wait_for(lambda: worker._thread is None)
-                result, error, segments = worker.snapshot_segments()
-                self.assertEqual([(item["source"], item["translated"]) for item in segments],
-                                 list(translations.items()))
-                self.assertEqual(result, "Bonjour ! Salut !\nEt maintenant")
-                self.assertEqual(error, "")
-                self.assertTrue(all(not item["pending"] for item in segments))
-                self.assertEqual(translate.call_count, 2)
-            finally:
-                worker.close()
-
-    def test_unchanged_sentence_is_reused_and_only_changed_tail_is_pending(self):
-        started, release = threading.Event(), threading.Event()
-        calls = []
-
-        def translate(text, *_):
-            calls.append(text)
-            if text == "A live tail keeps growing":
-                started.set()
-                release.wait(2)
-            return text.upper()
-
-        with patch.object(backend, "translate_text", side_effect=translate):
-            worker = backend.AsyncTranslator("fr")
-            try:
-                worker.submit("Complete sentence. A live tail")
-                wait_for(lambda: worker._thread is None)
-                original = worker.snapshot_segments()[2]
-                worker.submit("Complete sentence. A live tail keeps growing")
-                self.assertTrue(started.wait(1))
-                result, _, changed = worker.snapshot_segments()
-                self.assertEqual([item["id"] for item in original], [item["id"] for item in changed])
-                self.assertEqual(result, "COMPLETE SENTENCE.\nA LIVE TAIL")
-                self.assertFalse(changed[0]["pending"])
-                self.assertTrue(changed[1]["pending"])
-                self.assertEqual(changed[1]["translated"], "A LIVE TAIL")
-                self.assertEqual(changed[1]["translated_source"], "A live tail")
-                self.assertEqual(changed[1]["source"], "A live tail keeps growing")
-                release.set()
-                wait_for(lambda: worker._thread is None)
-                self.assertEqual(calls.count("Complete sentence."), 1)
-                self.assertEqual(len(calls), 3)
-            finally:
-                release.set()
-                worker.close()
-
-    def test_sliding_source_preserves_colours_and_translation_cache_is_bounded(self):
-        with patch.object(backend, "translate_text", side_effect=lambda text, *_: text.upper()):
-            worker = backend.AsyncTranslator("fr")
-            worker.CACHE_LIMIT = 6
-            try:
-                worker.submit("First sentence. Second sentence. Third sentence.")
-                wait_for(lambda: worker._thread is None)
-                original = worker.snapshot_segments()[2]
-                worker.submit("Second sentence. Third sentence. Fourth sentence.")
-                wait_for(lambda: worker._thread is None)
-                changed = worker.snapshot_segments()[2]
-                self.assertEqual([item["id"] for item in original[1:]],
-                                 [item["id"] for item in changed[:2]])
-                for index in range(10):
-                    worker.submit(f"Unique phrase {index}.")
-                    wait_for(lambda: worker._thread is None)
-                self.assertEqual(len(worker._cache), 6)
-                worker.reset()
-                self.assertEqual(worker.snapshot_segments(), ("", "", []))
-            finally:
-                worker.close()
-
-    def test_many_sentences_keep_only_twelve_recent_pairs_and_requests(self):
-        with patch.object(backend, "translate_text", side_effect=lambda text, *_: text.upper()) as translate:
-            worker = backend.AsyncTranslator("fr")
-            try:
-                worker.submit(" ".join(f"Sentence {index}." for index in range(20)))
-                wait_for(lambda: worker._thread is None)
-                self.assertEqual(len(worker.snapshot_segments()[2]), 12)
-                self.assertEqual(translate.call_count, 12)
-                self.assertEqual(worker.snapshot_segments()[2][0]["source"], "Sentence 8.")
-            finally:
-                worker.close()
-
-    def test_two_requests_overlap_without_exceeding_limit_or_duplicating_sources(self):
-        release = threading.Event()
-        lock = threading.Lock()
-        calls = []
-        active = peak = 0
-
-        def translate(text, *_):
-            nonlocal active, peak
-            with lock:
-                calls.append(text)
-                active += 1
-                peak = max(peak, active)
-            release.wait(2)
-            with lock:
-                active -= 1
-            return text.upper()
-
-        with patch.object(backend, "translate_text", side_effect=translate):
-            worker = backend.AsyncTranslator("fr")
-            try:
-                text = "First sentence. Second sentence. Third sentence."
-                worker.submit(text)
-                wait_for(lambda: len(calls) == 2)
-                for _ in range(5):
-                    worker.submit(text)
-                self.assertEqual(len(calls), 2)
-                release.set()
-                wait_for(lambda: worker._thread is None)
-                self.assertEqual(peak, 2)
-                self.assertCountEqual(calls, ["First sentence.", "Second sentence.", "Third sentence."])
-                self.assertEqual(worker.result(), "FIRST SENTENCE.\nSECOND SENTENCE.\nTHIRD SENTENCE.")
-            finally:
-                release.set()
-                worker.close()
-
-    def test_sentence_mode_retains_context_and_phrase_mode_keeps_inline_separators(self):
-        text = "I opened the settings panel, and I changed the font size."
-        with patch.object(backend, "translate_text", side_effect=lambda text, *_: text.upper()) as translate:
-            worker = backend.AsyncTranslator("fr", granularity="sentence")
-            try:
-                worker.submit(text)
-                wait_for(lambda: worker._thread is None)
-                self.assertEqual(translate.call_count, 1)
-                self.assertEqual(worker.result(), text.upper())
-            finally:
-                worker.close()
-            worker = backend.AsyncTranslator("fr", granularity="phrase")
-            try:
-                worker.submit(text)
-                wait_for(lambda: worker._thread is None)
-                segments = worker.snapshot_segments()[2]
-                self.assertGreater(len(segments), 1)
-                self.assertEqual(worker.result(), text.upper())
-                self.assertTrue(all(item["separator"] == " " for item in segments[1:]))
-            finally:
-                worker.close()
-
-    def test_close_interrupts_both_active_translation_requests(self):
-        started = []
-
-        def translate(text, language, stop_event):
-            started.append(text)
-            stop_event.wait(2)
-            return ""
-
-        with patch.object(backend, "translate_text", side_effect=translate):
-            worker = backend.AsyncTranslator("fr")
-            worker.submit("First sentence. Second sentence.")
-            wait_for(lambda: len(started) == 2)
-            worker.close()
-            self.assertIsNone(worker._thread)
-            self.assertEqual(worker.snapshot_segments(), ("", "", []))
-
-    def test_pending_sentence_beginning_does_not_join_its_tail_to_previous_sentence(self):
-        release = threading.Event()
-
-        def translate(text, *_):
-            if text == "I opened the settings panel,":
-                release.wait(2)
-            return text.upper()
-
-        with patch.object(backend, "translate_text", side_effect=translate):
-            worker = backend.AsyncTranslator("fr", granularity="phrase")
-            try:
-                worker.submit("First sentence. I opened the settings panel, and I changed the font size.")
-                wait_for(lambda: len(worker._cache) == 2)
-                self.assertEqual(worker.result(), "FIRST SENTENCE.\nAND I CHANGED THE FONT SIZE.")
-                segments = worker.snapshot_segments()[2]
-                self.assertTrue(segments[1]["pending"])
-                self.assertFalse(segments[2]["pending"])
-            finally:
-                release.set()
-                worker.close()
+    def test_literal_prefix_boundary_rule_stays_exact(self):
+        cases = (("read", "reading", False), ("can", "can't", False),
+                 ("can", "can’t", False), ("under", "under_score", False),
+                 ("long", "long-term", False), ("long", "long‐term", False),
+                 ("long", "long‑term", False), ("Hello", "hello world", False),
+                 ("Hello", "Hello, world", True), ("Hello", "Hello world", True))
+        for previous, current, accepted in cases:
+            with self.subTest(previous=previous, current=current):
+                self.assertEqual(backend.AsyncTranslator._source_prefix(previous, current), accepted)
 
 
 class OcrTests(unittest.TestCase):

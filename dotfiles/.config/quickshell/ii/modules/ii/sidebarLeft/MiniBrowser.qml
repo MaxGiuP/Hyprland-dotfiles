@@ -6,6 +6,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import qs.services
 
 FocusScope {
     id: root
@@ -16,7 +17,7 @@ FocusScope {
     property var history: []
     property int historyIndex: -1
     property string currentUrl: ""
-    property string pageText: "<p>Open a page or search the web.</p>"
+    property string pageText: `<p>${StringUtils.escapeHtml(Translation.tr("Open a page or search the web."))}</p>`
     property bool loading: false
 
     function normalizeUrl(value) {
@@ -34,7 +35,7 @@ FocusScope {
         root.currentUrl = target;
         addressField.text = target;
         root.loading = true;
-        root.pageText = `<p>Loading ${StringUtils.escapeHtml(target)}...</p>`;
+        root.pageText = `<p>${StringUtils.escapeHtml(Translation.tr("Loading…"))}</p><p>${StringUtils.escapeHtml(target)}</p>`;
 
         if (pushHistory) {
             const nextHistory = root.history.slice(0, root.historyIndex + 1);
@@ -83,9 +84,9 @@ FocusScope {
                 Repeater {
                     model: [
                         { icon: "arrow_back", enabled: root.historyIndex > 0, action: () => root.goBack(), tooltip: Translation.tr("Back") },
-                        { icon: "arrow_forward", enabled: root.historyIndex >= 0 && root.historyIndex < root.history.length - 1, action: () => root.goForward(), tooltip: "Forward" },
-                        { icon: "refresh", enabled: root.currentUrl.length > 0, action: () => root.navigate(root.currentUrl, false), tooltip: "Reload" },
-                        { icon: "open_in_new", enabled: root.currentUrl.length > 0, action: () => Quickshell.execDetached(["xdg-open", root.currentUrl]), tooltip: "Open externally" }
+                        { icon: "arrow_forward", enabled: root.historyIndex >= 0 && root.historyIndex < root.history.length - 1, action: () => root.goForward(), tooltip: Translation.tr("Forward") },
+                        { icon: "refresh", enabled: root.currentUrl.length > 0, action: () => root.navigate(root.currentUrl, false), tooltip: Translation.tr("Reload") },
+                        { icon: "open_in_new", enabled: root.currentUrl.length > 0, action: () => Quickshell.execDetached(["xdg-open", root.currentUrl]), tooltip: Translation.tr("Open externally") }
                     ]
 
                     delegate: RippleButton {
@@ -118,7 +119,7 @@ FocusScope {
                     Layout.fillWidth: true
                     background: null
                     color: Appearance.colors.colOnLayer2
-                    placeholderText: "Search or enter address"
+                    placeholderText: Translation.tr("Search or enter address")
                     placeholderTextColor: Appearance.colors.colSubtext
                     selectByMouse: true
                     text: root.currentUrl
@@ -185,7 +186,7 @@ FocusScope {
             if (exitCode === 0 && fetchOut.text.trim().length > 0) {
                 root.pageText = fetchOut.text.trim();
             } else {
-                root.pageText = `<h3>Failed to load</h3><p>${StringUtils.escapeHtml(root.currentUrl)}</p><p>${StringUtils.escapeHtml(fetchErr.text.trim() || "Unknown error")}</p>`;
+                root.pageText = `<h3>${StringUtils.escapeHtml(Translation.tr("Failed to load"))}</h3><p>${StringUtils.escapeHtml(root.currentUrl)}</p><p>${StringUtils.escapeHtml(fetchErr.text.trim() || Translation.tr("Unknown error"))}</p>`;
             }
             flick.contentY = 0;
         }

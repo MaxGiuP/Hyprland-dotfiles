@@ -9,7 +9,16 @@ ToolTip {
     property bool extraVisibleCondition: true
     property bool alternativeVisibleCondition: false
 
-    readonly property bool internalVisibleCondition: (extraVisibleCondition && (parent.hovered === undefined || parent?.hovered)) || alternativeVisibleCondition
+    // Layout-owned help (for example ConfigSpinBox) needs real hover tracking;
+    // a missing Control.hovered property must not make its tooltip always visible.
+    readonly property bool ownerHovered: parent?.hovered ?? parent?.containsMouse ?? ownerHover.hovered
+    readonly property bool internalVisibleCondition: (extraVisibleCondition && ownerHovered) || alternativeVisibleCondition
+
+    HoverHandler {
+        id: ownerHover
+        parent: root.parent
+        enabled: root.parent?.hovered === undefined && root.parent?.containsMouse === undefined
+    }
     verticalPadding: 5
     horizontalPadding: 10
     background: null

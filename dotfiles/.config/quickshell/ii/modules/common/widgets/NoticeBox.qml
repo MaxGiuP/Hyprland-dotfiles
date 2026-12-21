@@ -2,6 +2,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Layouts
+import qs.services
 
 Rectangle {
     id: root
@@ -36,7 +37,7 @@ Rectangle {
             StyledText {
                 id: noticeText
                 Layout.fillWidth: true
-                text: "Notice message"
+                text: Translation.tr("Notice message")
                 color: Appearance.colors.colOnPrimaryContainer
                 wrapMode: Text.WordWrap
             }

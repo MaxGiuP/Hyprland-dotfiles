@@ -1,7 +1,6 @@
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
-import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Controls
 
@@ -78,7 +77,7 @@ Button {
             root.forceActiveFocus(Qt.MouseFocusReason);
             root.down = true
             if (root.downAction) root.downAction();
-            if (!root.rippleEnabled) return;
+            if (!root.inkEnabled) return;
             const {x,y} = event
             startRipple(x, y)
         }
@@ -91,12 +90,12 @@ Button {
                 return;
             }
             root.click() // Because the MouseArea already consumed the event
-            if (!root.rippleEnabled) return;
+            if (!root.inkEnabled) return;
             rippleFadeAnim.restart();
         }
         onCanceled: (event) => {
             root.down = false
-            if (!root.rippleEnabled) return;
+            if (!root.inkEnabled) return;
             rippleFadeAnim.restart();
         }
     }
@@ -118,18 +117,8 @@ Button {
 
         PropertyAction {
             target: ripple
-            property: "x"
-            value: rippleAnim.x
-        }
-        PropertyAction {
-            target: ripple
-            property: "y"
-            value: rippleAnim.y
-        }
-        PropertyAction {
-            target: ripple
             property: "opacity"
-            value: 1
+            value: 0.45
         }
         ParallelAnimation {
             RippleAnim {
@@ -162,10 +151,15 @@ Button {
             animation: Appearance?.animation.elementMoveFast.colorAnimation.createObject(this)
         }
 
-        Item {
+        // Pure rounded state-layer press highlight: avoids allocating/destroying
+        // an OpacityMask OpenGL FBO on every click (which risks Qt 6.12
+        // QOpenGLContext::resolveInterface crashes when popups/delegates close
+        // mid-ripple) while staying strictly inside rounded/pill corners.
+        Rectangle {
             id: ripple
-            width: ripple.rippleWidth
-            height: ripple.rippleHeight
+            anchors.fill: parent
+            radius: buttonBackground.radius
+            color: root.rippleColor
             opacity: 0
             visible: width > 0 && height > 0 && opacity > 0 && root.rippleEnabled
 

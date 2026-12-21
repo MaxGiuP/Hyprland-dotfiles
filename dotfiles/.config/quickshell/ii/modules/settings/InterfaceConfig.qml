@@ -130,32 +130,18 @@ ContentPage {
         ContentSubsection {
             title: Translation.tr("Pinned apps")
 
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("[\"org.kde.dolphin\", \"kitty\"]")
-                text: root.normalizedJson(Config.options.dock.pinnedApps)
-                wrapMode: TextEdit.Wrap
-                onTextChanged: {
-                    const parsed = root.parseJson(text, null)
-                    if (parsed !== null && Array.isArray(parsed))
-                        Config.options.dock.pinnedApps = parsed
-                }
+            DesktopSettingsPinnedApps {
+                value: Config.options.dock.pinnedApps
+                onEdited: nextValue => Config.options.dock.pinnedApps = nextValue
             }
         }
 
         ContentSubsection {
             title: Translation.tr("Ignored apps")
 
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("[\"^steam_app_.*$\"]")
-                text: root.normalizedJson(Config.options.dock.ignoredAppRegexes)
-                wrapMode: TextEdit.Wrap
-                onTextChanged: {
-                    const parsed = root.parseJson(text, null)
-                    if (parsed !== null && Array.isArray(parsed))
-                        Config.options.dock.ignoredAppRegexes = parsed
-                }
+            DesktopSettingsRegexList {
+                value: Config.options.dock.ignoredAppRegexes
+                onEdited: nextValue => Config.options.dock.ignoredAppRegexes = nextValue
             }
         }
     }
@@ -365,7 +351,7 @@ ContentPage {
         RowLayout {
             StyledText {
                 Layout.leftMargin: 10
-                color: Appearance.colors.colSubtext
+                color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.smallie
                 text: Translation.tr("Press Super+G to open the overlay and pin the crosshair")
             }
@@ -749,7 +735,7 @@ ContentPage {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             text: Translation.tr("Choose the commands that this shell uses for system apps, and control which apps are pinned into the launcher.")
         }
     }

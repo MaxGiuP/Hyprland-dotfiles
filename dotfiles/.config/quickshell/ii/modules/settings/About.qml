@@ -87,12 +87,12 @@ ContentPage {
         MaterialSymbol {
             text: parent.specIcon
             iconSize: 18
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
         }
         StyledText {
             Layout.preferredWidth: 80
             text: parent.specLabel
-            color: Appearance.colors.colSubtext
+            color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
         }
         StyledText {

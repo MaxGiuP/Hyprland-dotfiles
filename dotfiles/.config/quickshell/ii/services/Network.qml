@@ -31,7 +31,6 @@ Singleton {
         return a.device.localeCompare(b.device);
     })
     property WifiAccessPoint wifiConnectTarget
-    property WifiAccessPoint pendingWifiSwitchTarget
     readonly property list<WifiAccessPoint> wifiNetworks: []
     readonly property WifiAccessPoint active: wifiNetworks.find(n => n.active) ?? null
     readonly property list<var> friendlyWifiNetworks: [...wifiNetworks].sort((a, b) => {
@@ -99,32 +98,22 @@ Singleton {
     }
 
     function connectToWifiNetwork(accessPoint: WifiAccessPoint): void {
-        if (!accessPoint)
+        if (!accessPoint || accessPoint.active || connectProc.running || disconnectProc.running)
             return;
-
-        if (accessPoint.active) {
-            root.wifiConnectTarget = null;
-            root.pendingWifiSwitchTarget = null;
-            return;
-        }
 
         accessPoint.askingPassword = false;
-        if (root.active && root.active.ssid !== accessPoint.ssid) {
-            root.pendingWifiSwitchTarget = accessPoint;
-            disconnectWifiNetwork();
-            return;
-        }
-
-        root.pendingWifiSwitchTarget = null;
         root.wifiConnectTarget = accessPoint;
-        // We use this instead of `nmcli connection up SSID` because this also creates a connection profile
-        connectProc.exec(["nmcli", "dev", "wifi", "connect", accessPoint.ssid])
-
+        // NetworkManager can switch networks directly and create a profile if needed.
+        connectProc.exec(["nmcli", "dev", "wifi", "connect", accessPoint.ssid]);
     }
 
-    function disconnectWifiNetwork(): void {
-        if (active)
-            disconnectProc.exec(["nmcli", "connection", "down", active.ssid]);
+    function disconnectWifiNetwork(accessPoint = root.active): void {
+        const connectionPath = accessPoint?.activeConnectionPath ?? "";
+        if (!accessPoint?.active || !connectionPath || connectProc.running || disconnectProc.running)
+            return;
+
+        // SSIDs can differ from profile names. Disconnect only this active connection.
+        disconnectProc.exec(["nmcli", "connection", "down", "apath", connectionPath]);
     }
 
     function openPublicWifiPortal() {
@@ -139,7 +128,7 @@ Singleton {
                 "PASSWORD": password,
                 "SSID": network.ssid
             },
-            "command": ["bash", "-c", 'nmcli connection modify "$SSID" wifi-sec.psk "$PASSWORD"']
+            "command": ["bash", "-c", 'nmcli connection modify "$SSID" connection.interface-name "" wifi-sec.psk-flags 0 wifi-sec.psk "$PASSWORD"']
         })
     }
 
@@ -172,27 +161,13 @@ Singleton {
             if (root.wifiConnectTarget)
                 root.wifiConnectTarget.askingPassword = (exitCode !== 0)
             root.wifiConnectTarget = null
-            root.pendingWifiSwitchTarget = null
             root.update()
         }
     }
 
     Process {
         id: disconnectProc
-        stdout: SplitParser {
-            onRead: root.update()
-        }
-        onExited: exitCode => {
-            root.update();
-            if (exitCode !== 0)
-                return;
-            if (!root.pendingWifiSwitchTarget)
-                return;
-
-            const target = root.pendingWifiSwitchTarget;
-            root.pendingWifiSwitchTarget = null;
-            root.connectToWifiNetwork(target);
-        }
+        onExited: root.update()
     }
 
     Process {
@@ -273,6 +248,7 @@ Singleton {
         let hasWifi = false;
         let wifiConnecting = false;
         const ethernetDevices = [];
+        const activeWifiPaths = new Map();
         for (const fields of deviceRows) {
             if (fields.length < 3)
                 continue;
@@ -292,7 +268,11 @@ Singleton {
                     available: state !== "unmanaged" && state !== "unavailable"
                 });
             } else if (type === "wifi") {
-                hasWifi = hasWifi || state.startsWith("connected");
+                const connected = state.startsWith("connected");
+                hasWifi = hasWifi || connected;
+                const connectionPath = fields[4] || "";
+                if (connected && connectionPath && connectionPath !== "--")
+                    activeWifiPaths.set(device, connectionPath);
                 wifiConnecting = wifiConnecting || state.startsWith("connecting");
             }
         }
@@ -301,8 +281,10 @@ Singleton {
             .split("\n").filter(line => line.length > 0);
         const allNetworks = wifiRows.map(line => {
             const fields = root.splitEscapedFields(line);
+            const active = fields[0] === "yes";
             return {
-                active: fields[0] === "yes",
+                active,
+                activeConnectionPath: active ? (activeWifiPaths.get(fields[6]) ?? "") : "",
                 strength: parseInt(fields[1]) || 0,
                 frequency: parseInt(fields[2]) || 0,
                 ssid: fields[3] || "",
@@ -415,9 +397,9 @@ Singleton {
             "set -e; printf '__II_GENERAL__\\n'; "
             + "nmcli -t -f WIFI,CONNECTIVITY general; "
             + "printf '__II_DEVICES__\\n'; "
-            + "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status; "
+            + "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION,CON-PATH device status; "
             + "printf '__II_WIFI__\\n'; "
-            + "nmcli -g ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY device wifi list --rescan no"
+            + "nmcli -g ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY,DEVICE device wifi list --rescan no"
         ]
         stdout: StdioCollector {
             id: statusSnapshotCollector

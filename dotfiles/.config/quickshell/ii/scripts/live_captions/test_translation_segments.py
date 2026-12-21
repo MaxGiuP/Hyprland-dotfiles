@@ -129,6 +129,61 @@ class PhraseIdentityTests(unittest.TestCase):
         self.assertEqual(old[1]["id"], new[0]["id"])
         self.assertEqual([item["separator"] for item in new], ["", "\n"])
 
+    def test_unchanged_sentence_keeps_identity_after_speaker_correction(self):
+        tracker = SegmentTracker(granularity="sentence")
+        source = "This sentence has already appeared."
+        _, original, anchor = tracker.update_turns([
+            (1, "This line is about to scroll away."),
+            (1, source),
+            (2, "Another speaker responds."),
+        ])
+        corrected, retained, _ = tracker.update_turns([
+            (2, source),
+            (2, "Another speaker responds."),
+            (1, "New speech continues."),
+        ])
+        self.assertEqual(corrected["speaker"], 2)
+        self.assertEqual(corrected["id"], original["id"])
+        self.assertEqual(retained["id"], anchor["id"])
+
+    def test_exact_speaker_match_wins_when_identical_replies_scroll(self):
+        tracker = SegmentTracker(granularity="sentence")
+        old = tracker.update_turns([(1, "Yes."), (None, "Yes."), (2, "Yes.")])
+        self.assertEqual(len({segment["id"] for segment in old}), 3)
+        new = tracker.update_turns([(2, "Yes."), (1, "We can move on.")])
+        self.assertEqual(new[0]["id"], old[2]["id"])
+
+    def test_settled_identical_replies_keep_the_color_of_the_speaker_still_visible(self):
+        tracker = SegmentTracker(granularity="sentence")
+        old = tracker.update_turns([(1, "Yes."), (2, "Yes.")])
+        tracker.settle({row["id"] for row in old})
+        new = tracker.update_turns([(2, "Yes."), (2, "We can move on.")])
+        self.assertEqual(new[0]["id"], old[1]["id"])
+
+    def test_settled_sentence_stays_whole_when_a_speaker_boundary_moves(self):
+        tracker = SegmentTracker(granularity="sentence")
+        source = "This is an old sentence."
+        original, _ = tracker.update_turns([(1, source), (None, "A reply begins.")])
+        tracker.settle({original["id"]})
+
+        new = tracker.update_turns([(1, "This is"), (2, "an old sentence. A reply begins.")])
+        self.assertEqual([segment["source"] for segment in new], [source, "A reply begins."])
+        self.assertEqual(new[0]["id"], original["id"])
+        self.assertEqual(new[1]["speaker"], 2)
+        self.assertNotEqual(new[1]["id"], original["id"])
+
+    def test_settled_boundary_survives_regrouped_pending_speech(self):
+        tracker = SegmentTracker(granularity="sentence")
+        source = "I closed the file before leaving"
+        tail = "The weather looks better now"
+        original, _ = tracker.update_turns([(1, source), (2, tail)])
+        tracker.settle({original["id"]})
+
+        new = tracker.update_turns([(1, f"{source} {tail}")])
+        self.assertEqual([segment["source"] for segment in new], [source, tail])
+        self.assertEqual(new[0]["id"], original["id"])
+        self.assertNotEqual(new[1]["id"], original["id"])
+
     def test_twelve_units_preserve_more_context_and_remain_bounded(self):
         self.assertEqual(MAX_SEGMENTS, 12)
         segments = SegmentTracker().update(" ".join(f"Sentence {index}." for index in range(20)))

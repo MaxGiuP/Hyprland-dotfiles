@@ -13,7 +13,18 @@ Singleton {
     readonly property int fetchInterval: Config.options.bar.weather.fetchInterval * 60 * 1000
     readonly property string city: Config.options.bar.weather.city
     readonly property bool useUSCS: Config.options.bar.weather.useUSCS
-    property bool gpsActive: Config.options.bar.weather.enableGPS
+    readonly property bool gpsRequested: Config.options.bar.weather.enableGPS
+    property bool gpsFailed: false
+    readonly property bool gpsActive: root.gpsRequested && !root.gpsFailed
+
+    onGpsRequestedChanged: {
+        if (!root.gpsRequested)
+            root.gpsFailed = false
+    }
+    onGpsActiveChanged: {
+        root.requestRevision++
+        root.location = { valid: false, lat: 0, long: 0 }
+    }
 
     onUseUSCSChanged: {
         root.requestRevision++
@@ -308,27 +319,17 @@ Singleton {
         return encodeURIComponent(value.trim()).replace(/%20/g, "+");
     }
 
-    Component.onCompleted: {
-        if (!root.gpsActive) return;
-        console.info("[WeatherService] Starting the GPS service.");
-        positionSource.start();
-        gpsTimeoutTimer.restart();
-    }
-
     // If GPS is enabled but never delivers coordinates (e.g. geoclue is installed
     // but inactive/unconfigured), fall back to city mode after one fetch interval.
     Timer {
         id: gpsTimeoutTimer
         interval: root.fetchInterval
+        running: root.gpsActive && !root.location.valid
         repeat: false
         onTriggered: {
             if (!root.gpsActive || root.location.valid) return;
             console.warn("[WeatherService] GPS timed out — no position received. Falling back to city mode.");
-            positionSource.stop();
-            root.location.valid = false;
-            root.gpsActive = false;
-            root.requestRevision++;
-            root.getData();
+            root.gpsFailed = true;
             Quickshell.execDetached(["notify-send", Translation.tr("Weather Service"),
                 Translation.tr("GPS timed out. Using city fallback instead."), "-a", "Shell"]);
         }
@@ -459,28 +460,25 @@ Singleton {
 
     PositionSource {
         id: positionSource
+        active: root.gpsActive
         updateInterval: root.fetchInterval
 
         onPositionChanged: {
-            if (position.latitudeValid && position.longitudeValid) {
-                root.requestRevision++
-                root.location.lat   = position.coordinate.latitude;
-                root.location.long  = position.coordinate.longitude;
-                root.location.valid = true;
-                root.getData();
-            } else {
-                root.gpsActive = root.location.valid ? true : false;
-                console.error("[WeatherService] Failed to get the GPS location.");
-            }
+            if (!root.gpsActive || !position.latitudeValid || !position.longitudeValid)
+                return;
+
+            root.requestRevision++
+            root.location = {
+                valid: true,
+                lat: position.coordinate.latitude,
+                long: position.coordinate.longitude,
+            };
+            root.getData();
         }
 
         onValidityChanged: {
-            if (!positionSource.valid) {
-                positionSource.stop();
-                root.location.valid = false;
-                root.gpsActive = false;
-                root.requestRevision++;
-                root.getData();
+            if (root.gpsActive && !positionSource.valid) {
+                root.gpsFailed = true;
                 Quickshell.execDetached(["notify-send", Translation.tr("Weather Service"),
                     Translation.tr("Cannot find a GPS service. Using the fallback method instead."), "-a", "Shell"]);
                 console.error("[WeatherService] Could not acquire a valid backend plugin.");

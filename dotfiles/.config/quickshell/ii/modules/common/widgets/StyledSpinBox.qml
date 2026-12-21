@@ -20,14 +20,17 @@ SpinBox {
         ? Appearance.colors.colLayer2Hover
         : Appearance.colors.colLayer2
     readonly property color stepperColor: activeFocus
-        ? ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colLayer2, 0.55)
+        ? Appearance.colors.colPrimaryContainer
         : Appearance.colors.colSecondaryContainer
     readonly property color stepperHoverColor: activeFocus
-        ? ColorUtils.mix(Appearance.colors.colPrimaryContainerHover, Appearance.colors.colLayer2Hover, 0.5)
+        ? Appearance.colors.colPrimaryContainerHover
         : Appearance.colors.colSecondaryContainerHover
     readonly property color stepperPressedColor: activeFocus
-        ? ColorUtils.mix(Appearance.colors.colPrimaryContainerActive, Appearance.colors.colLayer2Active, 0.5)
+        ? Appearance.colors.colPrimaryContainerActive
         : Appearance.colors.colSecondaryContainerActive
+    readonly property color stepperTextColor: activeFocus
+        ? Appearance.colors.colOnPrimaryContainer
+        : Appearance.colors.colOnSecondaryContainer
     editable: true
 
     opacity: root.enabled ? 1 : 0.4
@@ -105,7 +108,7 @@ SpinBox {
             anchors.centerIn: parent
             text: "remove"
             iconSize: 18
-            color: Appearance.colors.colOnSecondaryContainer
+            color: root.stepperTextColor
         }
     }
 
@@ -139,7 +142,7 @@ SpinBox {
             anchors.centerIn: parent
             text: "add"
             iconSize: 18
-            color: Appearance.colors.colOnSecondaryContainer
+            color: root.stepperTextColor
         }
     }
 }

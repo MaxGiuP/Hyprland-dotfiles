@@ -15,14 +15,16 @@ import Quickshell.Hyprland
 Scope {
     id: overviewScope
     property bool dontAutoCancelSearch: false
+    property string windowFilterQuery: ""
+    Connections {
+        target: GlobalStates
+        function onOverviewOpenChanged() { if (!GlobalStates.overviewOpen) overviewScope.windowFilterQuery = ""; }
+    }
     property string pendingSearchingText: ""
     property bool pendingFocusFirstItem: false
     // Keep the launcher surface warm. Recreating the PanelWindow, app model and
     // icon delegates on every open made the drawer feel unresponsive.
     property bool panelLoaded: true
-    // Keep the QML tree warm, but only map the layer surface while it is open
-    // or completing its exit animation.
-    property bool panelVisible: false
     property string targetScreenName: ""
     property bool targetScreenPrepared: false
     // Keep the prewarmed, hidden surface on a stable output. Following the
@@ -31,8 +33,6 @@ Scope {
     readonly property var targetScreenObject: Quickshell.screens.find(screen => screen.name === targetScreenName)
                                                ?? Quickshell.screens[0]
                                                ?? null
-    readonly property int entranceDuration: 100
-    readonly property int exitDuration: 210
     signal searchRequested(string text, bool focusFirst)
 
     function requestSearch(text, focusFirst = true) {
@@ -66,7 +66,13 @@ Scope {
         property bool entranceShown: false
         readonly property HyprlandMonitor monitor: Hyprland.monitorFor(panelWindow.screen)
         property bool monitorIsFocused: (Hyprland.focusedMonitor?.id == monitor?.id)
-        visible: overviewScope.panelVisible
+        PanelTransition {
+            id: reveal
+            open: panelWindow.entranceShown
+            enterDuration: 160
+            exitDuration: 125
+        }
+        visible: reveal.mapped
 
         WlrLayershell.namespace: "quickshell:overview"
         WlrLayershell.layer: WlrLayer.Top
@@ -124,22 +130,6 @@ Scope {
                 }
             }
         }
-        Timer {
-            id: entranceDelay
-            interval: 8
-            repeat: false
-            onTriggered: panelWindow.entranceShown = true
-        }
-        Timer {
-            id: panelUnmapTimer
-            interval: overviewScope.exitDuration + 20
-            repeat: false
-            onTriggered: {
-                if (!GlobalStates.overviewOpen)
-                    overviewScope.panelVisible = false;
-            }
-        }
-
         Connections {
             target: GlobalStates
             function onOverviewOpenChanged() {
@@ -197,29 +187,29 @@ Scope {
                 return;
             }
 
-            drawerLoader.item?.handleKey(key);
+            // An entered query hides the grid without clearing drawer mode.
+            // Its non-consuming compositor shortcut must not also launch a
+            // stale app while the focused field accepts a search result.
+            if (drawerPanel.drawerActive)
+                drawerLoader.item?.handleKey(key);
         }
 
         function handleOverviewClosed() {
-            entranceDelay.stop();
+            focusGrabDelay.stop();
             panelWindow.entranceShown = false;
             searchWidget.disableExpandAnimation();
             overviewScope.dontAutoCancelSearch = false;
             GlobalFocusGrab.dismiss();
             GlobalStates.overviewDrawerMode = false;
             contentReleaseTimer.restart();
-            panelUnmapTimer.restart();
         }
 
         function handleOverviewOpened() {
-            panelUnmapTimer.stop();
-            overviewScope.panelVisible = true;
             contentReleaseTimer.stop();
             const drawerMode = GlobalStates.overviewDrawerMode;
             panelWindow.overviewContentReady = !drawerMode;
             panelWindow.drawerContentReady = drawerMode;
-            panelWindow.entranceShown = false;
-            entranceDelay.restart();
+            panelWindow.entranceShown = true;
             if (!overviewScope.dontAutoCancelSearch) {
                 if (searchWidget.displayedText.length > 0) {
                     searchWidget.setSearchingText(searchWidget.displayedText);
@@ -253,29 +243,14 @@ Scope {
         Column {
             id: columnLayout
             visible: true
-            opacity: panelWindow.entranceShown ? 1.0 : 0.0
+            opacity: reveal.progress
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 top: parent.top
             }
             spacing: -8
 
-            property real slideY: panelWindow.entranceShown ? 0 : -30
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: panelWindow.entranceShown ? overviewScope.entranceDuration : overviewScope.exitDuration
-                    easing.type: panelWindow.entranceShown ? Easing.OutCubic : Easing.InOutQuad
-                }
-            }
-            Behavior on slideY {
-                NumberAnimation {
-                    duration: panelWindow.entranceShown ? overviewScope.entranceDuration : overviewScope.exitDuration
-                    easing.type: panelWindow.entranceShown ? Easing.OutCubic : Easing.InOutQuad
-                }
-            }
-
-            transform: Translate { y: columnLayout.slideY }
+            transform: Translate { y: Math.round((reveal.progress - 1) * 14) }
 
             Keys.onPressed: event => {
                 // Drawer keys are handled by the compositor shortcuts below.
@@ -303,6 +278,7 @@ Scope {
 
             SearchWidget {
                 id: searchWidget
+                availableHeight: panelWindow.height
                 anchors.horizontalCenter: parent.horizontalCenter
                 Synchronizer on searchingText {
                     property alias source: panelWindow.searchingText
@@ -319,8 +295,8 @@ Scope {
                     && (Config?.options.overview.enable ?? true)
                 sourceComponent: OverviewWidget {
                     screen: panelWindow.screen
-                    visible: GlobalStates.overviewOpen
-                        && searchWidget.displayedText == ""
+                    windowQuery: overviewScope.windowFilterQuery
+                    visible: reveal.mapped && !drawerPanel.visible && searchWidget.displayedText == ""
                 }
             }
         }
@@ -328,8 +304,10 @@ Scope {
         // ── Drawer app list (slides up below search bar when drawer mode is on) ─────
         Item {
             id: drawerPanel
-            // Always rendered while overview is open so opacity/slide animations play out
-            visible: panelWindow.visible
+            // The search results own input and visibility as soon as typing begins.
+            visible: panelWindow.visible && drawerReveal.mapped && searchWidget.displayedText === ""
+            enabled: drawerActive
+            opacity: drawerReveal.progress
 
             anchors {
                 top: columnLayout.bottom
@@ -343,44 +321,20 @@ Scope {
                                                  && GlobalStates.overviewDrawerMode
                                                  && searchWidget.displayedText == ""
 
-            // A hidden drawer's height can still change while the normal
-            // workspace overview is closing. Only animate slideY after this
-            // drawer was genuinely opened; otherwise keep it parked below the
-            // viewport without briefly showing a phantom fold-in transition.
-            property bool drawerTransitionArmed: false
+            PanelTransition {
+                id: drawerReveal
+                open: drawerPanel.drawerActive
+                enterDuration: reveal.enterDuration
+                exitDuration: reveal.exitDuration
+            }
+            transform: Translate { y: Math.round((1 - drawerReveal.progress) * 18) }
+
             onDrawerActiveChanged: {
-                if (drawerActive) {
-                    drawerTransitionDisarm.stop()
-                    drawerTransitionArmed = true
-                    panelWindow.drawerContentReady = true
-                    Qt.callLater(() => drawerLoader.item?.activateFirstApp())
-                } else if (drawerTransitionArmed) {
-                    drawerTransitionDisarm.restart()
-                }
-            }
-
-            Timer {
-                id: drawerTransitionDisarm
-                interval: overviewScope.exitDuration + 20
-                repeat: false
-                onTriggered: {
-                    if (!drawerPanel.drawerActive)
-                        drawerPanel.drawerTransitionArmed = false
-                }
-            }
-
-            property real slideY: drawerActive ? 0 : height
-
-            transform: Translate { y: drawerPanel.slideY }
-
-            Behavior on slideY {
-                enabled: drawerPanel.drawerActive || drawerPanel.drawerTransitionArmed
-                NumberAnimation {
-                    duration: drawerPanel.drawerActive
-                        ? overviewScope.entranceDuration
-                        : overviewScope.exitDuration
-                    easing.type: drawerPanel.drawerActive ? Easing.OutExpo : Easing.InOutQuad
-                }
+                if (!drawerActive) return
+                panelWindow.drawerContentReady = true
+                Qt.callLater(() => {
+                    if (drawerPanel.drawerActive) drawerLoader.item?.activateFirstApp()
+                })
             }
 
             Loader {
@@ -529,6 +483,19 @@ Scope {
         function toggle() {
             overviewScope.toggleNormalOverview();
         }
+        function query(text: string) {
+            overviewScope.dontAutoCancelSearch = true;
+            overviewScope.requestSearch(text);
+            overviewScope.openNormalOverview();
+        }
+        function windowsQuery(text: string) {
+            overviewScope.windowFilterQuery = text;
+            overviewScope.requestSearch("");
+            overviewScope.openNormalOverview();
+        }
+        function windowMatches(): string {
+            return JSON.stringify(HyprlandData.windowList.map(w => ({address:w.address, title:w.title, class:w.class, workspace:w.workspace.id})));
+        }
         function toggleOnScreen(screenName: string) {
             overviewScope.toggleNormalOverview(screenName);
         }
@@ -551,13 +518,13 @@ Scope {
 
     GlobalShortcut {
         name: "searchToggle"
-        description: "Toggles search on press"
+        description: Translation.tr("Toggles search on press")
 
         onPressed: overviewScope.toggleNormalOverview()
     }
     GlobalShortcut {
         name: "overviewWorkspacesClose"
-        description: "Closes overview on press"
+        description: Translation.tr("Closes overview on press")
 
         onPressed: {
             GlobalStates.overviewOpen = false;
@@ -565,13 +532,13 @@ Scope {
     }
     GlobalShortcut {
         name: "overviewWorkspacesToggle"
-        description: "Toggles overview on press"
+        description: Translation.tr("Toggles overview on press")
 
         onPressed: overviewScope.toggleNormalOverview()
     }
     GlobalShortcut {
         name: "searchToggleRelease"
-        description: "Toggles search on release"
+        description: Translation.tr("Toggles search on release")
 
         onPressed: {
             GlobalStates.superReleaseMightTrigger = true;
@@ -583,7 +550,7 @@ Scope {
     }
     GlobalShortcut {
         name: "searchToggleIfTap"
-        description: "Toggles search when a Super release was not interrupted"
+        description: Translation.tr("Toggles search when a Super release was not interrupted")
 
         onPressed: {
             overviewScope.toggleSearchAfterSuperRelease();
@@ -591,7 +558,7 @@ Scope {
     }
     GlobalShortcut {
         name: "searchToggleReleaseInterrupt"
-        description: "Interrupts possibility of search being toggled on release. " + "This is necessary because GlobalShortcut.onReleased in quickshell triggers whether or not you press something else while holding the key. " + "To make sure this works consistently, use binditn = MODKEYS, catchall in an automatically triggered submap that includes everything."
+        description: Translation.tr("Interrupts possibility of search being toggled on release. ") + "This is necessary because GlobalShortcut.onReleased in quickshell triggers whether or not you press something else while holding the key. " + "To make sure this works consistently, use binditn = MODKEYS, catchall in an automatically triggered submap that includes everything."
 
         onPressed: {
             GlobalStates.superReleaseMightTrigger = false;
@@ -599,7 +566,7 @@ Scope {
     }
     GlobalShortcut {
         name: "overviewClipboardToggle"
-        description: "Toggle clipboard query on overview widget"
+        description: Translation.tr("Toggle clipboard query on overview widget")
 
         onPressed: {
             overviewScope.toggleClipboard();
@@ -608,7 +575,7 @@ Scope {
 
     GlobalShortcut {
         name: "overviewEmojiToggle"
-        description: "Toggle emoji query on overview widget"
+        description: Translation.tr("Toggle emoji query on overview widget")
 
         onPressed: {
             overviewScope.toggleEmojis();

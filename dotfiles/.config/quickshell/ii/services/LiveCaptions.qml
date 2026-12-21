@@ -79,6 +79,9 @@ Singleton {
     readonly property string translatedStableText: String(state?.translated_stable_text ?? "")
     readonly property string translatedUnstableText: String(state?.translated_unstable_text ?? "")
     readonly property var translationSegments: CaptionSegments.sanitizeSegments(state?.translation_segments)
+    readonly property var synchronizedSegments: CaptionSegments.matchingPairs(root.translationSegments)
+    readonly property bool synchronizeOverlays: root.translating
+        && (Persistent.states.overlay.open ?? []).includes("liveCaptionsTranslation")
     readonly property string translationError: String(state?.translation_error ?? "")
     readonly property string sourceLanguage: String(state?.source_language ?? "")
     readonly property string runtimeDevice: String(state?.runtime_device ?? "")

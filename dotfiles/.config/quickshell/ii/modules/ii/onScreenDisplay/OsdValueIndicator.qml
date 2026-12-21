@@ -9,6 +9,11 @@ Item {
     required property real value
     required property string icon
     required property string name
+    readonly property bool available: Number.isFinite(value) && value >= 0
+    readonly property real level: available ? Math.min(1, value) : 0
+    readonly property string valueLabel: available ? Math.round(value * 100) + "%" : "—"
+    Accessible.role: Accessible.Indicator
+    Accessible.name: name + " " + valueLabel
     property bool rotateIcon: false
     property bool scaleIcon: false
 
@@ -16,7 +21,7 @@ Item {
     property real valueIndicatorLeftPadding: 10
     property real valueIndicatorRightPadding: 20 // An icon is circle ish, a column isn't, hence the extra padding
 
-    implicitWidth: Appearance.sizes.osdWidth + 2 * Appearance.sizes.elevationMargin
+    implicitWidth: Math.max(226, Appearance.sizes.osdWidth) + 2 * Appearance.sizes.elevationMargin
     implicitHeight: valueIndicator.implicitHeight + 2 * Appearance.sizes.elevationMargin
 
     StyledRectangularShadow {
@@ -60,24 +65,29 @@ Item {
                     renderType: Text.QtRendering
 
                     text: root.icon
-                    iconSize: 20 + 10 * (root.scaleIcon ? value : 1)
-                    rotation: 180 * (root.rotateIcon ? value : 0)
+                    iconSize: 20 + 10 * (root.scaleIcon ? root.level : 1)
+                    rotation: 180 * (root.rotateIcon ? root.level : 0)
 
                     Behavior on iconSize {
-                        animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
+                        enabled: !Appearance.reduceMotion
+                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                     }
                     Behavior on rotation {
-                        animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
+                        enabled: !Appearance.reduceMotion
+                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                     }
                 
                 }
             }
-            ColumnLayout { // Stuff
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.alignment: Qt.AlignVCenter
                 Layout.rightMargin: valueIndicatorRightPadding
                 spacing: 5
 
-                RowLayout { // Name fill left, value on the right end
+                RowLayout {
+                    Layout.fillWidth: true
                     Layout.leftMargin: valueProgressBar.height / 2 // Align text with progressbar radius curve's left end
                     Layout.rightMargin: valueProgressBar.height / 2 // Align text with progressbar radius curve's left end
 
@@ -85,21 +95,24 @@ Item {
                         color: Appearance.colors.colOnLayer0
                         font.pixelSize: Appearance.font.pixelSize.small
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: root.name
+                        elide: Text.ElideRight
                     }
 
                     StyledText {
                         color: Appearance.colors.colOnLayer0
                         font.pixelSize: Appearance.font.pixelSize.small
                         Layout.fillWidth: false
-                        text: Math.round(root.value * 100)
+                        font.weight: Font.DemiBold
+                        text: root.valueLabel
                     }
                 }
                 
                 StyledProgressBar {
                     id: valueProgressBar
                     Layout.fillWidth: true
-                    value: root.value
+                    value: root.level
                 }
             }
         }

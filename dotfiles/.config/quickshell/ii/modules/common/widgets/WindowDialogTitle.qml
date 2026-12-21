@@ -3,9 +3,10 @@ import Quickshell
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.services
 
 StyledText {
-    text: "Dialog Title"
+    text: Translation.tr("Dialog Title")
     color: Appearance.colors.colOnSurface
     wrapMode: Text.Wrap
     font {

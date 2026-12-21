@@ -1,4 +1,6 @@
 import importlib.util
+import io
+from contextlib import redirect_stdout
 from pathlib import Path
 import subprocess
 import tempfile
@@ -79,6 +81,85 @@ class MonitorLayoutTests(unittest.TestCase):
             with patch.object(layout.os, "replace", side_effect=OSError("disk full")):
                 with self.assertRaisesRegex(RuntimeError, "applied temporarily.*disk full"):
                     layout.apply_and_save(self.path, [rule("DP-1")])
+        self.assert_original_preserved()
+
+
+    def exercise_preview(self, decision, fail_save=False):
+        original = rule("DP-1", "1920x0")
+        update = dict(original, position="40x20", transform=1, scale=1.25)
+        runtime = dict(original)
+        identities = {"DP-1": ("display", "serial")}
+        writes = []
+
+        def live_rules(names=None):
+            return {"DP-1": dict(runtime)}, identities
+
+        def apply(rules):
+            runtime.update(rules["DP-1"])
+            writes.append(dict(runtime))
+
+        def choose():
+            self.assertEqual(runtime, update)
+            self.assert_original_preserved()
+            return decision
+
+        with (
+            patch.object(layout, "read_live_layout", side_effect=live_rules),
+            patch.object(layout, "apply_rules", side_effect=apply),
+            patch.object(layout, "read_preview_choice", side_effect=choose),
+            redirect_stdout(io.StringIO()),
+        ):
+            if fail_save:
+                with patch.object(layout.os, "replace", side_effect=OSError("disk full")):
+                    with self.assertRaisesRegex(OSError, "disk full"):
+                        layout.preview_and_confirm(self.path, [update])
+            else:
+                layout.preview_and_confirm(self.path, [update])
+
+        if decision == "keep" and not fail_save:
+            self.assertEqual(writes, [update])
+            self.assertEqual(layout.read_layout(self.path)["DP-1"], update)
+            self.assertEqual(layout.read_layout(self.path)["DP-2"], rule("DP-2", "-1080x-200", 3))
+        else:
+            self.assertEqual(writes, [update, original])
+            self.assert_original_preserved()
+
+    def test_preview_only_persists_after_keep(self):
+        self.exercise_preview("keep")
+
+    def test_preview_reverts_on_timeout_or_eof(self):
+        self.exercise_preview("revert")
+
+    def test_preview_reverts_if_saving_fails(self):
+        self.exercise_preview("keep", fail_save=True)
+
+
+    def test_rejected_preview_restores_other_displays_that_reflowed(self):
+        original = layout.validate_rules([rule("DP-1"), rule("HDMI-A-1", "1920x0")])
+        runtime = dict(original)
+        identities = {name: (name,) for name in original}
+        update = rule("DP-1", "90x30", transform=1)
+
+        def live_rules(names=None):
+            names = original if names is None else names
+            return ({name: runtime[name] for name in names},
+                    {name: identities[name] for name in names})
+
+        def apply(rules):
+            runtime.update(rules)
+            if rules == {"DP-1": update}:
+                runtime["HDMI-A-1"] = rule("HDMI-A-1", "3000x0")
+                raise RuntimeError("partial application")
+
+        with (
+            patch.object(layout, "read_live_layout", side_effect=live_rules),
+            patch.object(layout, "apply_rules", side_effect=apply),
+            patch.object(layout, "read_preview_choice") as choose,
+            self.assertRaisesRegex(RuntimeError, "partial application"),
+        ):
+            layout.preview_and_confirm(self.path, [update])
+        choose.assert_not_called()
+        self.assertEqual(runtime, original)
         self.assert_original_preserved()
 
 

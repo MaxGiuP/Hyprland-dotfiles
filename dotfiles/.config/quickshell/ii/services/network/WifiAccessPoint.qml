@@ -7,6 +7,7 @@ QtObject {
     readonly property int strength: lastIpcObject.strength
     readonly property int frequency: lastIpcObject.frequency
     readonly property bool active: lastIpcObject.active
+    readonly property string activeConnectionPath: lastIpcObject.activeConnectionPath ?? ""
     readonly property string security: lastIpcObject.security
     readonly property bool isSecure: security.length > 0
 

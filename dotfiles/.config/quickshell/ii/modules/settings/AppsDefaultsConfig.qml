@@ -63,7 +63,7 @@ ContentPage {
             mime: "inode/directory",
             candidates: [
                 { id: "org.kde.dolphin.desktop", name: "Dolphin" },
-                { id: "org.gnome.Nautilus.desktop", name: "Files" },
+                { id: "org.gnome.Nautilus.desktop", name: Translation.tr("Files") },
                 { id: "thunar.desktop", name: "Thunar" },
                 { id: "pcmanfm-qt.desktop", name: "PCManFM-Qt" },
                 { id: "pcmanfm.desktop", name: "PCManFM" }
@@ -75,7 +75,7 @@ ContentPage {
             icon: "picture_as_pdf",
             mime: "application/pdf",
             candidates: [
-                { id: "org.gnome.Evince.desktop", name: "Document Viewer" },
+                { id: "org.gnome.Evince.desktop", name: Translation.tr("Document Viewer") },
                 { id: "org.kde.okular.desktop", name: "Okular" },
                 { id: "org.pwmt.zathura.desktop", name: "Zathura" }
             ]
@@ -87,7 +87,7 @@ ContentPage {
             mime: "image/png",
             candidates: [
                 { id: "imv.desktop", name: "imv" },
-                { id: "org.gnome.Loupe.desktop", name: "Image Viewer" },
+                { id: "org.gnome.Loupe.desktop", name: Translation.tr("Image Viewer") },
                 { id: "org.kde.gwenview.desktop", name: "Gwenview" }
             ]
         },

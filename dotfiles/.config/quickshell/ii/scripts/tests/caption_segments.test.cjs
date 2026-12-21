@@ -27,6 +27,57 @@ test('both panes use the same six most recent sentence pairs in original order',
     assert.equal(input[0].source, 'Source 0.', 'input is not mutated');
 });
 
+test('live bilingual panes consume only the source spans that have matching translations', () => {
+    const shared = utils.matchingPairs(sanitize([
+        pair(0),
+        { ...pair(1), pending: true, translated: '' },
+        { ...pair(2), source: 'Ready prefix with additional raw speech', translated_source: 'Ready prefix',
+            translated: 'Translated prefix', pending: true, separator: ' ' },
+        { ...pair(3), source: 'Waiting for translation', pending: true, translated: '' },
+    ]));
+    assert.equal(Array.from(shared, item => item.id).join(','), 'sentence-0,sentence-2');
+    assert.equal(utils.plainText(shared, false), 'Source 0.\nReady prefix');
+    assert.equal(utils.plainText(shared, true), 'Translation 0.\nTranslated prefix');
+    assert.deepEqual(renderedColors(markup(shared)), renderedColors(markup(shared, true)));
+    assert.equal(utils.matchingPairs(sanitize([{ ...pair(0), translated: '' }])).length, 0);
+});
+
+test('both caption panes retain the same speaker labels across a translated prefix', () => {
+    const input = [
+        { ...pair(0), speaker: 1 },
+        { ...pair(1), speaker: 2, source: 'Yes, I can finish it.', translated_source: 'Yes',
+            translated: 'Ja', pending: true },
+        { ...pair(2), speaker: '3', translated: '' },
+    ];
+    const shared = utils.matchingPairs(sanitize(input));
+    assert.equal(utils.plainText(shared, false, 'Speaker %1'), 'Source 0.\nSpeaker 2: Yes');
+    assert.equal(utils.plainText(shared, true, 'Speaker %1'), 'Translation 0.\nSpeaker 2: Ja');
+    assert.match(utils.markup(shared, false, light, '#f7f2fa', '#1d1b20', 4.5, 'Speaker %1'), /Speaker 2: Yes/);
+    assert.equal(sanitize(input)[2].speaker, null);
+});
+
+test('one speaker reads as continuous speech through unlabelled fragments', () => {
+    const shared = utils.matchingPairs(sanitize([
+        { ...pair(0), speaker: 1 },
+        { ...pair(1), speaker: 1 },
+        { ...pair(2), speaker: null },
+        { ...pair(3), speaker: 1 },
+    ]));
+    assert.equal(utils.plainText(shared, false, 'Speaker %1'), 'Source 0. Source 1. Source 2. Source 3.');
+    assert.equal(utils.plainText(shared, true, 'Speaker %1'), 'Translation 0. Translation 1. Translation 2. Translation 3.');
+    assert.doesNotMatch(utils.markup(shared, false, light, '#f7f2fa', '#1d1b20', 4.5, 'Speaker %1'), /Speaker |<br>/);
+});
+
+test('only a confirmed change creates a new labelled turn', () => {
+    const speakers = [1, null, 1, 2, 2, 1];
+    const shared = utils.matchingPairs(sanitize(speakers.map((speaker, id) => ({ ...pair(id), speaker }))));
+    assert.equal(utils.plainText(shared, false, 'Speaker %1'),
+        'Source 0. Source 1. Source 2.\nSpeaker 2: Source 3. Source 4.\nSpeaker 1: Source 5.');
+    const translated = utils.markup(shared, true, light, '#f7f2fa', '#1d1b20', 4.5, 'Speaker %1');
+    assert.equal((translated.match(/<br>/g) || []).length, 2);
+    assert.deepEqual(translated.match(/Speaker [0-9]+:/g), ['Speaker 2:', 'Speaker 1:']);
+});
+
 test('sentence colour remains tied to its ID after reorder and removal', () => {
     const original = [pair(7), pair(8), pair(9)];
     const colors = renderedColors(markup(original));
@@ -153,4 +204,31 @@ test('twelve shorter units retain enough history without accepting markup separa
     assert.equal(result[0].source, 'Source 4.');
     assert.equal(result[0].separator, '\n');
     assert.doesNotMatch(utils.markup(result, false, light, '#f7f2fa', '#1d1b20', 4.5), /<img>/);
+});
+
+test('the prepared palette keeps the original contrast and matching IDs in both text renderers', () => {
+    const segments = sanitize([pair(0), { ...pair(1), source:'Fünf < 10 & „ja“', speaker:2 }]);
+    for (const palette of [light, dark]) {
+        for (const background of ['#f7f2fa', '#161517', '#666666']) {
+            const prepared = utils.preparePalette(palette, background, '#aaaaaa', 7);
+            const expected = renderedColors(markup(segments, false, palette, background));
+            const styled = utils.renderSegments(segments, false, prepared, '', true);
+            assert.match(styled, /Fünf &lt; 10 &amp; „ja“/);
+            assert.equal(Array.from(styled.matchAll(/<font color="(#[0-9a-f]+)">/g)).length, expected.length);
+            for (const segment of segments)
+                assert.ok(styled.includes(utils.colorForId(segment.id, palette, background, 7)));
+        }
+    }
+});
+
+test('a live exact-prefix translation can be displayed but is never available for review', () => {
+    const segments = sanitize([pair(1), { ...pair(2), pending:true, source:'Hier und jetzt', translated_source:'Hier' },
+        { ...pair(3), translated:'' }, { ...pair(4), pending:true, translated_source:'Source 4.' }]);
+    const paired = utils.matchingPairs(segments);
+    assert.equal(paired.length, 3);
+    const available = utils.reviewPairs(paired);
+    assert.equal(available.length, 1);
+    assert.equal(available[0].id, 'sentence-1');
+    paired[0].source = 'revised';
+    assert.equal(available[0].source, 'Source 1.');
 });

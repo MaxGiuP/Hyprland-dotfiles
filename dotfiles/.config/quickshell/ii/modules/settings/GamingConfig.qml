@@ -271,13 +271,6 @@ ContentPage {
     }
 
     Connections {
-        target: DesktopModes
-        function onCurrentModeChanged() {
-            gameModeSwitch.checked = DesktopModes.currentMode === "gaming"
-        }
-    }
-
-    Connections {
         target: Notifications
         function onSilentChanged() {
             gamingQuietSwitch.checked = Notifications.silent
@@ -295,7 +288,7 @@ ContentPage {
         visible: root.currentTab === 0
         icon: "sports_esports"
         title: Translation.tr("Game mode")
-        description: DesktopModes.currentMode === "gaming"
+        description: DesktopModes.gameModeActive
             ? Translation.tr("Gaming optimisations are active")
             : Translation.tr("Gaming optimisations are off")
 
@@ -309,8 +302,8 @@ ContentPage {
             id: gameModeSwitch
             buttonIcon: "sports_esports"
             text: Translation.tr("Enable game mode")
-            checked: DesktopModes.currentMode === "gaming"
-            onClicked: DesktopModes.apply(gameModeSwitch.checked ? "gaming" : "balanced")
+            checked: DesktopModes.gameModeActive
+            onClicked: DesktopModes.setGaming(gameModeSwitch.checked)
         }
 
     }

@@ -64,6 +64,7 @@ Item { // Bar content region
             margins: Config.options.bar.cornerStyle === 1 ? (Appearance.sizes.hyprlandGapsOut) : 0 // idk why but +1 is needed
         }
         color: {
+            if (Appearance.reduceTransparency) return Appearance.colors.colLayer0Base
             if (!Config.options.bar.showBackground) return "transparent"
             const level = Config.options.bar.backgroundOpacity ?? 0
             if (level >= 2) return "transparent"
@@ -86,6 +87,18 @@ Item { // Bar content region
 
 
 
+    readonly property var customLayout: BarLayouts.effective(root.screen?.name ?? "")
+    Loader {
+        anchors.fill: parent
+        active: root.customLayout !== null
+        sourceComponent: ConfigurableBarContent { layout: root.customLayout; screen: root.screen; brightnessMonitor: root.brightnessMonitor }
+    }
+    Loader {
+        anchors.fill: parent
+        active: root.customLayout === null
+        sourceComponent: Item {
+        anchors.fill: parent
+
     FocusedScrollMouseArea { // Left side | scroll to change brightness
         id: barLeftSideMouseArea
 
@@ -98,9 +111,13 @@ Item { // Bar content region
         implicitWidth: leftSectionRowLayout.implicitWidth
         implicitHeight: Appearance.sizes.baseBarHeight
 
-        onScrollDown: root.brightnessMonitor.setBrightness(root.brightnessMonitor.brightness - 0.05)
-        onScrollUp: root.brightnessMonitor.setBrightness(root.brightnessMonitor.brightness + 0.05)
-        onMovedAway: GlobalStates.osdBrightnessOpen = false
+        onScrollDown: if (root.brightnessMonitor) root.brightnessMonitor.setBrightness(root.brightnessMonitor.brightness - 0.05)
+        onScrollUp: if (root.brightnessMonitor) root.brightnessMonitor.setBrightness(root.brightnessMonitor.brightness + 0.05)
+        onMovedAway: {
+            // The standard shell shares a volume/brightness panel.
+            GlobalStates.osdBrightnessOpen = false
+            GlobalStates.osdVolumeOpen = false
+        }
         onPressed: event => {
             if (event.button === Qt.LeftButton)
                 GlobalStates.toggleSidebarLeft(root.screen?.name ?? "");
@@ -350,7 +367,7 @@ Item { // Bar content region
                     }
 
                     Revealer {
-                        reveal: !root.hideLeftHeavy && (Notifications.silent || Notifications.unread > 0)
+                        reveal: !root.hideLeftHeavy && (Notifications.effectiveSilent || Notifications.unread > 0)
                         Layout.fillHeight: true
                         Layout.rightMargin: reveal ? indicatorsRowLayout.realSpacing : 0
                         implicitHeight: reveal ? notificationUnreadCount.implicitHeight : 0
@@ -360,6 +377,7 @@ Item { // Bar content region
                         }
                         NotificationUnreadCount {
                             id: notificationUnreadCount
+                            colText: rightSidebarButton.colText
                         }
                     }
                     Loader {
@@ -432,6 +450,9 @@ Item { // Bar content region
             }
 
         }
+    }
+
+    }
     }
 
     // Topmost overlay: middle-click anywhere on the bar mutes, same as scroll wheel click.

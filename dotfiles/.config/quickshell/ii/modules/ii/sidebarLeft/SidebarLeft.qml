@@ -256,7 +256,7 @@ Scope {
 
     Timer {
         id: reservationReleaseTimer
-        interval: 140
+        interval: Appearance.reduceMotion ? 0 : 140
         repeat: false
         onTriggered: {
             if (root.delayedReservationClearScreenName.length > 0) {
@@ -364,34 +364,17 @@ Scope {
                 && screenName === GlobalStates.sidebarLeftScreen
             property bool pinnedWindowOpen: pinnedOnThisScreen
                 && GlobalStates.sidebarLeftOpen
-            property bool panelVisible: flyoutOpen || pinnedWindowOpen
-
-            function syncPanelVisibility() {
-                if (screenScope.flyoutOpen || screenScope.pinnedWindowOpen) {
-                    panelUnmapTimer.stop();
-                    screenScope.panelVisible = true;
-                    return;
-                }
-
-                // Preserve the 200 ms slide-out before unmapping the layer.
-                screenScope.panelVisible = true;
-                panelUnmapTimer.restart();
-            }
-
-            Timer {
-                id: panelUnmapTimer
-                interval: 220
-                repeat: false
-                onTriggered: {
-                    if (!screenScope.flyoutOpen && !screenScope.pinnedWindowOpen)
-                        screenScope.panelVisible = false;
-                }
+            PanelTransition {
+                id: reveal
+                // Pinning changes the reservation, never the open state.
+                open: !root.detach && GlobalStates.sidebarLeftOpen
+                    && screenScope.screenName === (root.pin ? root.pinnedScreenName : GlobalStates.sidebarLeftScreen)
             }
 
             PanelWindow {
                 id: panelWindow
                 screen: screenScope.modelData
-                visible: screenScope.panelVisible
+                visible: reveal.mapped
 
                 property var contentParent: sidebarLeftBackground
 
@@ -431,7 +414,7 @@ Scope {
                 implicitHeight: screen?.height ?? 2160
                 WlrLayershell.namespace: "quickshell:sidebarLeft"
                 WlrLayershell.layer: WlrLayer.Top
-                WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+                WlrLayershell.keyboardFocus: reveal.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
                 color: "transparent"
 
                 anchors {
@@ -441,13 +424,12 @@ Scope {
                 }
 
                 mask: Region {
-                    item: sidebarLeftBackground
+                    item: reveal.open ? sidebarLeftBackground : null
                 }
 
                 Connections {
                     target: screenScope
                     function onFlyoutOpenChanged() {
-                        screenScope.syncPanelVisibility();
                         if (screenScope.flyoutOpen) {
                             root.relocateSidebarContent();
                             Qt.callLater(() => {
@@ -459,7 +441,6 @@ Scope {
                             panelWindow.syncFocusGrab();
                     }
                     function onPinnedWindowOpenChanged() {
-                        screenScope.syncPanelVisibility();
                         if (screenScope.pinnedWindowOpen) {
                             root.relocateSidebarContent();
                             Qt.callLater(() => {
@@ -662,6 +643,14 @@ Scope {
             GlobalStates.openCalculator();
         }
 
+        function kdeConnect(): void {
+            GlobalStates.openKdeConnect();
+        }
+
+        function openTab(tab: string): void {
+            GlobalStates.openSidebarLeftTab(tab);
+        }
+
         function togglePin(): void {
             root.togglePin();
         }
@@ -710,6 +699,48 @@ Scope {
 
         onPressed: {
             GlobalStates.toggleSidebarLeft();
+        }
+    }
+
+    IpcHandler {
+        target: "quickAgent"
+
+        function toggle(): void {
+            QuickAgent.toggleHomeSurface();
+        }
+
+        function open(): void {
+            QuickAgent.openHomeSurface();
+        }
+
+        function close(): void {
+            GlobalStates.closeSidebarLeft();
+        }
+
+        function voice(): void {
+            QuickAgent.triggerVoiceCommand();
+        }
+
+        function toggleWakeWord(): void {
+            QuickAgent.toggleWakeWord();
+        }
+    }
+
+    GlobalShortcut {
+        name: "quickAgentToggle"
+        description: Translation.tr("Toggles the Left Sidebar Voice Agent home view")
+
+        onPressed: {
+            QuickAgent.toggleHomeSurface();
+        }
+    }
+
+    GlobalShortcut {
+        name: "quickAgentVoice"
+        description: Translation.tr("Speak a voice command to Quick Agent")
+
+        onPressed: {
+            QuickAgent.triggerVoiceCommand();
         }
     }
 

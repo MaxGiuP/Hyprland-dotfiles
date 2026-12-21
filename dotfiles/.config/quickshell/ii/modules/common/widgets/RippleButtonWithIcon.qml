@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services
 
 Item {
     id: root
@@ -11,7 +12,7 @@ Item {
     property string nerdIcon
     property string materialIcon
     property bool materialIconFill: true
-    property string mainText: "Button text"
+    property string mainText: Translation.tr("Button text")
     property bool toggled: false
     property Component mainContentComponent: defaultMainContentComponent
     readonly property bool useCustomContent: root.mainContentComponent !== defaultMainContentComponent
@@ -24,7 +25,7 @@ Item {
             useDefaultVariableAxes: false
             text: root.mainText
             font.pixelSize: Appearance.font.pixelSize.small
-            color: Appearance.colors.colOnSecondaryContainer
+            color: Appearance.colors.colOnLayer2
         }
     }
 
@@ -66,6 +67,8 @@ Item {
         enabled: root.enabled
         buttonRadius: Appearance.rounding.small
         colBackground: Appearance.colors.colLayer2
+        colBackgroundHover: Appearance.colors.colLayer2Hover
+        colRipple: Appearance.colors.colLayer2Active
         implicitHeight: 35
         horizontalPadding: 10
 
@@ -98,7 +101,7 @@ Item {
                         visible: !root.nerdIcon && !!root.materialIcon
                         text: root.materialIcon
                         iconSize: Appearance.font.pixelSize.larger
-                        color: root.toggled ? button.colForegroundToggled : Appearance.colors.colOnSecondaryContainer
+                        color: root.toggled ? button.colForegroundToggled : Appearance.colors.colOnLayer2
                         fill: root.materialIconFill ? 1 : 0
                     }
 
@@ -110,7 +113,7 @@ Item {
                         text: root.nerdIcon
                         font.pixelSize: Appearance.font.pixelSize.larger
                         font.family: Appearance.font.family.iconNerd
-                        color: root.toggled ? button.colForegroundToggled : Appearance.colors.colOnSecondaryContainer
+                        color: root.toggled ? button.colForegroundToggled : Appearance.colors.colOnLayer2
                     }
                 }
 
@@ -121,7 +124,7 @@ Item {
                     useDefaultVariableAxes: false
                     text: root.mainText
                     font.pixelSize: Appearance.font.pixelSize.small
-                    color: root.toggled ? button.colForegroundToggled : Appearance.colors.colOnSecondaryContainer
+                    color: root.toggled ? button.colForegroundToggled : Appearance.colors.colOnLayer2
                 }
 
                 Loader {

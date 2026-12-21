@@ -416,13 +416,13 @@ Scope {
 
     GlobalShortcut {
         name: "drawerToggle"
-        description: "Toggle the app drawer"
+        description: Translation.tr("Toggle the app drawer")
         onPressed: GlobalStates.toggleDrawer()
     }
 
     GlobalShortcut {
         name: "drawerClose"
-        description: "Close the app drawer"
+        description: Translation.tr("Close the app drawer")
         onPressed: GlobalStates.closeDrawer()
     }
 }

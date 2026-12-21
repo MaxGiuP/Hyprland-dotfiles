@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 
-RowLayout {
+GridLayout {
     id: root
     property string text: ""
     property string icon
@@ -14,13 +14,17 @@ RowLayout {
     property real to: 100
     property bool spinBoxReady: false
     Layout.fillWidth: true
-    implicitHeight: 40
-    spacing: 12
+    Layout.minimumWidth: 0
+    readonly property bool stacked: width < 320
+    columns: root.stacked ? 1 : 2
+    columnSpacing: 12
+    rowSpacing: 3
     Layout.leftMargin: 4
     Layout.rightMargin: 4
 
     RowLayout {
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         spacing: 8
         OptionalMaterialSymbol {
             icon: root.icon
@@ -30,16 +34,18 @@ RowLayout {
         StyledText {
             id: labelWidget
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             text: root.text
-            color: Appearance.colors.colOnSecondaryContainer
+            color: Appearance.colors.colOnLayer1
             opacity: root.enabled ? 1 : 0.4
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
         }
     }
 
     Loader {
         id: spinBoxLoader
-        Layout.fillWidth: false
+        Layout.fillWidth: root.stacked
+        Layout.minimumWidth: 0
 
         sourceComponent: styledSpinBoxComponent
 
@@ -96,6 +102,7 @@ RowLayout {
         id: styledSpinBoxComponent
 
         StyledSpinBox {
+            Accessible.name: root.text
             Layout.fillWidth: false
         }
     }

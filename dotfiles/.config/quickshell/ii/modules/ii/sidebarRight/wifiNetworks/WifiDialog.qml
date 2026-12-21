@@ -2,12 +2,13 @@ import qs
 import qs.services
 import qs.services.network
 import qs.modules.common
+import qs.modules.ii.sidebarRight
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
 
-WindowDialog {
+SidebarDialog {
     id: root
     backgroundHeight: 600
 

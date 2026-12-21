@@ -22,6 +22,9 @@ MouseArea {
 
     signal groupExpandToggle
     hoverEnabled: true
+    cursorShape: Notifications.canActivateNotification(root.notification?.notificationId)
+        ? Qt.PointingHandCursor
+        : Qt.ArrowCursor
 
     onContainsMouseChanged: {
         if (!root.isPopup)
@@ -267,8 +270,9 @@ MouseArea {
         color: Looks.colors.subfg
         textFormat: root.expanded ? Text.RichText : Text.StyledText
         onLinkActivated: link => {
+            Notifications.notifyActivationIntent(3);
+            Notifications.dismissNotificationSurfaces(false);
             Qt.openUrlExternally(link);
-            GlobalStates.sidebarRightOpen = false;
         }
     }
 

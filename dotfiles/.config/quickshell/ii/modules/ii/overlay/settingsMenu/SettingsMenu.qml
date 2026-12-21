@@ -1,12 +1,16 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
+import Quickshell.Io
 import QtQuick.Layouts
 import Quickshell
 import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+// Register peer types before loading settings pages by dynamic URL.
+import qs.modules.settings as SettingsPages
 import qs.modules.ii.overlay
 
 StyledOverlayWidget {
@@ -18,7 +22,6 @@ StyledOverlayWidget {
     minimumHeight: 400
 
     property real contentPadding: 8
-    property bool navigationExpanded: true
     property int currentPage: 0
     property bool configPathCopied: false
     property int requestedSubTab: -1
@@ -42,7 +45,7 @@ StyledOverlayWidget {
             return
         }
         Persistent.states.overlay.settingsMenu.currentPage = currentPage
-        if (root.currentPage !== 0 && root.searchQuery.length > 0)
+        if (root.searchQuery.length > 0)
             root.searchQuery = ""
     }
 
@@ -68,11 +71,36 @@ StyledOverlayWidget {
         }
     }
 
+    IpcHandler {
+        target: "settingsMenu-" + root.screenName
+
+        function navigate(pageId: string, subTab: int, sectionId: string): void {
+            root.applyNavigation(SettingsCatalog.indexOf(pageId), subTab, sectionId)
+        }
+
+        function state(): string {
+            return JSON.stringify({
+                pageId: root.pages[root.currentPage]?.id ?? "",
+                loaderStatus: pageLoader.status,
+                visible: root.visible,
+                width: root.width,
+                height: root.height,
+                pageWidth: pageLoader.width,
+                pageHeight: pageLoader.height,
+                pendingSubTab: root.requestedSubTab,
+                details: typeof pageLoader.item?.diagnosticState === "function"
+                    ? pageLoader.item.diagnosticState() : null
+            })
+        }
+    }
+
     function copyConfigPath() {
         root.configPathCopied = true
         Quickshell.clipboardText = Directories.shellConfigPath
         configPathCopyResetTimer.restart()
     }
+
+    function previewMotion() { pageLoader.replay() }
 
     function openConfigFile() {
         Quickshell.execDetached(["xdg-open", Directories.shellConfigPath])
@@ -104,27 +132,33 @@ StyledOverlayWidget {
         root.requestedSectionId = ""
     }
 
-    contentItem: Rectangle {
+    contentItem: Control {
         id: contentRoot
         anchors.fill: parent
         implicitWidth: 1100
         implicitHeight: 750
-        radius: root.contentRadius
-        color: Appearance.m3colors.m3background
+        padding: 0
+        background: Rectangle {
+            radius: root.contentRadius
+            color: Appearance.m3colors.m3background
+        }
+        // Inherit the shell theme through Loaders into native Qt controls.
+        palette.window: Appearance.m3colors.m3background
+        palette.windowText: Appearance.m3colors.m3onSurface
+        palette.base: Appearance.m3colors.m3surfaceContainer
+        palette.alternateBase: Appearance.m3colors.m3surfaceContainerHighest
+        palette.text: Appearance.m3colors.m3onSurface
+        palette.button: Appearance.m3colors.m3surfaceContainerHighest
+        palette.buttonText: Appearance.m3colors.m3onSurface
+        palette.highlight: Appearance.m3colors.m3primary
+        palette.highlightedText: Appearance.m3colors.m3onPrimary
+        palette.placeholderText: Appearance.m3colors.m3onSurfaceVariant
+        palette.mid: Appearance.m3colors.m3outline
+        palette.dark: Appearance.m3colors.m3outline
+        palette.light: Appearance.m3colors.m3surfaceContainerHighest
+        palette.link: Appearance.m3colors.m3primary
         clip: true
         focus: true
-
-        Keys.onPressed: (event) => {
-            if (event.modifiers === Qt.ControlModifier) {
-                if (event.key === Qt.Key_PageDown || event.key === Qt.Key_Tab) {
-                    root.currentPage = Math.min(root.currentPage + 1, root.pages.length - 1)
-                    event.accepted = true
-                } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_Backtab) {
-                    root.currentPage = Math.max(root.currentPage - 1, 0)
-                    event.accepted = true
-                }
-            }
-        }
 
         Timer {
             id: configPathCopyResetTimer
@@ -137,63 +171,9 @@ StyledOverlayWidget {
             anchors.margins: root.contentPadding
             spacing: root.contentPadding
 
-            Item {
-                id: navRailWrapper
-                Layout.fillHeight: true
-                Layout.margins: 2
-                implicitWidth: navRail.expanded ? 252 : 56
-
-                Behavior on implicitWidth {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                }
-
-                StyledFlickable {
-                    id: navRailFlickable
-                    anchors.fill: parent
-                    clip: true
-                    contentWidth: width
-                    contentHeight: navRail.implicitHeight
-                    flickableDirection: Flickable.VerticalFlick
-
-                    NavigationRail {
-                        id: navRail
-                        width: navRailFlickable.width
-                        spacing: 2
-                        expanded: contentRoot.width > 960 && root.navigationExpanded
-
-                        NavigationRailExpandButton {
-                            focus: root.visible
-                            visible: contentRoot.width > 960
-                            downAction: () => root.navigationExpanded = !root.navigationExpanded
-                        }
-
-                        NavigationRailTabArray {
-                            currentIndex: root.currentPage
-                            expanded: navRail.expanded
-
-                            Repeater {
-                                model: root.pages
-                                NavigationRailButton {
-                                    required property int index
-                                    required property var modelData
-
-                                    toggled: root.currentPage === index
-                                    onPressed: root.currentPage = index
-                                    expanded: navRail.expanded
-                                    showCollapsedText: false
-                                    buttonIcon: modelData.icon
-                                    buttonText: modelData.displayName
-                                    baseSize: 44
-                                    baseHighlightHeight: 34
-                                }
-                            }
-                        }
-
-                        Item {
-                            Layout.fillHeight: true
-                        }
-                    }
-                }
+            SettingsNavigation {
+                id: menu
+                host: root
             }
 
             Rectangle {
@@ -203,80 +183,13 @@ StyledOverlayWidget {
                 radius: Appearance.rounding.windowRounding - root.contentPadding
                 clip: true
 
-                Item {
+                SettingsPageHeader {
                     id: pageHeader
+                    host: root
                     anchors.top: parent.top
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    height: 64
-                    z: 10
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 20
-                        anchors.rightMargin: 14
-                        spacing: 12
-
-                        Rectangle {
-                            Layout.preferredWidth: 36
-                            Layout.preferredHeight: 36
-                            radius: Appearance.rounding.small
-                            color: Appearance.colors.colSecondaryContainer
-
-                            MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: root.pages[root.currentPage]?.icon ?? "settings"
-                                iconSize: 21
-                                fill: 1
-                                color: Appearance.colors.colOnSecondaryContainer
-                            }
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: root.pages[root.currentPage]?.displayName ?? ""
-                                color: Appearance.colors.colOnLayer1
-                                font.pixelSize: Appearance.font.pixelSize.large
-                                font.weight: Font.DemiBold
-                                elide: Text.ElideRight
-                            }
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: root.pages[root.currentPage]?.description ?? ""
-                                color: Appearance.colors.colSubtext
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                elide: Text.ElideRight
-                            }
-                        }
-
-                        SettingsHeaderSearch {
-                            query: root.searchQuery
-                            pages: root.pages
-                            onQueryEdited: value => root.updateSearchQuery(value)
-                            onResultSelected: result => root.applyNavigation(
-                                result.pageIndex,
-                                result.subTab,
-                                result.sectionId
-                            )
-                        }
-
-                        IconToolbarButton {
-                            Layout.preferredWidth: 38
-                            Layout.preferredHeight: 38
-                            text: root.configPathCopied ? "check" : "code"
-                            downAction: () => root.openConfigFile()
-                            altAction: () => root.copyConfigPath()
-
-                            StyledToolTip {
-                                text: Translation.tr("Open config file\nRight-click to copy path")
-                            }
-                        }
-                    }
+                    height: implicitHeight
                 }
 
                 Rectangle {
@@ -289,82 +202,17 @@ StyledOverlayWidget {
                     opacity: 0.45
                 }
 
-                Loader {
+                SettingsPageLoader {
                     id: pageLoader
+                    host: root
                     anchors {
                         top: pageDivider.bottom
                         left: parent.left
                         right: parent.right
                         bottom: parent.bottom
                     }
-                    opacity: 1
                     active: Config.ready
-
-                    Component.onCompleted: {
-                        source = Quickshell.shellPath(root.pageComponent(root.currentPage))
-                    }
-
-                    Connections {
-                        target: root
-                        function onCurrentPageChanged() {
-                            switchAnim.complete()
-                            switchAnim.start()
-                        }
-                    }
-
-                    onLoaded: {
-                        if (item && "settingsHost" in item)
-                            item.settingsHost = root
-
-                        root.applyRequestedNavigationTo(item)
-                    }
-
-                    SequentialAnimation {
-                        id: switchAnim
-
-                        NumberAnimation {
-                            target: pageLoader
-                            properties: "opacity"
-                            from: 1
-                            to: 0
-                            duration: 100
-                            easing.type: Appearance.animation.elementMoveExit.type
-                            easing.bezierCurve: Appearance.animationCurves.emphasizedAccel
-                        }
-
-                        ParallelAnimation {
-                            PropertyAction {
-                                target: pageLoader
-                                property: "source"
-                                value: Quickshell.shellPath(root.pageComponent(root.currentPage))
-                            }
-                            PropertyAction {
-                                target: pageLoader
-                                property: "anchors.topMargin"
-                                value: 20
-                            }
-                        }
-
-                        ParallelAnimation {
-                            NumberAnimation {
-                                target: pageLoader
-                                properties: "opacity"
-                                from: 0
-                                to: 1
-                                duration: 200
-                                easing.type: Appearance.animation.elementMoveEnter.type
-                                easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
-                            }
-                            NumberAnimation {
-                                target: pageLoader
-                                properties: "anchors.topMargin"
-                                to: 0
-                                duration: 200
-                                easing.type: Appearance.animation.elementMoveEnter.type
-                                easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
-                            }
-                        }
-                    }
+                    source: Quickshell.shellPath(root.pageComponent(root.currentPage))
                 }
             }
         }

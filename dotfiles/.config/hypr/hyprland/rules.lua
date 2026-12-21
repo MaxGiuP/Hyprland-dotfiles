@@ -4,6 +4,169 @@ local layer_rule = h.layer_rule
 
 -- # ######## Window rules ########
 
+-- A new window should wait for the user if the focused window is truly fullscreen.
+local function fullscreenHasFocus()
+    local active = hl.get_active_window()
+    return active ~= nil and (active.fullscreen & 2) ~= 0
+end
+
+local backgroundOnOpen = hl.window_rule({
+    match = { class = ".*" },
+    enabled = false,
+    no_initial_focus = true,
+    suppress_event = "fullscreenoutput",
+})
+
+local function updateInitialFocusRule()
+    local protect = fullscreenHasFocus()
+    if backgroundOnOpen:is_enabled() ~= protect then
+        backgroundOnOpen:set_enabled(protect)
+    end
+end
+
+hl.on("window.active", updateInitialFocusRule)
+hl.on("window.fullscreen", updateInitialFocusRule)
+hl.on("config.reloaded", updateInitialFocusRule)
+
+-- Hyprland also handles tiled fullscreen replacement and automatic group insertion
+-- during map. Override those policies only between the two synchronous map events.
+local previousMapPolicy
+hl.on("window.open_early", function()
+    if fullscreenHasFocus() then
+        previousMapPolicy = {
+            misc = { on_focus_under_fullscreen = hl.get_config("misc.on_focus_under_fullscreen") },
+            group = { auto_group = hl.get_config("group.auto_group") },
+        }
+        hl.config({ misc = { on_focus_under_fullscreen = 0 }, group = { auto_group = false } })
+    end
+end)
+hl.on("window.open", function(window)
+    if previousMapPolicy then
+        hl.config(previousMapPolicy)
+        previousMapPolicy = nil
+        local active = hl.get_active_window()
+        if window.floating and not window.pinned and active and active.workspace == window.workspace and active ~= window then
+            -- A newly raised dialog under the pointer would otherwise take focus on motion.
+            hl.dispatch(hl.dsp.window.alter_zorder({ window = "address:" .. window.address, mode = "bottom" }))
+        end
+    end
+end)
+
+-- Keep misc.focus_on_activate = false so background apps cannot steal keyboard
+-- focus on their own, while still letting an intentional notification click in
+-- Quickshell transfer focus to the activated window (including across workspaces,
+-- monitors, window groups, and special workspaces).
+local notificationActivationUntil = 0
+local notificationActivationToken = ""
+local notificationActivatedToken = ""
+
+local function resolveWindowByAddress(target)
+    if type(target) == "table" and target.address then
+        return target
+    end
+    local addr = tostring(target or ""):lower()
+    if addr == "" then
+        return nil
+    end
+    for _, candidate in ipairs(hl.get_windows() or {}) do
+        if tostring(candidate.address or ""):lower() == addr then
+            return candidate
+        end
+    end
+    return nil
+end
+
+local function moveCursorIntoWindowIfOutside(window)
+    if not window then
+        return
+    end
+    local at = window.at
+    local size = window.size
+    if type(at) ~= "table" or type(size) ~= "table" then
+        return
+    end
+    local wx = tonumber(at.x or at[1])
+    local wy = tonumber(at.y or at[2])
+    local ww = tonumber(size.x or size[1])
+    local wh = tonumber(size.y or size[2])
+    if not (wx and wy and ww and wh and ww > 0 and wh > 0) then
+        return
+    end
+    local cursor = hl.get_cursor_pos()
+    local cx = type(cursor) == "table" and tonumber(cursor.x or cursor[1]) or nil
+    local cy = type(cursor) == "table" and tonumber(cursor.y or cursor[2]) or nil
+    if cx and cy and cx >= wx and cx < (wx + ww) and cy >= wy and cy < (wy + wh) then
+        return
+    end
+    hl.dispatch(hl.dsp.cursor.move({
+        x = math.floor(wx + ww / 2),
+        y = math.floor(wy + wh / 2),
+    }))
+end
+
+function _G.notification_focus_window(target)
+    local window = resolveWindowByAddress(target)
+    local addr = window and tostring(window.address) or tostring(target or "")
+    if addr == "" then
+        return false
+    end
+
+    if window and window.workspace and window.workspace.special then
+        local mon = window.monitor
+        if mon and mon.name and mon.name ~= "" then
+            hl.dispatch(hl.dsp.focus({ monitor = tostring(mon.name) }))
+        end
+        local activeSpecial = mon and mon.active_special_workspace
+        local wsName = tostring(window.workspace.name or "")
+        local specialKey = wsName:gsub("^special:", "")
+        if (not activeSpecial) or tostring(activeSpecial.name or "") ~= wsName then
+            if specialKey ~= "" then
+                hl.dispatch(hl.dsp.workspace.toggle_special(specialKey))
+            else
+                hl.dispatch(hl.dsp.workspace.toggle_special())
+            end
+        end
+    end
+
+    hl.dispatch(hl.dsp.focus({ window = "address:" .. addr }))
+    if window and window.floating then
+        hl.dispatch(hl.dsp.window.bring_to_top())
+    end
+    moveCursorIntoWindowIfOutside(resolveWindowByAddress(addr) or window)
+    return true
+end
+
+function _G.notification_activation_grant(seconds, token)
+    local duration = tonumber(seconds) or 3
+    if duration <= 0 then
+        duration = 3
+    end
+    notificationActivationToken = tostring(token or "")
+    notificationActivationUntil = os.time() + math.ceil(duration)
+end
+
+function _G.notification_focus_fallback(token, address)
+    local tok = tostring(token or "")
+    if tok ~= "" and notificationActivatedToken == tok then
+        return false
+    end
+    return _G.notification_focus_window(address)
+end
+
+hl.on("window.urgent", function(window)
+    if os.time() > notificationActivationUntil then
+        return
+    end
+    if not window or not window.address or fullscreenHasFocus() then
+        return
+    end
+    if notificationActivationToken ~= "" then
+        notificationActivatedToken = notificationActivationToken
+    end
+    notificationActivationUntil = 0
+    _G.notification_focus_window(window)
+end)
+
 -- # Disable blur for xwayland context menus
 window_rule({
     match = {
@@ -13,7 +176,7 @@ window_rule({
     no_blur = true,
 })
 
--- # Frosted glass for app windows.
+-- # Opaque content windows; glass is reserved for terminals and shell surfaces.
 window_rule({
     match = {
         class = [[.*]],
@@ -24,7 +187,7 @@ window_rule({
     match = {
         class = [[.*]],
     },
-    opacity = [[0.99 0.96]],
+    opacity = [[1 1]],
 })
 
 -- # Extra glass for apps that benefit from more wallpaper bleed-through.
@@ -44,19 +207,19 @@ window_rule({
     match = {
         class = [[^(codium|Codium|VSCodium|Code|code|code-url-handler|codium-url-handler)$]],
     },
-    opacity = [[0.95 0.95]],
+    opacity = [[1 1]],
 })
 window_rule({
     match = {
         class = [[^(Mailspring|mailspring)$]],
     },
-    opacity = [[0.95 0.95]],
+    opacity = [[1 1]],
 })
 window_rule({
     match = {
         class = [[^(org\.kde\.dolphin|dolphin|Dolphin)$]],
     },
-    opacity = [[0.95 0.95]],
+    opacity = [[1 1]],
 })
 
 -- # Floating
@@ -420,6 +583,17 @@ window_rule({
 -- # TV mode routing is handled by tv-stack-listener only while TV mode is active.
 -- # Keep Steam global rules out of Hyprland config so normal Steam launches remain
 -- # ordinary desktop windows on the current workspace/monitor.
+
+-- # Keep the focused fullscreen DOOM Eternal window confined when its own pointer lock is inactive.
+window_rule({
+    name = "doom-eternal-pointer-confinement",
+    match = {
+        class = [[^steam_app_782330$]],
+        initial_title = [[^DOOMEternal$]],
+        fullscreen_state_internal = 2,
+    },
+    confine_pointer = true,
+})
 
 -- # Fix Jetbrain IDEs focus/rerendering problem
 window_rule({
@@ -995,12 +1169,12 @@ window_rule({
     center = true,
 })
 
--- # GNOME apps use the same frosted glass treatment as the rest of the desktop.
+-- # GNOME content windows remain opaque for readable text and accurate colours.
 window_rule({
     match = {
         class = [[^(org\.gnome\.Nautilus|nautilus|Nautilus)$]],
     },
-    opacity = [[0.99 0.96]],
+    opacity = [[1 1]],
 })
 window_rule({
     match = {
@@ -1012,7 +1186,7 @@ window_rule({
     match = {
         title = [[^(Files|Nautilus).*$]],
     },
-    opacity = [[0.99 0.96]],
+    opacity = [[1 1]],
 })
 window_rule({
     match = {
@@ -1026,7 +1200,7 @@ window_rule({
     match = {
         class = [[^(org\.gnome\..*)$]],
     },
-    opacity = [[0.99 0.96]],
+    opacity = [[1 1]],
 })
 window_rule({
     match = {

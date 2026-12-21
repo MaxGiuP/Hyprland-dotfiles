@@ -12,7 +12,7 @@ import QMLTermWidget 2.0
 
 StyledOverlayWidget {
     id: root
-    title: "Terminal"
+    title: Translation.tr("Terminal")
     showCenterButton: true
     useOpacityMaskLayer: false
     minimumWidth: 520
@@ -82,12 +82,12 @@ StyledOverlayWidget {
 
                             StyledText {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Update"
+                                text: Translation.tr("Update")
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 color: Appearance.colors.colOnPrimaryContainer
                             }
                         }
-                        StyledToolTip { text: "Run the update script here" }
+                        StyledToolTip { text: Translation.tr("Run the update script here") }
                     }
 
                     Item { Layout.fillWidth: true }
@@ -109,7 +109,7 @@ StyledOverlayWidget {
                             iconSize: 20
                             color: Appearance.colors.colOnErrorContainer
                         }
-                        StyledToolTip { text: "Send Ctrl+C" }
+                        StyledToolTip { text: Translation.tr("Send Ctrl+C") }
                     }
 
                     RippleButton {
@@ -128,7 +128,7 @@ StyledOverlayWidget {
                             text: "delete_sweep"
                             iconSize: 20
                         }
-                        StyledToolTip { text: "Clear terminal" }
+                        StyledToolTip { text: Translation.tr("Clear terminal") }
                     }
                 }
             }
@@ -161,7 +161,7 @@ StyledOverlayWidget {
                         }
 
                         StyledText {
-                            text: "Loading terminal..."
+                            text: Translation.tr("Loading terminal...")
                             color: Appearance.colors.colSubtext
                             font.pixelSize: Appearance.font.pixelSize.small
                         }

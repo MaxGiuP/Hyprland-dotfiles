@@ -11,11 +11,15 @@ TabButton {
     property bool toggled: TabBar.tabBar.currentIndex === TabBar.index
     property string buttonIcon
     property real buttonIconRotation: 0
+    focusPolicy: Qt.StrongFocus
+    Accessible.role: Accessible.PageTab
+    Accessible.name: root.buttonText
+    Accessible.selected: root.toggled
     property string buttonText
     property bool expanded: false
     property bool showCollapsedText: true
     property bool showToggledHighlight: true
-    readonly property real visualWidth: root.expanded ? root.baseSize + 20 + itemText.implicitWidth : root.baseSize
+    readonly property real visualWidth: root.expanded ? root.baseSize + 20 + itemText.implicitWidth : Math.max(root.baseSize, root.showCollapsedText ? itemText.implicitWidth + 16 : 0)
 
     property real baseSize: 56
     property real baseHighlightHeight: 32
@@ -26,9 +30,16 @@ TabButton {
     // nav rail, even if the item container hugs its contents.
     Layout.fillWidth: true
     // implicitWidth: contentItem.implicitWidth
-    implicitHeight: baseSize
+    implicitHeight: Math.max(baseSize, root.expanded || !root.showCollapsedText
+        ? itemText.implicitHeight + 16
+        : highlightCollapsedTopMargin + baseHighlightHeight + itemText.implicitHeight + 8)
 
-    background: null
+    background: Rectangle {
+        color: "transparent"
+        radius: Appearance.rounding.small
+        border.width: root.visualFocus ? 2 : 0
+        border.color: Appearance.colors.colPrimary
+    }
     PointingHandInteraction {}
 
     // Real stuff
@@ -96,10 +107,12 @@ TabButton {
         Item {
             id: itemIconBackground
             implicitWidth: root.baseSize
-            implicitHeight: root.baseHighlightHeight
+            implicitHeight: Math.max(root.baseHighlightHeight, root.expanded ? itemText.implicitHeight + 8 : 0)
             anchors {
                 left: parent.left
-                verticalCenter: parent.verticalCenter
+                verticalCenter: root.expanded || !root.showCollapsedText ? parent.verticalCenter : undefined
+                top: root.expanded || !root.showCollapsedText ? undefined : parent.top
+                topMargin: root.highlightCollapsedTopMargin
             }
             MaterialSymbol {
                 id: navRailButtonIcon
@@ -146,7 +159,7 @@ TabButton {
                 }
             }
             text: buttonText
-            font.pixelSize: 14
+            font.pixelSize: Appearance.font.pixelSize.normal
             color: Appearance.colors.colOnLayer1
         }
 

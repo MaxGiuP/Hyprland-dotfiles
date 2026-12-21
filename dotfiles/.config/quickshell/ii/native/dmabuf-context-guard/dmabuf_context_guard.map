@@ -1,0 +1,6 @@
+Qt_6 {
+    global:
+        _ZNK14QOpenGLContext16resolveInterfaceEPKci;
+    local:
+        *;
+};

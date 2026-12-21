@@ -7,6 +7,8 @@ import qs.modules.common.functions
 import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
+import QtQml.Models
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -25,6 +27,65 @@ Item {
     property var monitorData: HyprlandData.monitors.find(m => m.id === root.monitor?.id)
     property real scale: Config.options.overview.scale
     property color activeBorderColor: Appearance.colors.colSecondary
+    property alias windowQuery: windowSearch.query
+    onWindowQueryChanged: windowFilter.text = windowQuery
+    WindowSearchModel {
+        id: windowSearch
+        windows: root.windows
+    }
+    function searchWindows(text) { windowSearch.query = text; windowFilter.text = text; }
+    function resetWindowSearch() { windowSearch.reset(); windowFilter.text = ""; }
+    function activateSelectedWindow() {
+        if (!windowSearch.selectedWindow) return;
+        WindowActions.focus(windowSearch.selectedWindow.address);
+        GlobalStates.overviewOpen = false;
+    }
+    Connections {
+        target: GlobalStates
+        function onOverviewOpenChanged() { if (!GlobalStates.overviewOpen) root.resetWindowSearch(); }
+    }
+    property var contextWindow: null
+    readonly property int workspaceActionCount: workspaceMenu.count
+    readonly property int monitorActionCount: monitorMenu.count
+    readonly property var filteredWindows: windowSearch.results
+    readonly property int selectedWindowIndex: windowSearch.selectedIndex
+    function selectWindow(delta) { windowSearch.selectNext(delta); }
+    Menu {
+        id: windowMenu
+        MenuItem { text: Translation.tr("Focus"); onTriggered: { WindowActions.focus(root.contextWindow.address); GlobalStates.overviewOpen = false; } }
+        Menu {
+            id: workspaceMenu
+            title: Translation.tr("Move to workspace")
+            Instantiator {
+                model: 20
+                delegate: MenuItem {
+                    required property int index
+                    text: String(index + 1)
+                    onTriggered: WindowActions.perform("workspace", root.contextWindow.address, index + 1)
+                }
+                onObjectAdded: (index, object) => workspaceMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => workspaceMenu.removeItem(object)
+            }
+        }
+        Menu {
+            id: monitorMenu
+            title: Translation.tr("Move to monitor")
+            Instantiator {
+                model: HyprlandData.monitors
+                delegate: MenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    onTriggered: WindowActions.perform("monitor", root.contextWindow.address, modelData.name)
+                }
+                onObjectAdded: (index, object) => monitorMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => monitorMenu.removeItem(object)
+            }
+        }
+        MenuItem { text: root.contextWindow?.floating ? Translation.tr("Tile") : Translation.tr("Float"); onTriggered: WindowActions.perform(root.contextWindow.floating ? "tile" : "float", root.contextWindow.address) }
+        MenuItem { text: Translation.tr("Toggle fullscreen"); onTriggered: WindowActions.perform("fullscreen", root.contextWindow.address) }
+        MenuSeparator {}
+        MenuItem { text: Translation.tr("Close window"); onTriggered: WindowActions.perform("close", root.contextWindow.address) }
+    }
 
     property real workspaceImplicitWidth: {
         if (!monitor || !monitorData) return 1
@@ -101,15 +162,64 @@ Item {
         anchors.margins: Appearance.sizes.elevationMargin
 
         implicitWidth: workspaceColumnLayout.implicitWidth + padding * 2
-        implicitHeight: workspaceColumnLayout.implicitHeight + padding * 2
+        implicitHeight: workspaceColumnLayout.implicitHeight + padding * 2 + 52 + (windowSearch.query ? 48 : 0)
         radius: root.largeWorkspaceRadius + padding
         color: Appearance.colors.colBackgroundSurfaceContainer
 
+        ToolbarTextField {
+            id: windowFilter
+            anchors { top: parent.top; left: parent.left; right: parent.right; margins: 10 }
+            height: 40
+            placeholderText: Translation.tr("Filter windows by title or app · ↑↓ select · Enter focus")
+            onTextChanged: windowSearch.query = text
+            onAccepted: root.activateSelectedWindow()
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { windowSearch.selectNext(event.key === Qt.Key_Down ? 1 : -1); event.accepted = true; }
+                else if (event.key === Qt.Key_Escape && text.length) { root.resetWindowSearch(); event.accepted = true; }
+                else if (event.key === Qt.Key_Menu && windowSearch.selectedWindow) { root.contextWindow = windowSearch.selectedWindow; windowMenu.popup(); event.accepted = true; }
+            }
+        }
+        ListView {
+            id: windowResults
+            anchors { top: windowFilter.bottom; left: parent.left; right: parent.right; leftMargin: 10; rightMargin: 10 }
+            height: windowSearch.query ? 48 : 0
+            visible: !!windowSearch.query
+            orientation: ListView.Horizontal
+            clip: true
+            spacing: 6
+            model: windowSearch.results
+            currentIndex: windowSearch.selectedIndex
+            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+            delegate: Rectangle {
+                id: resultCard
+                required property var modelData
+                required property int index
+                width: 240; height: 40; radius: Appearance.rounding.small
+                color: index === windowSearch.selectedIndex ? Appearance.colors.colSecondaryContainer : Appearance.colors.colSurfaceContainerLow
+                StyledText {
+                    anchors { fill: parent; margins: 8 }
+                    text: `${resultCard.modelData.title || resultCard.modelData.class} · ${resultCard.modelData.workspace?.id ?? "?"}`
+                    elide: Text.ElideRight
+                    color: resultCard.index === windowSearch.selectedIndex ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                    onClicked: event => {
+                        if (event.button === Qt.RightButton) { root.contextWindow = resultCard.modelData; windowMenu.popup(resultCard); }
+                        else if (event.button === Qt.MiddleButton) WindowActions.perform("close", resultCard.modelData.address);
+                        else { WindowActions.focus(resultCard.modelData.address); GlobalStates.overviewOpen = false; }
+                    }
+                }
+            }
+            StyledText { anchors.centerIn: parent; visible: windowResults.count === 0; text: Translation.tr("No matching windows"); }
+        }
         Column { // Workspaces
             id: workspaceColumnLayout
 
             z: root.workspaceZ
             anchors.centerIn: parent
+            anchors.verticalCenterOffset: 26 + (windowSearch.query ? 24 : 0)
             spacing: workspaceSpacing
             
             Repeater {
@@ -181,6 +291,7 @@ Item {
         Item { // Windows & focused workspace indicator
             id: windowSpace
             anchors.centerIn: parent
+            anchors.verticalCenterOffset: 26 + (windowSearch.query ? 24 : 0)
             implicitWidth: workspaceColumnLayout.implicitWidth
             implicitHeight: workspaceColumnLayout.implicitHeight
 
@@ -205,6 +316,8 @@ Item {
                     property int pendingWorkspaceId: -1
                     property int effectiveWorkspaceId: pendingWorkspaceId > 0
                         ? pendingWorkspaceId : (windowData?.workspace?.id ?? 1)
+                    visible: !windowSearch.query || windowSearch.results.some(w => w.address === address)
+                    hovered: dragArea.containsMouse || (!!windowSearch.query && windowSearch.selectedWindow?.address === address)
                     toplevel: modelData
                     monitorData: this.monitor
                     scale: root.scale
@@ -283,11 +396,10 @@ Item {
                         id: dragArea
                         anchors.fill: parent
                         hoverEnabled: true
-                        onEntered: hovered = true // For hover color change
-                        onExited: hovered = false // For hover color change
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                         drag.target: parent
                         onPressed: (mouse) => {
+                            if (mouse.button !== Qt.LeftButton) return;
                             root.draggingFromWorkspace = windowData?.workspace.id
                             root.draggingTargetWorkspace = root.draggingFromWorkspace
                             window.didDrag = false
@@ -304,6 +416,7 @@ Item {
                             root.draggingTargetWorkspace = root.workspaceAtPoint(dragArea, mouse.x, mouse.y)
                         }
                         onReleased: (mouse) => {
+                            if (mouse.button !== Qt.LeftButton) return;
                             const pointerWorkspace = root.workspaceAtPoint(dragArea, mouse.x, mouse.y)
                             const targetWorkspace = pointerWorkspace !== -1
                                 ? pointerWorkspace : root.draggingTargetWorkspace
@@ -348,12 +461,17 @@ Item {
                                 return
                             }
 
-                            if (event.button === Qt.LeftButton) {
+                            if (event.button === Qt.RightButton) {
+                                root.contextWindow = windowData;
+                                const point = dragArea.mapToItem(root, event.x, event.y);
+                                windowMenu.popup(root, point.x, point.y);
+                                event.accepted = true;
+                            } else if (event.button === Qt.LeftButton) {
                                 GlobalStates.overviewOpen = false
-                                HyprlandDispatch.dispatch(`focuswindow address:${windowData.address}`)
+                                WindowActions.focus(windowData.address)
                                 event.accepted = true
                             } else if (event.button === Qt.MiddleButton) {
-                                HyprlandDispatch.dispatch(`closewindow address:${windowData.address}`)
+                                WindowActions.perform("close", windowData.address)
                                 event.accepted = true
                             }
                         }

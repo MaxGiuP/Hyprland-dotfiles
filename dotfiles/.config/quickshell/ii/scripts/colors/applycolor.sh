@@ -15,10 +15,22 @@ if [ ! -d "$STATE_DIR"/user/generated ]; then
   mkdir -p "$STATE_DIR"/user/generated
 fi
 
-# Drop overlapping palette runs. The lock stays inherited by the short-lived
-# background helpers, so another wallpaper change cannot stack duplicate work.
+# Serialize synchronous application, but never silently discard a newer palette.
+# switchwall retains its theme transaction lock while this entrypoint runs;
+# direct callers also get a bounded chance to acquire the application lock.
 exec 9>"$STATE_DIR/user/applycolor.lock"
-flock -n 9 || exit 0
+if ! flock -w 3 9; then
+  echo "[applycolor] application lock timed out after 3 seconds" >&2
+  exit 75
+fi
+
+# Detached leaf helpers must not extend the application transaction lifetime.
+# They remain best-effort: already-running external writes cannot be cancelled
+# atomically by checking a generation token.
+without_application_lock() {
+  exec 9>&-
+  "$@"
+}
 
 cd "$CONFIG_DIR" || exit
 
@@ -82,7 +94,7 @@ apply_vscodium() {
 # Check if terminal theming is enabled in config
 CONFIG_FILE="$XDG_CONFIG_HOME/illogical-impulse/config.json"
 if [ -f "$CONFIG_FILE" ]; then
-  apply_gnome_accent &
+  without_application_lock apply_gnome_accent &
 
   # Read all feature switches in one jq invocation.
   IFS=$'\t' read -r enable_terminal enable_gtk enable_qt < <(
@@ -101,17 +113,17 @@ if [ -f "$CONFIG_FILE" ]; then
   fi
 
   if [ "$enable_qt" = "true" ]; then
-    apply_qt &
+    without_application_lock apply_qt &
   fi
 
-  apply_browsers &
+  without_application_lock apply_browsers &
 else
   echo "Config file not found at $CONFIG_FILE. Applying terminal theming by default."
   apply_gnome_accent || true
   apply_term
   apply_gtk
-  apply_browsers &
-  apply_qt &
+  without_application_lock apply_browsers &
+  without_application_lock apply_qt &
 fi
 
-apply_vscodium &
+without_application_lock apply_vscodium &

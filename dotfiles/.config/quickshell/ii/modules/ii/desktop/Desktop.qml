@@ -365,7 +365,7 @@ Scope {
 
     GlobalShortcut {
         name: "desktopDragMouseLeftRelease"
-        description: "Finalize pending desktop cross-monitor drag on real LMB release"
+        description: Translation.tr("Finalize pending desktop cross-monitor drag on real LMB release")
 
         function finalize() {
             if (!GlobalStates.desktopDragActive)
@@ -1048,9 +1048,9 @@ Scope {
                         spacing: 8
 
                         Text {
-                            text: screenScope.nameInputMode === "file"   ? "New file name:"   :
-                                  screenScope.nameInputMode === "folder" ? "New folder name:" :
-                                                                           "Rename to:"
+                            text: screenScope.nameInputMode === "file"   ? Translation.tr("New file name:")   :
+                                  screenScope.nameInputMode === "folder" ? Translation.tr("New folder name:") :
+                                                                           Translation.tr("Rename to:")
                             color: Appearance.colors.colOnLayer1
                             font.pixelSize: 12
                         }
@@ -1095,7 +1095,7 @@ Scope {
                                     ? Qt.lighter(Appearance.colors.colPrimary, 1.1)
                                     : Appearance.colors.colPrimary
                                 Text { id: confirmTxt; anchors.centerIn: parent
-                                       text: screenScope.nameInputMode === "rename" ? "Rename" : "Create"
+                                       text: screenScope.nameInputMode === "rename" ? Translation.tr("Rename") : Translation.tr("Create")
                                        color: "white"; font.pixelSize: 12 }
                                 MouseArea { id: confirmMA; anchors.fill: parent; hoverEnabled: true
                                     onClicked: nameInputWindow.confirmAction() }

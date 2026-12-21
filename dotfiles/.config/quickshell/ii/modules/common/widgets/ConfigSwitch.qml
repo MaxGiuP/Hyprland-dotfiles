@@ -12,7 +12,7 @@ Item {
 
     property string buttonIcon
     property real iconSize: Appearance.font.pixelSize.larger
-    property bool checked: false
+    property alias checked: button.checked
     property bool highlightChecked: false
     property color switchActiveColor: Appearance.colors.colPrimary
 
@@ -44,8 +44,9 @@ Item {
     signal clicked()
 
     Layout.fillWidth: true
+    Layout.minimumWidth: 0
     implicitWidth: button.implicitWidth
-    implicitHeight: button.implicitHeight
+    implicitHeight: Math.max(40, button.implicitHeight)
 
     RippleButton {
         id: button
@@ -55,10 +56,12 @@ Item {
         toggled: root.highlightChecked && root.checked
         font.pixelSize: Appearance.font.pixelSize.small
 
-        onClicked: {
-            root.checked = !root.checked;
-            root.clicked();
-        }
+        // Native toggling updates checked without severing the caller's binding.
+        checkable: true
+        Accessible.role: Accessible.CheckBox
+        Accessible.checked: checked
+        Accessible.name: root.text
+        onClicked: root.clicked()
 
         contentItem: Item {
             implicitWidth: row.implicitWidth
@@ -73,22 +76,24 @@ Item {
                     visible: !!root.buttonIcon && !Appearance.disableVariableFonts
                     text: root.buttonIcon
                     iconSize: root.iconSize
-                    color: root.highlightChecked && root.checked ? button.colForegroundToggled : Appearance.colors.colOnSecondaryContainer
-                    opacity: root.enabled ? 1 : 0.4
+                    color: root.highlightChecked && root.checked ? button.colForegroundToggled : Appearance.colors.colOnLayer1
                 }
 
                 StyledText {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    wrapMode: Text.Wrap
                     useDefaultVariableAxes: false
                     text: root.text
                     font: root.font
-                    color: root.highlightChecked && root.checked ? button.colForegroundToggled : Appearance.colors.colOnSecondaryContainer
-                    opacity: root.enabled ? 1 : 0.4
+                    color: root.highlightChecked && root.checked ? button.colForegroundToggled : Appearance.colors.colOnLayer1
                 }
 
                 StyledSwitch {
                     id: styledSwitch
-                    visible: true
+                    // The surrounding button is the sole keyboard and accessibility target.
+                    focusPolicy: Qt.NoFocus
+                    Accessible.ignored: true
                     down: button.down
                     checked: root.checked
                     activeColor: root.switchActiveColor

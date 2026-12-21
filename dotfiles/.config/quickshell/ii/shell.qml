@@ -20,6 +20,25 @@ import qs.modules.ii.systemApps
 ShellRoot {
     id: root
 
+    // The running shell owns performance holds and the pre-profile snapshot.
+    // A standalone Settings process may come and go without resetting either.
+    Binding {
+        target: DesktopModes
+        property: "gameModeActive"
+        value: SmartGameMode.active
+    }
+    IpcHandler {
+        target: "desktopMode"
+        readonly property string state: JSON.stringify({
+            mode: DesktopModes.currentMode, gaming: SmartGameMode.active
+        })
+        function apply(mode: string): void {
+            if (mode === "stopGaming") {
+                if (SmartGameMode.active) SmartGameMode.toggle()
+            } else DesktopModes.apply(mode)
+        }
+    }
+
     // Stuff for every panel family
     ReloadPopup {}
     SoftwareDimmingOverlay {}

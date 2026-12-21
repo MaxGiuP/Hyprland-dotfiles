@@ -50,6 +50,50 @@ class LiteralCaptionTests(unittest.TestCase):
             finally:
                 worker.stop()
 
+    def test_published_translation_survives_growth_and_asr_correction(self):
+        first = "Er hat gestern gelesen"
+        revised = "Er hat heute gelesen."
+        earlier = "Guten Morgen."
+        original_gloss = "He has yesterday read"
+        snapshots = {
+            earlier: {"source": earlier, "translated": "Good morning.", "complete": True},
+            first: {"source": first, "translated": original_gloss, "complete": True},
+        }
+        empty = {"source": "", "translated": "", "complete": False}
+        worker = captions.AsyncTranslator("literal")
+        tracker = SegmentTracker(granularity="sentence")
+        try:
+            with patch.object(worker, "request_snapshot",
+                              side_effect=lambda source, *args, **kwargs: snapshots.get(source, empty)):
+                def display(tail):
+                    return captions.paired_translations(worker, tracker, f"{earlier} {tail}",
+                                                        earlier, "en", "de")
+
+                _, _, _, before = display(first)
+                self.assertEqual(before[1]["translated"], original_gloss)
+                grown = first + " und es hat ihm gefallen"
+                snapshots[grown] = {"source": "Er hat", "translated": "He has", "complete": False}
+                _, stable, preview, growing = display(grown)
+                self.assertEqual(stable, "Good morning.")
+                self.assertEqual(preview, original_gloss)
+                self.assertEqual(growing[1]["source"], grown)
+                self.assertEqual(growing[1]["translated_source"], first)
+                self.assertTrue(growing[1]["pending"])
+
+                _, _, preview, pending = display(revised)
+                self.assertEqual(preview, original_gloss)
+                self.assertEqual(pending[1]["source"], first)
+                self.assertTrue(pending[1]["pending"])
+
+                snapshots[revised] = {"source": revised, "translated": "He has today read.", "complete": True}
+                _, stable, preview, after = display(revised)
+                self.assertEqual(stable, "Good morning.")
+                self.assertEqual(preview, "He has today read.")
+                self.assertEqual(after[1]["source"], revised)
+                self.assertFalse(after[1]["pending"])
+        finally:
+            worker.stop()
+
     def test_missing_model_is_visible_without_falling_back_to_natural(self):
         with patch.object(captions, 'translate_literal', side_effect=RuntimeError('Local literal model unavailable.')) as literal, \
              patch.object(captions, 'translate_text') as natural:

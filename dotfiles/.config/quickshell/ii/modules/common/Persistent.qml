@@ -68,6 +68,9 @@ Singleton {
                 property bool modelNotificationsInitialized: false
                 property list<string> seenGeminiModelIds: []
                 property list<string> seenRelevantOllamaModelIds: []
+                property bool quickAgentWakeWord: true
+                property bool quickAgentVoiceReply: true
+                property real quickAgentSpeechSpeed: 1.35
             }
 
             property JsonObject cheatsheet: JsonObject {
@@ -76,6 +79,7 @@ Singleton {
 
             property JsonObject drawer: JsonObject {
                 property list<string> recentAppIds: []
+                property string appLaunchCountsJson: "{}"
             }
 
             property JsonObject sidebar: JsonObject {
@@ -303,6 +307,7 @@ Singleton {
                     property bool running: false
                     property int start: 0
                     property int duration: 300
+                    property int pausedSecondsLeft: -1
                 }
                 property JsonObject pomodoro: JsonObject {
                     property bool running: false

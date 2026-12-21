@@ -6,5 +6,5 @@ OsdValueIndicator {
     id: osdValues
     value: Audio.value
     icon: Audio.muted ? "volume_off" : "volume_up"
-    name: Translation.tr("Volume")
+    name: Audio.muted ? Translation.tr("Muted") : Translation.tr("Volume")
 }

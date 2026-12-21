@@ -1,0 +1,12 @@
+[Unit]
+Description=Bluetooth headset audio guard (self-heals A2DP/HFP/codec/routing)
+After=pipewire.service wireplumber.service pipewire-pulse.service
+Wants=wireplumber.service
+
+[Service]
+ExecStart=/usr/bin/python3 -u %h/.config/quickshell/ii/scripts/audio/bt_audio_guard.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
