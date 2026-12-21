@@ -84,6 +84,7 @@ bind([[Ctrl+Super]], [[A]], [[global]], [[quickshell:sidebarLeftTogglePin]], nil
 raw_bind([[Super+Ctrl]], [[G]], [[exec]], [[qs -c $qsConfig ipc call sidebarLeft openTool practice]], { description = [[German practice]] }) -- German practice
 raw_bind([[Super+Ctrl]], [[T]], [[exec]], [[qs -c $qsConfig ipc call sidebarLeft openTool translator]], { description = [[Open translator]] }) -- Open translator
 raw_bind([[Super+Ctrl]], [[A]], [[exec]], [[qs -c $qsConfig ipc call quickAgent voice]], { description = [[Quick Agent voice command]] }) -- Quick Agent voice command
+raw_bind([[Super+Ctrl+Alt]], [[A]], [[exec]], [[qs -c $qsConfig ipc call quickAgent live]], { description = [[Quick Agent Live Voice conversation]] }) -- Quick Agent Live Voice conversation
 bind([[Super]], [[B]], [[global]], [[quickshell:sidebarLeftToggle]], nil) -- [hidden]
 bind([[Super]], [[O]], [[global]], [[quickshell:sidebarLeftToggle]], nil) -- [hidden]
 bind([[Super]], [[N]], [[global]], [[quickshell:sidebarRightToggle]], { description = [[Toggle right sidebar]] }) -- Toggle right sidebar

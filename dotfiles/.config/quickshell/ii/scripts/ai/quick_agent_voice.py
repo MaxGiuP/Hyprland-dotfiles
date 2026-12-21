@@ -343,6 +343,53 @@ def is_bluetooth_source(source_name: str) -> bool:
     return low.startswith("bluez_input.") or low.startswith("bluez_capture") or "bluez" in low
 
 
+def is_headset_source(source_name: str) -> bool:
+    """Return True if the capture source is a headset/headphone mic with negligible speaker bleed."""
+    low = (source_name or "").strip().lower()
+    if is_bluetooth_source(low):
+        return True
+    return any(tok in low for tok in ("headset", "headphone", "earbud", "airpods", "wh-1000", "xm5", "xm6"))
+
+
+BARGE_IN_STOP_WORDS = {
+    "stop",
+    "wait",
+    "hold on",
+    "hang on",
+    "pause",
+    "cancel",
+    "quiet",
+    "enough",
+    "actually",
+    "hey agent",
+    "okay agent",
+}
+
+
+def should_trigger_barge_in(
+    *,
+    is_headset: bool,
+    rms: float,
+    noise_floor: float,
+    consecutive_voice_chunks: int,
+    partial_text: str = "",
+) -> bool:
+    """Decide whether user speech during TTS playback should interrupt the assistant.
+
+    Only enabled on headsets (e.g. LE Audio WH-1000XM6) where closed-back earcups
+    prevent speaker-to-mic acoustic self-interruption.
+    """
+    if not is_headset:
+        return False
+    norm = MULTI_SPACE_RE.sub(" ", NON_WORD_RE.sub("", (partial_text or "").lower())).strip()
+    if norm and (norm in BARGE_IN_STOP_WORDS or len(norm.split()) >= 2):
+        thresh = max(0.018, min(0.045, noise_floor * 2.6))
+        if rms >= thresh or consecutive_voice_chunks >= 2:
+            return True
+    voice_thresh = max(0.028, min(0.065, noise_floor * 3.6))
+    return consecutive_voice_chunks >= 3 and rms >= voice_thresh
+
+
 def parse_wpctl_volume(output: str) -> tuple[float, bool] | None:
     """Parse `wpctl get-volume @DEFAULT_AUDIO_SINK@` output into (volume, muted)."""
     raw = (output or "").strip()
@@ -505,8 +552,8 @@ def is_bluetooth_card_a2dp_active(pactl_cards_output: str, source_name: str = ""
 
 
 def activate_bap_duplex_source() -> str:
-    """If an LE Audio card is in 48kHz Hi-Fi bap-sink mode, switch it to bap-duplex
-    for active voice recording and wait briefly for its bluez_input source to appear."""
+    """Ensure an LE Audio card is in permanent 48kHz+32kHz Hi-Fi bap-duplex mode
+    and return its bluez_input source without profile switching when already active."""
     try:
         cards_res = subprocess.run(
             ["pactl", "-f", "json", "list", "cards"],
@@ -875,6 +922,10 @@ def run_daemon(initial_wake_enabled: bool) -> int:
 
     wake_enabled = initial_wake_enabled
     wake_muted = False
+    live_mode = False
+    live_muted = False
+    tts_active = False
+    barge_in_chunks = 0
     mode = "idle"  # "idle" | "recording"
     record_source = "manual"
     record_chunks: list[bytes] = []
@@ -924,12 +975,15 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         nonlocal ffmpeg_proc, pcm_buffer, mic_source, next_ffmpeg_retry
         nonlocal next_idle_source_probe, cached_idle_source
         nonlocal bt_capture_active, bt_audio_gen
-        # Only allow grabbing a Bluetooth headset mic during explicit recording (push-to-talk or active Live Mode),
-        # NEVER during background idle wake-word listening (which ruins A2DP/BAP 48kHz Hi-Fi stereo).
-        if mode == "recording":
-            desired_source = resolve_mic_source(allow_bluetooth=True)
+        # Keep the mic stream continuously hot during active Live Voice sessions (0ms turn-taking + barge-in)
+        # and explicit recording; never grab a Bluetooth mic during background idle wake-word listening.
+        if (live_mode and not live_muted) or mode == "recording":
+            if ffmpeg_proc is not None and ffmpeg_proc.poll() is None and mic_source:
+                desired_source = mic_source
+            else:
+                desired_source = resolve_mic_source(allow_bluetooth=True)
             need_mic = bool(desired_source)
-        elif wake_enabled and not wake_muted:
+        elif wake_enabled and not wake_muted and not live_mode:
             now_mono = time.monotonic()
             if ffmpeg_proc is not None and ffmpeg_proc.poll() is None and cached_idle_source:
                 desired_source = cached_idle_source
@@ -968,14 +1022,9 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                 preroll.clear()
                 idle_hangover = 0
                 if bt_capture_active:
-                    # Restore 48kHz bap-sink immediately on LE Audio; A2DP restore is backed by bt-audio-guard.service.
+                    # Keep LE Audio in permanent 48kHz+32kHz bap-duplex (zero profile switching or connection drop).
                     bt_capture_active = False
                     bt_audio_gen += 1
-                    threading.Thread(
-                        target=restore_bap_sink_if_supported,
-                        args=(mic_source,),
-                        daemon=True,
-                    ).start()
 
     def finalize_recording() -> None:
         nonlocal mode, record_chunks, speech_detected, speech_onset_chunks, silence_chunks
@@ -1067,7 +1116,18 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         cleaned = qa_memory.apply_corrections(cleaned, prof)
 
         if is_whisper_hallucination(cleaned, cur_peak):
-            emit({"type": "listening_stopped", "reason": "empty"})
+            if live_mode and not live_muted and not tts_active:
+                mode = "recording"
+                record_source = "live"
+                record_chunks = []
+                speech_detected = False
+                speech_onset_chunks = 0
+                silence_chunks = 0
+                peak_rms = 0.0
+                last_partial = ""
+                emit({"type": "listening", "source": "live"})
+            else:
+                emit({"type": "listening_stopped", "reason": "empty"})
             ensure_audio_state()
             return
 
@@ -1077,6 +1137,8 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             emit({"type": "listening_stopped", "reason": "empty"})
             ensure_audio_state()
             return
+
+        emit({"type": "transcript", "text": cleaned, "source": cur_source})
 
         # Learn per-mic acoustics + speaker timbre from confirmed speech.
         qa_memory.record_mic_sample(cur_mic, cur_noise, cur_peak, prof)
@@ -1115,16 +1177,19 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         ensure_audio_state()
 
     def handle_command(cmd_obj: dict[str, Any]) -> None:
-        nonlocal wake_enabled, wake_muted, mode, record_source, record_chunks
+        nonlocal wake_enabled, wake_muted, live_mode, live_muted, tts_active, barge_in_chunks
+        nonlocal mode, record_source, record_chunks
         nonlocal speech_detected, speech_onset_chunks, silence_chunks, noise_floor
         nonlocal post_wake_chunks, peak_rms, last_partial, finish_requested
 
         cmd = str(cmd_obj.get("cmd") or "").strip().lower()
         if cmd == "listen":
+            if live_mode and live_muted:
+                return
             reset_vosk()
             mode = "recording"
-            record_source = str(cmd_obj.get("source") or "manual")
-            record_chunks = []
+            record_source = str(cmd_obj.get("source") or ("live" if live_mode else "manual"))
+            record_chunks = list(preroll)[-6:] if live_mode else []
             speech_detected = False
             speech_onset_chunks = 0
             silence_chunks = 0
@@ -1133,8 +1198,49 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             peak_rms = 0.0
             last_partial = ""
             finish_requested = False
+            barge_in_chunks = 0
             ensure_audio_state()
             emit({"type": "listening", "source": record_source})
+        elif cmd == "set_live":
+            next_live = bool(cmd_obj.get("enabled", False))
+            live_mode = next_live
+            barge_in_chunks = 0
+            if not live_mode:
+                live_muted = False
+                tts_active = False
+                if mode == "recording" and record_source == "live":
+                    mode = "idle"
+                    record_chunks = []
+                    speech_detected = False
+                    speech_onset_chunks = 0
+                    silence_chunks = 0
+                    peak_rms = 0.0
+                    last_partial = ""
+                    finish_requested = False
+                    reset_vosk()
+                    emit({"type": "listening_stopped", "reason": "live_ended"})
+            ensure_audio_state()
+        elif cmd == "set_live_mute":
+            live_muted = bool(cmd_obj.get("muted", False))
+            barge_in_chunks = 0
+            if live_muted and mode == "recording":
+                mode = "idle"
+                record_chunks = []
+                speech_detected = False
+                speech_onset_chunks = 0
+                silence_chunks = 0
+                peak_rms = 0.0
+                last_partial = ""
+                finish_requested = False
+                reset_vosk()
+                emit({"type": "listening_stopped", "reason": "muted"})
+            ensure_audio_state()
+        elif cmd == "set_tts_active":
+            tts_active = bool(cmd_obj.get("active", False))
+            barge_in_chunks = 0
+            if tts_active:
+                reset_vosk()
+                preroll.clear()
         elif cmd == "finish":
             if mode == "recording":
                 finish_requested = True
@@ -1238,9 +1344,51 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                 rms = float(np.sqrt(np.mean(samples * samples)))
 
                 if mode == "idle":
-                    if not (wake_enabled and not wake_muted):
-                        break
                     preroll.append(chunk)
+                    if live_mode and not live_muted and tts_active:
+                        # Headset barge-in: allow natural spoken interruption while AI is speaking.
+                        emit({"type": "level", "rms": round(min(1.0, rms * 14.0), 3)})
+                        barge_thresh = max(0.018, min(0.05, noise_floor * 2.5))
+                        barge_txt = ""
+                        if rms >= barge_thresh:
+                            barge_in_chunks += 1
+                            if vosk_rec is not None:
+                                if vosk_rec.AcceptWaveform(chunk):
+                                    obj = json.loads(vosk_rec.Result() or "{}")
+                                    barge_txt = str(obj.get("text") or "").strip()
+                                else:
+                                    obj = json.loads(vosk_rec.PartialResult() or "{}")
+                                    barge_txt = str(obj.get("partial") or "").strip()
+                        else:
+                            barge_in_chunks = 0
+                            noise_floor = noise_floor * 0.92 + rms * 0.08
+
+                        if should_trigger_barge_in(
+                            is_headset=is_headset_source(mic_source),
+                            rms=rms,
+                            noise_floor=noise_floor,
+                            consecutive_voice_chunks=barge_in_chunks,
+                            partial_text=barge_txt,
+                        ):
+                            tts_active = False
+                            barge_in_chunks = 0
+                            mode = "recording"
+                            record_source = "live"
+                            record_chunks = list(preroll)
+                            speech_detected = True
+                            speech_onset_chunks = 2
+                            silence_chunks = 0
+                            peak_rms = rms
+                            last_partial = barge_txt
+                            finish_requested = False
+                            emit({"type": "barge_in"})
+                            emit({"type": "listening", "source": "live"})
+                            if barge_txt:
+                                emit({"type": "partial", "text": barge_txt})
+                        continue
+
+                    if not (wake_enabled and not wake_muted and not live_mode):
+                        break
                     if vosk_rec is None:
                         continue
 
@@ -1281,7 +1429,16 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                         if remainder:
                             emit({"type": "partial", "text": remainder})
                 else:
-                    record_chunks.append(chunk)
+                    preroll.append(chunk)
+                    is_live_turn = live_mode or record_source == "live"
+                    if is_live_turn and not speech_detected and speech_onset_chunks == 0 and not last_partial:
+                        # Keep a rolling 1.2s pre-speech window during Live Voice idle wait so
+                        # pausing to think never accumulates dead silence or hits the 22s cap.
+                        record_chunks.append(chunk)
+                        if len(record_chunks) > 12:
+                            del record_chunks[:-12]
+                    else:
+                        record_chunks.append(chunk)
                     if rms > peak_rms:
                         peak_rms = rms
                     emit({"type": "level", "rms": round(min(1.0, rms * 14.0), 3)})
@@ -1306,7 +1463,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     if record_source == "wake":
                         post_wake_chunks += 1
                     mic_tuning = qa_memory.get_mic_tuning(mic_source, voice_profile)
-                    if record_source == "manual" or post_wake_chunks >= 4:
+                    if record_source in ("manual", "live") or post_wake_chunks >= 4:
                         speech_thresh = max(mic_tuning["onset_threshold"], min(0.035, noise_floor * 2.4))
                         if rms >= speech_thresh:
                             speech_onset_chunks += 1
@@ -1332,11 +1489,13 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     if mode != "recording":
                         break
 
-                    if finish_requested or (speech_detected and silence_chunks >= int(mic_tuning["silence_chunks"])) or len(record_chunks) >= 220:
+                    max_chunks = 340 if is_live_turn else 220
+                    silence_limit = max(7, int(mic_tuning["silence_chunks"]))
+                    if finish_requested or (speech_detected and silence_chunks >= silence_limit) or (speech_detected and len(record_chunks) >= max_chunks) or (not is_live_turn and len(record_chunks) >= max_chunks):
                         finalize_recording()
                         break
 
-                    if not speech_detected and len(record_chunks) >= 65:
+                    if not is_live_turn and not speech_detected and len(record_chunks) >= 65:
                         mode = "idle"
                         record_chunks = []
                         speech_onset_chunks = 0

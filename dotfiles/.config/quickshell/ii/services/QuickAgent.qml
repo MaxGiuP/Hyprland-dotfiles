@@ -42,11 +42,51 @@ Singleton {
     property string voiceListeningSource: ""
     property real voiceLevel: 0
     property string voicePartialText: ""
+    property string lastTranscribedText: ""
     property string voiceStatusNotice: ""
+    property bool liveVoiceActive: false
+    property bool liveMicMuted: false
+    property int liveCallSeconds: 0
+    readonly property string liveCallDurationText: {
+        const mins = Math.floor(root.liveCallSeconds / 60);
+        const secs = root.liveCallSeconds % 60;
+        const mm = mins < 10 ? `0${mins}` : `${mins}`;
+        const ss = secs < 10 ? `0${secs}` : `${secs}`;
+        return `${mm}:${ss}`;
+    }
+    readonly property string livePhase: {
+        if (!root.liveVoiceActive)
+            return "idle";
+        if (root.speaking)
+            return "speaking";
+        if (root.voiceTranscribing)
+            return "transcribing";
+        if (root.running)
+            return "thinking";
+        if (root.liveMicMuted)
+            return "muted";
+        if (root.voiceListening)
+            return "listening";
+        return "ready";
+    }
+    readonly property string liveAssistantPreview: {
+        for (let i = root.messages.length - 1; i >= 0; --i) {
+            const msg = root.messages[i];
+            if (msg && msg.role === "assistant") {
+                const txt = String(msg.text || "").trim();
+                if (txt.length > 0)
+                    return txt;
+                if (msg.streaming)
+                    return root.statusText || "Thinking…";
+            }
+        }
+        return "";
+    }
     property int learnedVoiceSamples: 0
     property int learnedCorrections: 0
     property int learnedAliases: 0
     readonly property bool speaking: ttsProc.running
+    property bool _bargeInActive: false
     property var _pendingVoiceCmds: []
     property bool _voiceDaemonStartedOnce: false
 
@@ -115,8 +155,29 @@ Singleton {
         interval: 2000
         repeat: false
         onTriggered: {
-            if (root.wakeWordEnabled && !voiceDaemonProc.running) {
+            if ((root.wakeWordEnabled || root.liveVoiceActive) && !voiceDaemonProc.running) {
                 root._startVoiceDaemon();
+            }
+        }
+    }
+
+    Timer {
+        id: liveCallTimer
+        interval: 1000
+        repeat: true
+        running: root.liveVoiceActive
+        onTriggered: {
+            root.liveCallSeconds += 1;
+        }
+    }
+
+    Timer {
+        id: liveTurnResumeTimer
+        interval: 220
+        repeat: false
+        onTriggered: {
+            if (root.liveVoiceActive && !root.liveMicMuted && !root.running && !root.speaking && !root.voiceListening && !root.voiceTranscribing) {
+                root._sendVoiceCmd({ cmd: "listen", source: "live" });
             }
         }
     }
@@ -161,6 +222,15 @@ Singleton {
         root.lastSwitchNotice = String(st.lastSwitchNotice || "");
         root.running = Boolean(st.running);
         root.messages = Array.isArray(st.messages) ? st.messages : [];
+        if (!root.lastTranscribedText && root.messages.length > 0) {
+            for (let i = root.messages.length - 1; i >= 0; --i) {
+                const m = root.messages[i];
+                if (m && m.role === "user" && m.fromVoice && String(m.text || "").trim().length > 0) {
+                    root.lastTranscribedText = String(m.text).trim();
+                    break;
+                }
+            }
+        }
 
         const completedId = String(st.lastCompletedJobId || "");
         if (isInitial) {
@@ -174,12 +244,18 @@ Singleton {
             const replyText = String(st.lastCompletedResponse || "");
             const isError = Boolean(st.lastCompletedError);
             const fromVoice = Boolean(st.lastCompletedFromVoice);
+            const fromLive = Boolean(st.lastCompletedLiveVoice) || root.liveVoiceActive;
             if (isError) {
                 root._notifyIfHidden("Quick Agent error", replyText || "Agent failed.");
+                if (root.liveVoiceActive && !root.liveMicMuted) {
+                    liveTurnResumeTimer.restart();
+                }
             } else {
                 root._notifyIfHidden(`Quick Agent (${root.activeModelLabel})`, replyText);
-                if (root.voiceReplyEnabled && fromVoice && replyText.trim().length > 0) {
-                    root.speakText(replyText);
+                if ((fromLive || (root.voiceReplyEnabled && fromVoice)) && replyText.trim().length > 0) {
+                    root.speakText(replyText, fromLive);
+                } else if (root.liveVoiceActive && !root.liveMicMuted) {
+                    liveTurnResumeTimer.restart();
                 }
             }
         } else if (prevRunning && !root.running && !GlobalStates.sidebarLeftOpen) {
@@ -271,7 +347,11 @@ Singleton {
         root.openHomeSurface();
         root.stopSpeaking();
         root.voiceStatusNotice = "";
-        root._sendVoiceCmd({ cmd: "listen" });
+        if (root.liveVoiceActive && root.liveMicMuted) {
+            root.setLiveMute(false);
+            return;
+        }
+        root._sendVoiceCmd({ cmd: "listen", source: root.liveVoiceActive ? "live" : "manual" });
     }
 
     function cancelVoiceCommand() {
@@ -280,6 +360,89 @@ Singleton {
         root.voiceTranscribing = false;
         root.voiceLevel = 0;
         root.voicePartialText = "";
+    }
+
+    function startLiveVoice() {
+        if (root.liveVoiceActive) {
+            root.openHomeSurface();
+            if (root.liveMicMuted) {
+                root.setLiveMute(false);
+            } else if (!root.voiceListening && !root.running && !root.speaking) {
+                root._sendVoiceCmd({ cmd: "listen", source: "live" });
+            }
+            return;
+        }
+        root.liveVoiceActive = true;
+        root.liveMicMuted = false;
+        root.liveCallSeconds = 0;
+        root.voicePartialText = "";
+        root.voiceStatusNotice = "";
+        root.openHomeSurface();
+        root.stopSpeaking();
+        root._sendVoiceCmd({ cmd: "set_live", enabled: true });
+        root._sendVoiceCmd({ cmd: "set_live_mute", muted: false });
+        if (!root.running) {
+            root._sendVoiceCmd({ cmd: "listen", source: "live" });
+        }
+    }
+
+    function stopLiveVoice() {
+        if (!root.liveVoiceActive)
+            return;
+        liveTurnResumeTimer.stop();
+        root.liveVoiceActive = false;
+        root.liveMicMuted = false;
+        root.voiceListening = false;
+        root.voiceTranscribing = false;
+        root.voiceLevel = 0;
+        root.voicePartialText = "";
+        root.stopSpeaking();
+        root._sendVoiceCmd({ cmd: "set_live", enabled: false });
+        root._showVoiceNotice("Live voice conversation ended.");
+    }
+
+    function toggleLiveVoice() {
+        if (root.liveVoiceActive) {
+            root.stopLiveVoice();
+        } else {
+            root.startLiveVoice();
+        }
+    }
+
+    function setLiveMute(muted) {
+        if (!root.liveVoiceActive)
+            return;
+        const next = Boolean(muted);
+        root.liveMicMuted = next;
+        root._sendVoiceCmd({ cmd: "set_live_mute", muted: next });
+        if (next) {
+            liveTurnResumeTimer.stop();
+            root.voiceListening = false;
+            root.voiceLevel = 0;
+            root.voicePartialText = "";
+        } else if (!root.running && !root.speaking) {
+            root._sendVoiceCmd({ cmd: "listen", source: "live" });
+        }
+    }
+
+    function toggleLiveMute() {
+        root.setLiveMute(!root.liveMicMuted);
+    }
+
+    function interruptLiveVoice() {
+        if (root.speaking) {
+            root.stopSpeaking();
+        }
+        if (root.running) {
+            root.stop();
+        }
+        if (root.liveVoiceActive) {
+            if (root.liveMicMuted) {
+                root.setLiveMute(false);
+            } else {
+                root._sendVoiceCmd({ cmd: "listen", source: "live" });
+            }
+        }
     }
 
     function _latestAssistantText() {
@@ -292,15 +455,17 @@ Singleton {
         return "";
     }
 
-    function speakText(text) {
+    function speakText(text, isLive = false) {
         const cleaned = String(text ?? "").trim();
         if (!cleaned)
             return;
         if (ttsProc.running) {
             ttsProc.running = false;
         }
+        root._bargeInActive = false;
         ttsProc.pendingText = cleaned;
-        ttsProc.command = ["timeout", "90s", "python3", "-B", root.ttsScriptPath];
+        const maxChars = (isLive || root.liveVoiceActive) ? "900" : "420";
+        ttsProc.command = ["timeout", "90s", "python3", "-B", root.ttsScriptPath, "--max-chars", maxChars];
         ttsProc.stdinEnabled = true;
         ttsProc.running = true;
     }
@@ -324,15 +489,31 @@ Singleton {
         const act = String(action ?? "").trim();
         const val = String(arg ?? "").trim().toLowerCase();
 
-        if (act === "stop") {
+        if (act === "live_on") {
+            root.startLiveVoice();
+            return;
+        } else if (act === "live_off") {
+            root.stopLiveVoice();
+            return;
+        } else if (act === "stop") {
             if (root.speaking)
                 root.stopSpeaking();
             if (root.running)
                 root.stop();
-            root._showVoiceNotice("Stopped.");
+            if (root.liveVoiceActive && !root.liveMicMuted) {
+                liveTurnResumeTimer.restart();
+            } else {
+                root._showVoiceNotice("Stopped.");
+            }
+            return;
         } else if (act === "close") {
-            root.stopSpeaking();
+            if (root.liveVoiceActive) {
+                root.stopLiveVoice();
+            } else {
+                root.stopSpeaking();
+            }
             GlobalStates.closeSidebarLeft();
+            return;
         } else if (act === "open") {
             root.openHomeSurface();
         } else if (act === "new_chat") {
@@ -351,8 +532,14 @@ Singleton {
             root.speakLastAnswer();
         } else if (act === "open_terminal") {
             root.openInTerminal();
+            return;
         } else if (act === "disable_wake") {
-            root.setWakeWord(false);
+            if (root.liveVoiceActive) {
+                root.stopLiveVoice();
+            } else {
+                root.setWakeWord(false);
+            }
+            return;
         } else if (act === "switch_model") {
             let chosen = null;
             if (val === "auto") {
@@ -378,6 +565,9 @@ Singleton {
             } else {
                 root._showVoiceNotice(`Model "${val}" not found.`);
             }
+        }
+        if (root.liveVoiceActive && !root.liveMicMuted && !root.speaking && !root.running) {
+            liveTurnResumeTimer.restart();
         }
     }
 
@@ -430,10 +620,10 @@ Singleton {
         }
         if (root.running)
             root.stop();
-        Qt.callLater(() => root.sendPrompt(intended, false));
+        Qt.callLater(() => root.sendPrompt(intended, root.liveVoiceActive, root.liveVoiceActive));
     }
 
-    function sendPrompt(rawText, fromVoice = false) {
+    function sendPrompt(rawText, fromVoice = false, isLive = false) {
         const text = String(rawText ?? "").trim();
         if (!text || root.running)
             return;
@@ -452,8 +642,11 @@ Singleton {
             "--model", root.selectedModel || "auto",
             "--cwd", root.homeDir
         ];
-        if (fromVoice) {
+        if (fromVoice || isLive) {
             cmd.push("--from-voice");
+        }
+        if (isLive || root.liveVoiceActive) {
+            cmd.push("--live-voice");
         }
         jobLaunchProc.buffer = "";
         jobLaunchProc.exec(cmd);
@@ -468,8 +661,13 @@ Singleton {
     function newChat() {
         root.stopSpeaking();
         root.unreadDone = false;
+        root.lastTranscribedText = "";
+        root.voicePartialText = "";
         stateActionProc.buffer = "";
         stateActionProc.exec(["python3", root.scriptPath, "--new-chat"]);
+        if (root.liveVoiceActive && !root.liveMicMuted) {
+            liveTurnResumeTimer.restart();
+        }
     }
 
     function copyText(text) {
@@ -578,6 +776,16 @@ Singleton {
                     console.warn("[QuickAgent] Failed to flush voice command:", e);
                 }
             }
+            if (root.liveVoiceActive && queued.length === 0) {
+                try {
+                    voiceDaemonProc.write(JSON.stringify({ cmd: "set_live", enabled: true }) + "\n");
+                    voiceDaemonProc.write(JSON.stringify({ cmd: "set_live_mute", muted: root.liveMicMuted }) + "\n");
+                    if (!root.liveMicMuted && !root.running && !root.speaking) {
+                        voiceDaemonProc.write(JSON.stringify({ cmd: "listen", source: "live" }) + "\n");
+                    }
+                } catch (e) {
+                }
+            }
         }
         stdout: SplitParser {
             onRead: line => {
@@ -595,11 +803,20 @@ Singleton {
 
                 if (ev.type === "ready") {
                     root.voiceDaemonReady = true;
-                } else if (ev.type === "listening") {
+                } else if (ev.type === "barge_in") {
+                    root._bargeInActive = true;
                     root.stopSpeaking();
+                    if (root.running) {
+                        root.stop();
+                    }
+                } else if (ev.type === "listening") {
+                    if (!root._bargeInActive) {
+                        root.stopSpeaking();
+                    }
+                    root._bargeInActive = false;
                     root.voiceListening = true;
                     root.voiceTranscribing = false;
-                    root.voiceListeningSource = ev.source || "manual";
+                    root.voiceListeningSource = ev.source || (root.liveVoiceActive ? "live" : "manual");
                     root.voicePartialText = "";
                     root.openHomeSurface();
                 } else if (ev.type === "level") {
@@ -610,16 +827,29 @@ Singleton {
                     root.voiceListening = false;
                     root.voiceTranscribing = true;
                     root.voiceLevel = 0;
+                } else if (ev.type === "transcript") {
+                    const heard = String(ev.text || "").trim();
+                    if (heard.length > 0) {
+                        root.lastTranscribedText = heard;
+                    }
                 } else if (ev.type === "listening_stopped") {
                     root.voiceListening = false;
                     root.voiceTranscribing = false;
                     root.voiceLevel = 0;
                     root.voicePartialText = "";
+                    const reason = String(ev.reason || "");
+                    if (root.liveVoiceActive && !root.liveMicMuted && reason !== "live_ended" && reason !== "muted" && reason !== "cancelled" && !root.running && !root.speaking) {
+                        liveTurnResumeTimer.restart();
+                    }
                 } else if (ev.type === "control") {
                     root.voiceListening = false;
                     root.voiceTranscribing = false;
                     root.voiceLevel = 0;
                     root.voicePartialText = "";
+                    const ctrlTranscript = String(ev.transcript || "").trim();
+                    if (ctrlTranscript.length > 0) {
+                        root.lastTranscribedText = ctrlTranscript;
+                    }
                     root._handleVoiceControl(ev.action, ev.arg);
                 } else if (ev.type === "learned") {
                     root._showVoiceNotice(ev.message || "Voice correction learned.");
@@ -631,10 +861,14 @@ Singleton {
                     root.voicePartialText = "";
                     const spokenText = String(ev.text || "").trim();
                     if (spokenText.length > 0) {
+                        root.lastTranscribedText = spokenText;
                         root.openHomeSurface();
                         if (root.running)
                             root.stop();
-                        Qt.callLater(() => root.sendPrompt(spokenText, true));
+                        const isLiveTurn = root.liveVoiceActive || String(ev.source || "") === "live";
+                        Qt.callLater(() => root.sendPrompt(spokenText, true, isLiveTurn));
+                    } else if (root.liveVoiceActive && !root.liveMicMuted) {
+                        liveTurnResumeTimer.restart();
                     }
                     root.refreshProfileStats();
                 } else if (ev.type === "voice_error") {
@@ -650,7 +884,7 @@ Singleton {
             root.voiceListening = false;
             root.voiceTranscribing = false;
             root.voiceLevel = 0;
-            if (root.wakeWordEnabled) {
+            if (root.wakeWordEnabled || root.liveVoiceActive) {
                 voiceRestartTimer.restart();
             }
         }
@@ -661,7 +895,10 @@ Singleton {
         property string pendingText: ""
         onStarted: {
             if (voiceDaemonProc.running) {
-                root._sendVoiceCmd({ cmd: "mute_wake", muted: true });
+                root._sendVoiceCmd({ cmd: "set_tts_active", active: true });
+                if (!root.liveVoiceActive) {
+                    root._sendVoiceCmd({ cmd: "mute_wake", muted: true });
+                }
             }
             ttsProc.write(ttsProc.pendingText);
             ttsProc.stdinEnabled = false;
@@ -669,7 +906,17 @@ Singleton {
         onExited: () => {
             ttsProc.pendingText = "";
             if (voiceDaemonProc.running) {
-                root._sendVoiceCmd({ cmd: "mute_wake", muted: false });
+                root._sendVoiceCmd({ cmd: "set_tts_active", active: false });
+                if (!root.liveVoiceActive) {
+                    root._sendVoiceCmd({ cmd: "mute_wake", muted: false });
+                }
+            }
+            if (root._bargeInActive) {
+                root._bargeInActive = false;
+                return;
+            }
+            if (root.liveVoiceActive && !root.liveMicMuted && !root.running && !root.voiceListening && !root.voiceTranscribing) {
+                liveTurnResumeTimer.restart();
             }
         }
     }

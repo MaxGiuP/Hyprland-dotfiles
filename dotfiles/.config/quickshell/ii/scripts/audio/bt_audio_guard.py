@@ -43,6 +43,24 @@ def disabled_adapters() -> set[str]:
     """Adapters whose Bluetooth must stay off (e.g. the flaky Realtek RTL8821CU combo dongle)."""
     return {str(a).upper() for a in (load_config().get("disabled_adapters") or [])}
 A2DP_SINK_UUID = "0000110b-0000-1000-8000-00805f9b34fb"
+BAP_ASCS_UUID = "0000184e-0000-1000-8000-00805f9b34fb"
+
+
+def device_supports_le_audio(path: str) -> bool:
+    if not path:
+        return False
+    res = run(["busctl", "get-property", "org.bluez", path, "org.bluez.Device1", "UUIDs"], timeout=2)
+    return bool(res and res.returncode == 0 and BAP_ASCS_UUID in res.stdout.lower())
+
+
+def ensure_le_preferred_bearer(path: str) -> bool:
+    """Pin LE Audio headsets to PreferredBearer='le' so Classic BR/EDR never hijacks GATT PACS/ASCS."""
+    if not device_supports_le_audio(path):
+        return False
+    res = run(["busctl", "get-property", "org.bluez", path, "org.bluez.Device1", "PreferredBearer"], timeout=2)
+    if res and res.returncode == 0 and '"le"' not in res.stdout:
+        run(["busctl", "set-property", "org.bluez", path, "org.bluez.Device1", "PreferredBearer", "s", "le"], timeout=2)
+    return True
 
 
 def log(msg: str) -> None:
@@ -71,16 +89,17 @@ def pactl_json(kind: str) -> list[dict[str, Any]]:
 
 def is_a2dp(profile: str) -> bool:
     p = profile or ""
-    return p.startswith("a2dp") or p == "bap-sink"
+    return p.startswith("a2dp") or p in ("bap-duplex", "bap-sink")
 
 
 def is_hfp(profile: str) -> bool:
     p = profile or ""
-    return p.startswith("headset-head-unit") or p.startswith("hfp") or p.startswith("hsp") or p == "bap-duplex"
+    return p.startswith("headset-head-unit") or p.startswith("hfp") or p.startswith("hsp")
 
 
 def best_a2dp_profile(profiles: dict[str, dict[str, Any]], preferred: str = "") -> str:
-    """Pick the best Hi-Fi stereo profile: 48kHz 250kbps LE Audio bap-sink first, then SBC-XQ / SBC; never LDAC/AAC."""
+    """Pick the best Hi-Fi stereo profile: permanent 48kHz+32kHz LE Audio bap-duplex first,
+    then bap-sink, then SBC-XQ / SBC; never broken LDAC/AAC."""
     candidates = []
     for name, info in (profiles or {}).items():
         if not is_a2dp(name):
@@ -91,12 +110,16 @@ def best_a2dp_profile(profiles: dict[str, dict[str, Any]], preferred: str = "") 
         if "ldac" in desc or "aac" in desc or name.endswith("-aac") or name.endswith("-ldac"):
             continue
         prio = int(info.get("priority", 0) or 0)
-        if name == "bap-sink":
+        if name == "bap-duplex":
+            prio += 30000
+        elif name == "bap-sink":
             prio += 20000
         elif "sbc_xq" in name or "sbc-xq" in desc:
             prio += 500
         candidates.append((prio, name))
     names = {n for _, n in candidates}
+    if "bap-duplex" in names:
+        return "bap-duplex"
     if preferred and preferred in names:
         return preferred
     if not candidates:
@@ -231,9 +254,15 @@ class Guard:
                 del self.reconnect[card]
             elif now >= float(job["next"]):
                 job["next"] = now + CONNECT_RETRY_S
-                subprocess.Popen(["busctl", "call", "--timeout=12", "org.bluez", str(job["path"]),
-                                  "org.bluez.Device1", "Connect"],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                dev_path = str(job["path"])
+                if ensure_le_preferred_bearer(dev_path):
+                    subprocess.Popen(["busctl", "call", "--timeout=12", "org.bluez", dev_path,
+                                      "org.bluez.Bearer.LE1", "Connect"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    subprocess.Popen(["busctl", "call", "--timeout=12", "org.bluez", dev_path,
+                                      "org.bluez.Device1", "Connect"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def set_profile(self, card: str, profile: str, why: str) -> None:
         log(f"{card}: -> {profile} ({why})")
@@ -246,11 +275,16 @@ class Guard:
         path = str((card.get("properties") or {}).get("api.bluez5.path") or "")
         if not path:
             return
-        log(f"{card.get('name')}: audio profile missing, reconnecting A2DP via BlueZ")
-        run(["busctl", "call", "--timeout=10", "org.bluez", path, "org.bluez.Device1",
-             "ConnectProfile", "s", A2DP_SINK_UUID], timeout=12)
+        if ensure_le_preferred_bearer(path):
+            log(f"{card.get('name')}: audio profile missing, reconnecting LE Audio via BlueZ LE1")
+            run(["busctl", "call", "--timeout=10", "org.bluez", path, "org.bluez.Bearer.LE1",
+                 "Connect"], timeout=12)
+        else:
+            log(f"{card.get('name')}: audio profile missing, reconnecting A2DP via BlueZ")
+            run(["busctl", "call", "--timeout=10", "org.bluez", path, "org.bluez.Device1",
+                 "ConnectProfile", "s", A2DP_SINK_UUID], timeout=12)
 
-    def announce(self, card_name: str, addr: str, sinks: list[dict[str, Any]]) -> bool:
+    def announce(self, card_name: str, addr: str, sinks: list[dict[str, Any]], sources: list[dict[str, Any]] | None = None) -> bool:
         mac = addr.replace(":", "_").upper()
         sink = next((s for s in sinks if str(s.get("name", "")).upper().startswith(f"BLUEZ_OUTPUT.{mac}")), None)
         if not sink:
@@ -261,6 +295,15 @@ class Guard:
         for si in pactl_json("sink-inputs"):
             if movable_sink_input(si):
                 run(["pactl", "move-sink-input", str(si.get("index")), name])
+        if sources:
+            bt_src = next(
+                (s for s in sources
+                 if str(s.get("name", "")).upper().startswith(f"BLUEZ_INPUT.{mac}")
+                 and not str(s.get("name", "")).endswith(".monitor")),
+                None,
+            )
+            if bt_src:
+                run(["pactl", "set-default-source", str(bt_src["name"])])
         return True
 
     def tick(self) -> None:
@@ -284,6 +327,8 @@ class Guard:
             profile = str(card.get("active_profile") or "")
             profiles = card.get("profiles") or {}
             st = self.cards.get(name)
+            if path and name not in self.cards:
+                ensure_le_preferred_bearer(path)
             if st is None:
                 # Cards present at startup are left alone (respect existing routing).
                 st = CardState(announced=not self.started)
@@ -301,7 +346,10 @@ class Guard:
                 vol = sink_volume_percent(sink)
                 if vol is not None:
                     st.a2dp_volume = vol
-                # LDAC plays silence on the weak USB adapter -> switch away.
+                # Upgrade LE Audio bap-sink -> permanent 48kHz+32kHz bap-duplex once so dictation never switches profiles.
+                if profile == "bap-sink" and best_a2dp_profile(profiles) == "bap-duplex":
+                    self.set_profile(name, "bap-duplex", "enable permanent 48kHz+32kHz LE Audio full-duplex")
+                # LDAC/AAC plays silence on WH-1000XM6 -> switch away.
                 codec = str(((sink or {}).get("properties") or {}).get("api.bluez5.codec", "")).lower()
                 if codec in ("ldac", "aac") and now - st.last_codec_fix > 1.0:
                     st.last_codec_fix = now
@@ -309,7 +357,7 @@ class Guard:
                     if target and target != profile:
                         self.set_profile(name, target, f"{codec.upper()} plays silence on WH-1000XM6")
                 if not st.announced:
-                    st.announced = self.announce(name, addr, sinks)
+                    st.announced = self.announce(name, addr, sinks, sources)
 
             elif profile == "off":
                 st.hfp_idle_since = None

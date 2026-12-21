@@ -96,6 +96,7 @@ def empty_state() -> dict[str, Any]:
         "lastSwitchNotice": "",
         "lastCompletedJobId": "",
         "lastCompletedFromVoice": False,
+        "lastCompletedLiveVoice": False,
         "lastCompletedResponse": "",
         "lastCompletedError": False,
         "messages": [],
@@ -706,6 +707,7 @@ def cmd_new_chat(state_path: Path) -> int:
     st["lastCompletedJobId"] = ""
     st["lastCompletedResponse"] = ""
     st["lastCompletedFromVoice"] = False
+    st["lastCompletedLiveVoice"] = False
     st["lastCompletedError"] = False
     st["activeModelLabel"] = "Auto" if st.get("selectedModel", "auto") == "auto" else st.get("selectedModel", "Auto")
     save_state(state_path, st)
@@ -737,6 +739,8 @@ def cmd_start_job(args: argparse.Namespace, state_path: Path) -> int:
     msgs.append({
         "role": "user",
         "text": prompt,
+        "fromVoice": bool(args.from_voice or args.live_voice),
+        "liveVoice": bool(args.live_voice),
         "modelLabel": "",
         "switchedNotice": "",
         "error": False,
@@ -746,6 +750,8 @@ def cmd_start_job(args: argparse.Namespace, state_path: Path) -> int:
     msgs.append({
         "role": "assistant",
         "text": "",
+        "fromVoice": bool(args.from_voice or args.live_voice),
+        "liveVoice": bool(args.live_voice),
         "modelLabel": "Auto" if selected_model == "auto" else selected_model,
         "switchedNotice": "",
         "error": False,
@@ -767,8 +773,10 @@ def cmd_start_job(args: argparse.Namespace, state_path: Path) -> int:
         "--timeout", str(args.timeout),
         "--max-fallbacks", str(args.max_fallbacks),
     ]
-    if args.from_voice:
+    if args.from_voice or args.live_voice:
         cmd.append("--from-voice")
+    if args.live_voice:
+        cmd.append("--live-voice")
 
     proc = subprocess.Popen(
         cmd,
@@ -884,7 +892,8 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
                 cur["activeJobId"] = ""
                 cur["statusText"] = ""
                 cur["lastCompletedJobId"] = args.job_id
-                cur["lastCompletedFromVoice"] = bool(args.from_voice)
+                cur["lastCompletedFromVoice"] = bool(args.from_voice or args.live_voice)
+                cur["lastCompletedLiveVoice"] = bool(args.live_voice)
                 cur["lastCompletedResponse"] = reply_text
                 cur["lastCompletedError"] = False
             mutate_state(_apply, force=True)
@@ -903,6 +912,7 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
                 cur["statusText"] = ""
                 cur["lastCompletedJobId"] = args.job_id
                 cur["lastCompletedFromVoice"] = False
+                cur["lastCompletedLiveVoice"] = bool(args.live_voice)
                 cur["lastCompletedResponse"] = msg
                 cur["lastCompletedError"] = True
             mutate_state(_apply, force=True)
@@ -921,7 +931,8 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
             cur["activeJobId"] = ""
             cur["statusText"] = ""
             cur["lastCompletedJobId"] = args.job_id
-            cur["lastCompletedFromVoice"] = bool(args.from_voice)
+            cur["lastCompletedFromVoice"] = bool(args.from_voice or args.live_voice)
+            cur["lastCompletedLiveVoice"] = bool(args.live_voice)
             cur["lastCompletedResponse"] = reply
             cur["lastCompletedError"] = False
         mutate_state(_apply, force=True)
@@ -965,7 +976,15 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
 
     # 4. Full Antigravity agent turn with compact learned-habit context.
     habit_hint = qa_memory.build_habit_hint(voice_profile)
-    llm_prompt = f"{habit_hint}\n{resolved_prompt}" if habit_hint else resolved_prompt
+    live_hint = (
+        "[Live Voice Mode: You are in a real-time spoken voice conversation. "
+        "Keep spoken answers direct, natural, and concise (1-4 short sentences unless full detail or code is asked for). "
+        "Your full response is also displayed in the left-sidebar transcript.]"
+        if getattr(args, "live_voice", False)
+        else ""
+    )
+    prefix_parts = [p for p in (habit_hint, live_hint) if p]
+    llm_prompt = "\n".join([*prefix_parts, resolved_prompt]) if prefix_parts else resolved_prompt
 
     rc = execute_prompt_pipeline(
         prompt=llm_prompt,
@@ -1025,6 +1044,7 @@ def main() -> int:
     parser.add_argument("--job-id", type=str, default="", help="Job ID for --run-job")
     parser.add_argument("--state-file", type=str, default="", help="Override persistent state.json path")
     parser.add_argument("--from-voice", action="store_true", help="Mark job as voice-triggered")
+    parser.add_argument("--live-voice", action="store_true", help="Mark job as part of a continuous Live Voice conversation")
     parser.add_argument("--prompt", type=str, default="", help="Instruction to send to the agent")
     parser.add_argument("--model", type=str, default="auto", help="Preferred model ID or 'auto'")
     parser.add_argument("--conversation", type=str, default="", help="Existing conversation ID to continue")

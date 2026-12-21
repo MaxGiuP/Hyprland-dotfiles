@@ -32,22 +32,22 @@ RippleButton {
 
     Connections {
         target: QuickAgent
-        function onUnreadDoneChanged() {
-            root.showPing = QuickAgent.unreadDone || QuickAgent.running || QuickAgent.voiceListening;
+        function _refreshPing() {
+            const active = QuickAgent.running || QuickAgent.voiceListening || QuickAgent.liveVoiceActive || QuickAgent.speaking;
+            root.showPing = GlobalStates.sidebarLeftOpen ? active : (QuickAgent.unreadDone || active);
         }
-        function onRunningChanged() {
-            root.showPing = QuickAgent.unreadDone || QuickAgent.running || QuickAgent.voiceListening;
-        }
-        function onVoiceListeningChanged() {
-            root.showPing = QuickAgent.unreadDone || QuickAgent.running || QuickAgent.voiceListening;
-        }
+        function onUnreadDoneChanged() { _refreshPing(); }
+        function onRunningChanged() { _refreshPing(); }
+        function onVoiceListeningChanged() { _refreshPing(); }
+        function onLiveVoiceActiveChanged() { _refreshPing(); }
+        function onSpeakingChanged() { _refreshPing(); }
     }
 
     Connections {
         target: GlobalStates
         function onSidebarLeftOpenChanged() {
-            if (GlobalStates.sidebarLeftOpen)
-                root.showPing = QuickAgent.running || QuickAgent.voiceListening;
+            const active = QuickAgent.running || QuickAgent.voiceListening || QuickAgent.liveVoiceActive || QuickAgent.speaking;
+            root.showPing = GlobalStates.sidebarLeftOpen ? active : (QuickAgent.unreadDone || active);
         }
     }
 

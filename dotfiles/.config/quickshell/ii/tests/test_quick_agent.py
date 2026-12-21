@@ -76,3 +76,37 @@ def test_state_persistence_and_stale_job_reconciliation(tmp_path):
     assert cleared["conversationId"] == ""
     assert cleared["messages"] == []
     assert cleared["selectedModel"] == "gemini-4-carbon-medium"
+
+
+def test_start_job_records_voice_and_live_transcript_flags(tmp_path, monkeypatch):
+    import argparse
+
+    state_file = tmp_path / "state.json"
+    spawned = []
+
+    class DummyProc:
+        pid = 424242
+
+    def fake_popen(cmd, **kwargs):
+        spawned.append(cmd)
+        return DummyProc()
+
+    monkeypatch.setattr(quick_agent.subprocess, "Popen", fake_popen)
+    args = argparse.Namespace(
+        prompt="Check my GPU temperature",
+        model="auto",
+        cwd="~",
+        timeout=120,
+        max_fallbacks=2,
+        from_voice=True,
+        live_voice=True,
+    )
+    rc = quick_agent.cmd_start_job(args, state_file)
+    assert rc == 0
+    assert spawned and "--from-voice" in spawned[0] and "--live-voice" in spawned[0]
+    saved = quick_agent.load_state(state_file)
+    assert len(saved["messages"]) == 2
+    assert saved["messages"][0]["role"] == "user"
+    assert saved["messages"][0]["text"] == "Check my GPU temperature"
+    assert saved["messages"][0]["fromVoice"] is True
+    assert saved["messages"][0]["liveVoice"] is True

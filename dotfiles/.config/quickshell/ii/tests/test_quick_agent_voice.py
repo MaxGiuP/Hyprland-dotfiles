@@ -163,6 +163,33 @@ def test_bluetooth_source_never_used_for_background_wake(monkeypatch):
     assert qa_voice.resolve_mic_source(allow_bluetooth=False) == ""
 
 
+def test_activate_bap_duplex_source_zero_profile_switch_when_already_active(monkeypatch):
+    calls = []
+
+    class FakeRes:
+        def __init__(self, out: str):
+            self.returncode = 0
+            self.stdout = out
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[:4] == ["pactl", "-f", "json", "list"]:
+            return FakeRes(
+                '[{"name":"bluez_card.80_99_E7_F0_7D_6F","active_profile":"bap-duplex",'
+                '"profiles":{"bap-duplex":{"available":true},"bap-sink":{"available":true}}}]'
+            )
+        if cmd[:4] == ["pactl", "list", "short", "sources"]:
+            return FakeRes(
+                "789\tbluez_input.80_99_E7_F0_7D_6F.0\tPipeWire\ts24-32le 1ch 32000Hz\tSUSPENDED\n"
+                "790\tbluez_output.80_99_E7_F0_7D_6F.1.monitor\tPipeWire\ts24-32le 2ch 48000Hz\tRUNNING\n"
+            )
+        return FakeRes("")
+
+    monkeypatch.setattr(qa_voice.subprocess, "run", fake_run)
+    assert qa_voice.activate_bap_duplex_source() == "bluez_input.80_99_E7_F0_7D_6F.0"
+    assert not any("set-card-profile" in c for c in calls)
+
+
 def test_zero_llm_desktop_fast_parser():
     p1 = qa_desktop.parse_fast_plan("Go back to 4 and open file explorer")
     assert p1 is not None
@@ -247,6 +274,56 @@ Card #3441
     assert not qa_voice.is_bluetooth_card_a2dp_active(a2dp_cards, "bluez_input.AA:BB:CC:DD:EE:FF")
     assert qa_voice.bluetooth_card_name("bluez_input.80:99:E7:F0:7D:6F") == "bluez_card.80_99_E7_F0_7D_6F"
     assert qa_voice.bluetooth_card_name("alsa_input.pci-0000_00_1f.3.analog-stereo") == ""
+
+
+def test_headset_barge_in_vs_speaker_echo_immunity():
+    assert qa_voice.is_headset_source("bluez_input.80_99_E7_F0_7D_6F.0")
+    assert not qa_voice.is_headset_source("alsa_input.pci-0000_00_1f.3.analog-stereo")
+
+    # Non-headset open mic must never trigger barge-in during TTS (prevents speaker echo loops).
+    assert not qa_voice.should_trigger_barge_in(
+        is_headset=False,
+        rms=0.09,
+        noise_floor=0.004,
+        consecutive_voice_chunks=6,
+        partial_text="wait hold on",
+    )
+
+    # Closed-back headset (e.g. WH-1000XM6) interrupts immediately on stop word or sustained speech.
+    assert qa_voice.should_trigger_barge_in(
+        is_headset=True,
+        rms=0.025,
+        noise_floor=0.004,
+        consecutive_voice_chunks=2,
+        partial_text="hold on",
+    )
+    assert qa_voice.should_trigger_barge_in(
+        is_headset=True,
+        rms=0.045,
+        noise_floor=0.004,
+        consecutive_voice_chunks=3,
+        partial_text="",
+    )
+    # Brief low-energy transient on headset must not false-trigger barge-in.
+    assert not qa_voice.should_trigger_barge_in(
+        is_headset=True,
+        rms=0.012,
+        noise_floor=0.004,
+        consecutive_voice_chunks=1,
+        partial_text="",
+    )
+
+
+def test_tts_sentence_streaming_splitter():
+    chunks = qa_tts.split_sentences_for_speech(
+        "Sure. Your CPU load is 4 percent right now. All user services including PipeWire and Quickshell are healthy!",
+        max_chunk_chars=120,
+    )
+    # Short leading "Sure." merges with the next sentence for natural prosody.
+    assert len(chunks) == 2
+    assert chunks[0].startswith("Sure. Your CPU load")
+    assert chunks[1].startswith("All user services")
+    assert qa_tts.split_sentences_for_speech("") == []
 
 
 

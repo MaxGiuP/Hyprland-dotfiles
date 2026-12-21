@@ -17,15 +17,16 @@ PROFILES = {
 }
 
 
-def test_best_profile_skips_ldac_and_aac_and_prefers_bap_or_sbc_xq():
+def test_best_profile_skips_ldac_and_aac_and_prefers_bap_duplex():
     assert g.best_a2dp_profile(PROFILES) == "a2dp-sink-sbc"
     with_xq = {**PROFILES, "a2dp-sink-sbc_xq": {"description": "SBC-XQ", "priority": 131, "available": True}}
     assert g.best_a2dp_profile(with_xq) == "a2dp-sink-sbc_xq"
     with_bap = {**with_xq, "bap-sink": {"description": "LE Audio BAP LC3 48kHz", "priority": 100, "available": True}}
     assert g.best_a2dp_profile(with_bap) == "bap-sink"
-    with_dup = {**with_bap, "bap-duplex": {"description": "High Fidelity Duplex LC3 32kHz", "priority": 100, "available": True}}
-    assert g.best_a2dp_profile(with_dup) == "bap-sink"
-    assert g.is_a2dp("bap-sink") and g.is_hfp("bap-duplex")
+    with_dup = {**with_bap, "bap-duplex": {"description": "High Fidelity Duplex LC3 48kHz+32kHz", "priority": 100, "available": True}}
+    assert g.best_a2dp_profile(with_dup) == "bap-duplex"
+    assert g.best_a2dp_profile(with_dup, preferred="bap-sink") == "bap-duplex"
+    assert g.is_a2dp("bap-sink") and g.is_a2dp("bap-duplex") and not g.is_hfp("bap-duplex")
     assert g.best_a2dp_profile(PROFILES, preferred="a2dp-sink-aac") == "a2dp-sink-sbc"
     assert g.best_a2dp_profile({"off": PROFILES["off"]}) == ""
 

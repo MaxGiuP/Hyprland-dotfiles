@@ -10,6 +10,8 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import wave
@@ -51,6 +53,43 @@ def clean_text_for_speech(text: str, max_chars: int = 420) -> str:
     return cut.rstrip(".,;:!?-") + "..."
 
 
+def split_sentences_for_speech(text: str, max_chunk_chars: int = 220) -> list[str]:
+    """Split cleaned speech text into natural sentence chunks for low-latency streaming TTS."""
+    cleaned = WHITESPACE_RE.sub(" ", (text or "")).strip()
+    if not cleaned:
+        return []
+    raw_parts = re.split(r"(?<=[.!?])\s+", cleaned)
+    chunks: list[str] = []
+    for part in raw_parts:
+        part = part.strip()
+        if not part:
+            continue
+        if len(part) <= max_chunk_chars:
+            # Merge ultra-short leading interjections ("Sure.", "Okay.") with next clause for smooth prosody.
+            if chunks and len(chunks[-1]) < 24 and len(chunks[-1]) + 1 + len(part) <= max_chunk_chars:
+                chunks[-1] = f"{chunks[-1]} {part}"
+            else:
+                chunks.append(part)
+        else:
+            # Split long run-on sentences at clause boundaries (; : , —).
+            sub_parts = re.split(r"(?<=[;:,])\s+", part)
+            buf = ""
+            for sub in sub_parts:
+                sub = sub.strip()
+                if not sub:
+                    continue
+                if not buf:
+                    buf = sub
+                elif len(buf) + 1 + len(sub) <= max_chunk_chars:
+                    buf = f"{buf} {sub}"
+                else:
+                    chunks.append(buf)
+                    buf = sub
+            if buf:
+                chunks.append(buf)
+    return chunks
+
+
 def memory_file(data: bytes) -> int:
     with tempfile.TemporaryFile() as stream:
         stream.write(data)
@@ -60,46 +99,119 @@ def memory_file(data: bytes) -> int:
     return fd
 
 
-def synthesize_kokoro(model: Path, voices: Path, text: str, speed: float = 1.04, voice_name: str = "") -> bytes:
-    import numpy as np
-    from kokoro_onnx import Kokoro
-
-    clamped_speed = max(0.7, min(1.8, float(speed or 1.04)))
-    kokoro = Kokoro(str(model), str(voices))
+def _resolve_kokoro_voice(kokoro: object, voice_name: str = "") -> tuple[object, str]:
     chosen = (voice_name or os.environ.get("QUICK_AGENT_VOICE") or "").strip()
-
-    available = set(kokoro.get_voices())
+    available = set(kokoro.get_voices())  # type: ignore[attr-defined]
     if chosen and chosen in available:
-        voice_arg = chosen
         lang = "en-gb" if chosen.startswith(("bf_", "bm_")) else "en-us"
-    elif "af_heart" in available and "af_bella" in available:
-        # Smooth, warm studio blend: 75% af_heart + 25% af_bella removes sharp edges and robotic cadence.
-        voice_arg = kokoro.get_voice_style("af_heart") * 0.75 + kokoro.get_voice_style("af_bella") * 0.25
-        lang = "en-us"
-    else:
-        voice_arg = "af_heart"
-        lang = "en-us"
+        return chosen, lang
+    if "af_heart" in available and "af_bella" in available:
+        voice_arg = kokoro.get_voice_style("af_heart") * 0.75 + kokoro.get_voice_style("af_bella") * 0.25  # type: ignore[attr-defined]
+        return voice_arg, "en-us"
+    return "af_heart", "en-us"
 
-    samples, sample_rate = kokoro.create(text, voice=voice_arg, speed=clamped_speed, lang=lang)
-    if samples is None or len(samples) == 0:
-        raise ValueError("Empty Kokoro speech")
 
-    # Gentle 12ms fade-in/out so Bluetooth LE Audio never clicks at utterance boundaries.
+def _fade_pcm_i16(samples: object, sample_rate: int) -> bytes:
+    import numpy as np
+
     pcm = np.asarray(samples, dtype=np.float32)
     fade = min(int(sample_rate * 0.012), len(pcm) // 4)
     if fade > 1:
         ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
         pcm[:fade] *= ramp
         pcm[-fade:] *= ramp[::-1]
-    pcm_i16 = np.clip(pcm * 32767.0, -32768.0, 32767.0).astype(np.int16)
+    return np.clip(pcm * 32767.0, -32768.0, 32767.0).astype(np.int16).tobytes()
 
+
+def synthesize_kokoro(model: Path, voices: Path, text: str, speed: float = 1.04, voice_name: str = "") -> bytes:
+    from kokoro_onnx import Kokoro
+
+    clamped_speed = max(0.7, min(1.8, float(speed or 1.04)))
+    kokoro = Kokoro(str(model), str(voices))
+    voice_arg, lang = _resolve_kokoro_voice(kokoro, voice_name)
+
+    samples, sample_rate = kokoro.create(text, voice=voice_arg, speed=clamped_speed, lang=lang)
+    if samples is None or len(samples) == 0:
+        raise ValueError("Empty Kokoro speech")
+
+    pcm_bytes = _fade_pcm_i16(samples, int(sample_rate))
     audio = io.BytesIO()
     with wave.open(audio, "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
         wav.setframerate(int(sample_rate))
-        wav.writeframes(pcm_i16.tobytes())
+        wav.writeframes(pcm_bytes)
     return audio.getvalue()
+
+
+def stream_kokoro_pacat(
+    model: Path,
+    voices: Path,
+    sentences: list[str],
+    pacat_bin: str,
+    speed: float = 1.04,
+    voice_name: str = "",
+) -> bool:
+    """Synthesize and stream sentences incrementally into pacat for low first-word latency and instant interrupt."""
+    from kokoro_onnx import Kokoro
+
+    if not sentences:
+        return True
+    clamped_speed = max(0.7, min(1.8, float(speed or 1.04)))
+    kokoro = Kokoro(str(model), str(voices))
+    voice_arg, lang = _resolve_kokoro_voice(kokoro, voice_name)
+
+    first_samples, sample_rate = kokoro.create(sentences[0], voice=voice_arg, speed=clamped_speed, lang=lang)
+    if first_samples is None or len(first_samples) == 0:
+        return False
+
+    proc = subprocess.Popen(
+        [
+            pacat_bin,
+            "--playback",
+            "--raw",
+            "--format=s16le",
+            f"--rate={int(sample_rate)}",
+            "--channels=1",
+            "--latency-msec=40",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    def _stop_child(_signum: int, _frame: object) -> None:
+        try:
+            if proc.poll() is None:
+                proc.kill()
+        except Exception:
+            pass
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, _stop_child)
+    signal.signal(signal.SIGINT, _stop_child)
+
+    pause_bytes = b"\x00\x00" * int(sample_rate * 0.055)
+    try:
+        assert proc.stdin is not None
+        proc.stdin.write(_fade_pcm_i16(first_samples, int(sample_rate)))
+        proc.stdin.flush()
+        for sent in sentences[1:]:
+            if proc.poll() is not None:
+                break
+            seg_samples, _ = kokoro.create(sent, voice=voice_arg, speed=clamped_speed, lang=lang)
+            if seg_samples is not None and len(seg_samples) > 0:
+                proc.stdin.write(pause_bytes)
+                proc.stdin.write(_fade_pcm_i16(seg_samples, int(sample_rate)))
+                proc.stdin.flush()
+        proc.stdin.close()
+        proc.wait()
+        return True
+    except BrokenPipeError:
+        return True
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
 
 
 def synthesize_piper(model: Path, text: str, speed: float = 1.05) -> bytes:
@@ -120,8 +232,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Quick Agent local neural TTS")
     parser.add_argument("--speed", type=float, default=1.04, help="Playback speed multiplier (0.7-1.8)")
     parser.add_argument("--voice", type=str, default="", help="Optional Kokoro voice ID (e.g. af_heart, bf_emma, bm_george)")
+    parser.add_argument("--max-chars", type=int, default=420, help="Maximum spoken character budget")
     args, _ = parser.parse_known_args()
     speed = max(0.7, min(1.8, float(args.speed or 1.04)))
+    max_chars = max(120, min(2400, int(args.max_chars or 420)))
 
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "ii-language"
     python = data / "venv/bin/python"
@@ -129,20 +243,29 @@ def main() -> None:
     kokoro_voices = data / "models/kokoro/voices-v1.0.bin"
     piper_model = data / "models/en_US-lessac-medium.onnx"
     piper_json = Path(f"{piper_model}.json")
+    pacat = shutil.which("pacat")
     player = shutil.which("pw-play") or shutil.which("paplay") or shutil.which("aplay")
 
     has_kokoro = kokoro_model.is_file() and kokoro_voices.is_file()
     has_piper = piper_model.is_file() and piper_json.is_file()
 
     # Re-exec BEFORE reading stdin so stdin remains unread in the ii-language venv process.
-    if (player and (has_kokoro or has_piper)
+    if ((pacat or player) and (has_kokoro or has_piper)
             and os.access(python, os.X_OK)
             and Path(sys.executable).absolute() != python.absolute()):
         os.execv(str(python), [str(python), "-I", "-B", *sys.argv])
 
-    text = clean_text_for_speech(sys.stdin.read())
+    text = clean_text_for_speech(sys.stdin.read(), max_chars=max_chars)
     if not text:
         return
+
+    if has_kokoro and pacat:
+        try:
+            sentences = split_sentences_for_speech(text)
+            if stream_kokoro_pacat(kokoro_model, kokoro_voices, sentences, pacat, speed=speed, voice_name=args.voice):
+                return
+        except Exception as error:
+            print(f"Kokoro stream fallback ({type(error).__name__}: {error})", file=sys.stderr)
 
     if player and has_kokoro:
         try:

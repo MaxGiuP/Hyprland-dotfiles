@@ -708,6 +708,10 @@ Scope {
             QuickAgent.triggerVoiceCommand();
         }
 
+        function live(): void {
+            QuickAgent.toggleLiveVoice();
+        }
+
         function toggleWakeWord(): void {
             QuickAgent.toggleWakeWord();
         }
@@ -728,6 +732,15 @@ Scope {
 
         onPressed: {
             QuickAgent.triggerVoiceCommand();
+        }
+    }
+
+    GlobalShortcut {
+        name: "quickAgentLive"
+        description: Translation.tr("Toggle hands-free Live Voice conversation in the left sidebar")
+
+        onPressed: {
+            QuickAgent.toggleLiveVoice();
         }
     }
 
