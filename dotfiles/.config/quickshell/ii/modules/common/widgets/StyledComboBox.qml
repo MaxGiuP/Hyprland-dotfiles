@@ -2,6 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -13,7 +15,28 @@ Item {
     override default property alias contentData: combo.data
 
     property string buttonIcon: ""
+    property string buttonAppIcon: ""
     property real buttonRadius: combo.height / 2
+
+    function itemAt(idx) {
+        if (idx < 0 || !combo.model)
+            return null;
+        if (typeof combo.model.get === "function")
+            return idx < combo.model.count ? combo.model.get(idx) : null;
+        const len = combo.model.length ?? 0;
+        return idx < len ? combo.model[idx] : null;
+    }
+
+    function resolveAppIcon(rawIcon) {
+        const name = String(rawIcon ?? "").trim();
+        if (name.length === 0)
+            return "";
+        if (name.startsWith("file://") || name.startsWith("qrc:/") || name.startsWith("image://"))
+            return name;
+        if (name.startsWith("/"))
+            return "file://" + name;
+        return Quickshell.iconPath(name, true) || "";
+    }
     property color colBackground: Appearance.colors.colSecondaryContainer
     property color colBackgroundHover: Appearance.colors.colSecondaryContainerHover
     property color colBackgroundActive: Appearance.colors.colSecondaryContainerActive
@@ -85,6 +108,22 @@ Item {
         }
 
         contentItem: Item {
+            id: closedContent
+            readonly property var currentEntry: root.itemAt(combo.currentIndex)
+            readonly property string currentAppIconSource: root.resolveAppIcon(
+                (typeof currentEntry === "object" && currentEntry !== null)
+                    ? (currentEntry.appIcon ?? root.buttonAppIcon)
+                    : root.buttonAppIcon
+            )
+            readonly property string currentMaterialIcon: {
+                if (typeof currentEntry === "object" && currentEntry !== null) {
+                    if (currentEntry.icon && currentEntry.icon.length > 0)
+                        return currentEntry.icon;
+                    if (currentEntry.fallbackIcon && currentEntry.fallbackIcon.length > 0)
+                        return currentEntry.fallbackIcon;
+                }
+                return root.buttonIcon;
+            }
             implicitWidth: buttonLayout.implicitWidth
             implicitHeight: buttonLayout.implicitHeight
 
@@ -93,19 +132,21 @@ Item {
                 anchors.fill: parent
                 spacing: 8
 
+                IconImage {
+                    id: closedAppIcon
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: 20
+                    Layout.preferredHeight: 20
+                    implicitSize: 20
+                    asynchronous: true
+                    visible: closedContent.currentAppIconSource.length > 0 && status !== Image.Error
+                    source: closedContent.currentAppIconSource
+                }
+
                 MaterialSymbol {
                     Layout.alignment: Qt.AlignVCenter
-                    visible: root.buttonIcon.length > 0 || (
-                        combo.currentIndex >= 0 &&
-                        typeof combo.model[combo.currentIndex] === "object" &&
-                        (combo.model[combo.currentIndex]?.icon?.length ?? 0) > 0
-                    )
-                    text: {
-                        if (combo.currentIndex >= 0 && typeof combo.model[combo.currentIndex] === "object" && combo.model[combo.currentIndex]?.icon) {
-                            return combo.model[combo.currentIndex].icon;
-                        }
-                        return root.buttonIcon;
-                    }
+                    visible: !closedAppIcon.visible && closedContent.currentMaterialIcon.length > 0
+                    text: closedContent.currentMaterialIcon
                     iconSize: Appearance.font.pixelSize.larger
                     color: Appearance.colors.colOnSecondaryContainer
                 }
@@ -161,15 +202,37 @@ Item {
             }
 
             contentItem: RowLayout {
-                spacing: 8
+                id: delegateRow
+                readonly property var entryObj: {
+                    const direct = root.itemAt(itemDelegate.index);
+                    if (direct && typeof direct === "object")
+                        return direct;
+                    if (itemDelegate.model?.modelData && typeof itemDelegate.model.modelData === "object")
+                        return itemDelegate.model.modelData;
+                    return typeof itemDelegate.model === "object" ? itemDelegate.model : null;
+                }
+                readonly property string appIconSource: root.resolveAppIcon(entryObj?.appIcon ?? "")
+                readonly property string materialIconName: String(entryObj?.icon || entryObj?.fallbackIcon || "")
+                spacing: 10
                 anchors.leftMargin: 12
                 anchors.rightMargin: 12
+
+                IconImage {
+                    id: delegateAppIcon
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: 20
+                    Layout.preferredHeight: 20
+                    implicitSize: 20
+                    asynchronous: true
+                    visible: delegateRow.appIconSource.length > 0 && status !== Image.Error
+                    source: delegateRow.appIconSource
+                }
 
                 MaterialSymbol {
                     Layout.alignment: Qt.AlignVCenter
                     Layout.preferredHeight: Appearance.font.pixelSize.larger
-                    visible: typeof itemDelegate.model === "object" && itemDelegate.model?.icon?.length > 0
-                    text: itemDelegate.model?.icon ?? ""
+                    visible: !delegateAppIcon.visible && delegateRow.materialIconName.length > 0
+                    text: delegateRow.materialIconName
                     iconSize: Appearance.font.pixelSize.larger
                     color: itemDelegate.colText
                 }
