@@ -48,7 +48,6 @@ Item {
         {id:"agent", title:Translation.tr("Agent"), icon:"auto_awesome"},
         {id:"today", title:Translation.tr("Today"), icon:"today"},
         {id:"tasks", title:Translation.tr("Tasks"), icon:"checklist"},
-        {id:"news", title:Translation.tr("News"), icon:"newspaper"},
         {id:"tools", title:Translation.tr("Tools"), icon:"grid_view"}
     ]
     readonly property string pageTitle: {
@@ -242,6 +241,12 @@ Item {
                     buttonText: modelData.title
                     iconName: modelData.icon
                     selected: root.currentSurface === modelData.id
+                    badgeCount: (modelData.id === "agent" && typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor)
+                        ? AgentProcessMonitor.effectiveWorkingAgents
+                        : 0
+                    badgeHighlight: (modelData.id === "agent" && typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor)
+                        ? (AgentProcessMonitor.effectiveNearlyFinishedCount > 0)
+                        : false
                     readonly property string shortcutLabel: "Ctrl+" + (index + 1)
                     Accessible.description: shortcutLabel
                     ToolTip.visible: hovered
@@ -349,6 +354,21 @@ Item {
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
+
+                // Always-on Live Agents & Running Processes Telemetry Strip + Expandable Drawer
+                Loader {
+                    id: agentProcessBarLoader
+                    objectName: "agentProcessBarLoader"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    active: typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor !== null
+                    source: active ? Qt.resolvedUrl("SidebarAgentProcessBar.qml") : ""
+                    onLoaded: {
+                        if (item) {
+                            item.panelActive = Qt.binding(() => root.panelActive);
+                        }
+                    }
+                }
 
                 // Pinned Cross-Tab Live Voice & Transcript Strip when browsing other Left Sidebar tabs
                 Rectangle {
@@ -479,7 +499,6 @@ Item {
                             if (root.currentSurface === "agent") return agentPage;
                             if (root.currentSurface === "today") return todayPage;
                             if (root.currentSurface === "tasks") return tasksPage;
-                            if (root.currentSurface === "news") return newsPage;
                             return toolsPage;
                         }
                         onLoaded: {
@@ -525,23 +544,7 @@ Item {
             onQuickDraftChanged: root.drafts.today = quickDraft
             panelActive: root.panelActive
             onOpenTool: id => root.openTool(id)
-            onOpenNews: root.selectSurface("news")
             onOpenEvents: eventItem => root.openTaskView("events", eventItem)
-        }
-    }
-    Component {
-        id: newsPage
-        ScrollView {
-            id: newsView
-            contentWidth: availableWidth
-            clip: true
-            padding: 12
-            SidebarNewsCard {
-                objectName: "sidebarNews"
-                width: newsView.availableWidth
-                expanded: true
-                panelActive: root.panelActive
-            }
         }
     }
     Component {
@@ -664,27 +667,71 @@ Item {
                 GridLayout {
                     id: toolGrid
                     Layout.fillWidth: true
-                    columns: width >= 530 ? 2 : 1
+                    columns: 3
                     uniformCellWidths: true
-                    rowSpacing: 5
-                    columnSpacing: 6
+                    rowSpacing: 8
+                    columnSpacing: 8
                     Repeater {
                         id: toolButtons
                         model: toolsView.matches
-                        delegate: SidebarLaunchRow {
+                        delegate: RippleButton {
+                            id: toolTile
                             required property var modelData
                             required property int index
-                            shortcutLabel: modelData.shortcut ?? ""
+                            objectName: "tool_" + modelData.id
+                            Layout.fillWidth: true
+                            implicitHeight: 114
+                            buttonRadius: Appearance.rounding.normal
+                            colBackground: Appearance.colors.colLayer1
+                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            onClicked: root.openTool(modelData.id)
+                            onActiveFocusChanged: if (activeFocus) toolsView.reveal(toolTile)
                             Keys.onPressed: event => {
                                 if (event.modifiers === Qt.NoModifier)
                                     event.accepted = toolsView.move(index, event.key);
                             }
-                            onActiveFocusChanged: if (activeFocus) toolsView.reveal(this)
-                            objectName: "tool_" + modelData.id
-                            buttonText: modelData.title
-                            iconName: modelData.icon
-                            external: !modelData.inline
-                            onClicked: root.openTool(modelData.id)
+
+                            contentItem: Item {
+                                anchors.fill: parent
+
+                                ColumnLayout {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 10
+                                    spacing: 8
+
+                                    Rectangle {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        width: 54
+                                        height: 54
+                                        radius: 18
+                                        color: toolTile.modelData.inline
+                                            ? Appearance.colors.colSecondaryContainer
+                                            : Appearance.colors.colLayer2
+
+                                        MaterialSymbol {
+                                            anchors.centerIn: parent
+                                            text: toolTile.modelData.icon
+                                            fill: 1
+                                            iconSize: 30
+                                            color: toolTile.modelData.inline
+                                                ? Appearance.colors.colOnSecondaryContainer
+                                                : Appearance.colors.colOnLayer1
+                                        }
+                                    }
+
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: toolTile.modelData.title
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                        font.weight: Font.Medium
+                                        color: Appearance.colors.colOnLayer1
+                                        wrapMode: Text.WordWrap
+                                        maximumLineCount: 2
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -10,6 +10,8 @@ T.AbstractButton {
     property string iconName: ""
     property bool selected: false
     property bool horizontal: false
+    property int badgeCount: 0
+    property bool badgeHighlight: false
     signal stepRequested(int delta)
     implicitWidth: 68
     implicitHeight: horizontal ? 54 : 64
@@ -57,6 +59,30 @@ T.AbstractButton {
                 text: root.iconName
                 iconSize: root.horizontal ? 21 : 23
                 color: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.m3colors.m3onSurfaceVariant
+            }
+            Rectangle {
+                visible: root.badgeCount > 0
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.rightMargin: 4
+                anchors.topMargin: 1
+                implicitWidth: Math.max(15, badgeTxt.implicitWidth + 6)
+                implicitHeight: 15
+                radius: 7.5
+                color: root.badgeHighlight
+                    ? (Appearance.m3colors.darkmode ? "#4ade80" : "#15803d")
+                    : Appearance.colors.colPrimary
+
+                StyledText {
+                    id: badgeTxt
+                    anchors.centerIn: parent
+                    text: root.badgeCount > 9 ? "9+" : `${root.badgeCount}`
+                    font.pixelSize: 9
+                    font.weight: Font.Bold
+                    color: root.badgeHighlight
+                        ? (Appearance.m3colors.darkmode ? "#052e16" : "#ffffff")
+                        : Appearance.colors.colOnPrimary
+                }
             }
         }
         StyledText {
