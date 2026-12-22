@@ -141,10 +141,30 @@ ContentPage {
             id: includeWallpaper
             Layout.fillWidth: true
             Layout.minimumWidth: 0
+            spacing: 10
             palette: nativePalette.palette
             text: Translation.tr("Include current wallpaper basename (image is not exported)")
+            indicator: Rectangle {
+                implicitWidth: 22
+                implicitHeight: 22
+                x: includeWallpaper.leftPadding
+                y: parent.height / 2 - height / 2
+                radius: 6
+                color: includeWallpaper.checked ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
+                border.width: includeWallpaper.checked ? 0 : 1.5
+                border.color: Appearance.colors.colOutline
+
+                Text {
+                    visible: includeWallpaper.checked
+                    anchors.centerIn: parent
+                    text: "✓"
+                    font.pixelSize: 14
+                    font.bold: true
+                    color: Appearance.colors.colOnPrimary
+                }
+            }
             contentItem: Note {
-                leftPadding: includeWallpaper.indicator.width + 8
+                leftPadding: includeWallpaper.indicator.width + includeWallpaper.spacing
                 text: includeWallpaper.text
                 color: includeWallpaper.palette.text
             }
@@ -175,7 +195,30 @@ ContentPage {
                 background: Rectangle {
                     radius: 12
                     color: presetPicker.palette.base
+                    border.width: presetPicker.visualFocus ? 2 : 1
                     border.color: presetPicker.visualFocus ? presetPicker.palette.highlight : Qt.alpha(presetPicker.palette.mid,0.45)
+                }
+                indicator: Text {
+                    x: presetPicker.width - width - 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "▾"
+                    font.pixelSize: 15
+                    color: presetPicker.palette.text
+                }
+                contentItem: Text {
+                    leftPadding: 14
+                    rightPadding: 32
+                    text: presetPicker.displayText
+                    font: presetPicker.font
+                    color: presetPicker.palette.text
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+                popup.background: Rectangle {
+                    radius: 12
+                    color: presetPicker.palette.base
+                    border.width: 1
+                    border.color: Qt.alpha(presetPicker.palette.mid, 0.5)
                 }
             }
             RowLayout {

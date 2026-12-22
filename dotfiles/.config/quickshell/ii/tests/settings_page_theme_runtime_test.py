@@ -44,18 +44,19 @@ def fixture(r):
     put('modules/common/Config.qml', singleton + 'property bool ready:true; property var options:({accessibility:{reduceMotion:true},desktopExpansion:{}})}')
     put('modules/common/Appearance.qml', singleton + '''
 property bool dark:false
-property var m3colors: ({darkmode:dark,m3error:dark?"#ffb4ab":"#ba1a1a",m3onSurfaceVariant:dark?"#cbc5ca":"#49454e"})
-property var colors: ({colLayer0:dark?"#141313":"#fff8f7",colLayer1:dark?"#201f20":"#f4eeee",colOnLayer0:dark?"#e6e1e1":"#201a1a",colOnLayer1:dark?"#e6e1e1":"#201a1a",colSubtext:dark?"#948f94":"#79747e",colPrimary:dark?"#d0bcff":"#6750a4",colOnPrimary:dark?"#381e72":"#ffffff",colOutline:dark?"#948f94":"#79747e",colSecondaryContainer:dark?"#4d4b4d":"#e8def8",colOnSecondaryContainer:dark?"#ece6e9":"#1d192b"})
+property var m3colors: ({darkmode:dark,m3error:dark?"#ffb4ab":"#ba1a1a",m3onError:dark?"#690005":"#ffffff",m3onSurfaceVariant:dark?"#cbc5ca":"#49454e",m3surfaceContainerHigh:dark?"#2b292a":"#ece6e8",m3tertiary:dark?"#efb8c8":"#7d5260"})
+property var colors: ({colLayer0:dark?"#141313":"#fff8f7",colLayer1:dark?"#201f20":"#f4eeee",colLayer1Hover:dark?"#2a292a":"#eae4e4",colLayer2:dark?"#2b292a":"#ece6e8",colLayer2Hover:dark?"#353334":"#e2dcde",colOnLayer0:dark?"#e6e1e1":"#201a1a",colOnLayer1:dark?"#e6e1e1":"#201a1a",colSubtext:dark?"#948f94":"#79747e",colPrimary:dark?"#d0bcff":"#6750a4",colPrimaryHover:dark?"#dccbff":"#5b4595",colOnPrimary:dark?"#381e72":"#ffffff",colSecondary:dark?"#ccc2dc":"#625b71",colOutline:dark?"#948f94":"#79747e",colOutlineVariant:dark?"#49454f":"#cac4d0",colSecondaryContainer:dark?"#4d4b4d":"#e8def8",colSecondaryContainerHover:dark?"#595759":"#ddd2ee",colOnSecondaryContainer:dark?"#ece6e9":"#1d192b"})
 property var rounding:({small:8})
-property var font:({pixelSize:{small:12,smaller:12}})
+property var font:({family:{main:"Sans",title:"Sans",monospace:"Monospace",numbers:"Sans"},pixelSize:{tiny:10,smaller:12,small:13,normal:14,large:18}})
 }''')
     put('modules/common/qmldir', 'module qs.modules.common\nsingleton Translation 1.0 Translation.qml\nsingleton Config 1.0 Config.qml\nsingleton Appearance 1.0 Appearance.qml\n')
     widgets = {
         'ContentPage': 'import QtQuick\nimport QtQuick.Layouts\nFlickable {property bool forceWidth;property real baseWidth:760; default property alias items:column.data;contentHeight:column.implicitHeight;ColumnLayout{id:column;width:parent.width}}',
         'ContentSection': 'import QtQuick.Layouts\nColumnLayout {property string title;property string icon;property string description}',
         'StyledText': 'import QtQuick\nimport qs.modules.common\nText {color:Appearance.colors.colOnLayer0}',
-        'MaterialSymbol': 'import QtQuick\nText {property real iconSize:20}',
-        'RippleButton': 'import QtQuick.Controls\nButton {property bool themeBoundary:true}',
+        'StyledToolTip': 'import QtQuick\nItem {property bool themeBoundary:true;property string text;property var extraVisibleCondition:true}',
+        'MaterialSymbol': 'import QtQuick\nText {property real iconSize:20;property real fill:0}',
+        'RippleButton': 'import QtQuick\nimport QtQuick.Controls\nButton {property bool themeBoundary:true;property real buttonRadius:8;property color colBackground:"transparent";property color colBackgroundHover:"transparent";property color colBackgroundActive:"transparent";property color colBackgroundToggled:"transparent";property color colBackgroundToggledHover:"transparent";property color colRipple:"transparent";property bool toggled:false;property string buttonText:""}',
         'ConfigSwitch': 'import QtQuick.Controls\nCheckBox {property bool themeBoundary:true;property string buttonIcon}',
         'NoticeBox': 'import QtQuick.Controls\nLabel {property bool themeBoundary:true;property string materialIcon}',
     }

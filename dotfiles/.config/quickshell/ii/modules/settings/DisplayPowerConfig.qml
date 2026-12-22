@@ -340,6 +340,7 @@ ContentPage {
     }
 
     Dialog {
+        id: monitorConfirmDialog
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.max(0, Math.min(420, (parent?.width ?? 436) - 16))
@@ -349,22 +350,52 @@ ContentPage {
         focus: true
         closePolicy: Popup.CloseOnEscape
         onRejected: root.respondToMonitorPreview(false)
+        background: Rectangle {
+            radius: Appearance.rounding.normal ?? 16
+            color: Appearance.colors.colLayer1
+            border.width: 1
+            border.color: Appearance.colors.colOutlineVariant
+        }
 
         contentItem: StyledText {
             text: Translation.tr("Restoring previous settings in %1 s.").replace("%1", root.monitorPreviewSeconds)
+            color: Appearance.colors.colOnLayer1
             wrapMode: Text.Wrap
         }
-        footer: DialogButtonBox {
-            Button {
-                text: Translation.tr("Revert")
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            RippleButton {
+                implicitHeight: 36
+                implicitWidth: revertText.implicitWidth + 24
+                buttonRadius: 18
+                colBackground: Appearance.colors.colLayer2
+                colBackgroundHover: Appearance.colors.colLayer2Hover
+                onClicked: root.respondToMonitorPreview(false)
+                contentItem: StyledText {
+                    id: revertText
+                    text: Translation.tr("Revert")
+                    color: Appearance.colors.colOnLayer2
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
             }
-            Button {
-                text: Translation.tr("Keep changes")
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            RippleButton {
+                implicitHeight: 36
+                implicitWidth: keepText.implicitWidth + 24
+                buttonRadius: 18
+                colBackground: Appearance.colors.colPrimary
+                colBackgroundHover: Appearance.colors.colPrimaryHover
+                onClicked: root.respondToMonitorPreview(true)
+                contentItem: StyledText {
+                    id: keepText
+                    text: Translation.tr("Keep changes")
+                    color: Appearance.colors.colOnPrimary
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
             }
-            onAccepted: root.respondToMonitorPreview(true)
-            onRejected: root.respondToMonitorPreview(false)
         }
     }
 

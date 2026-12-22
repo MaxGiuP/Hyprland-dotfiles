@@ -63,6 +63,95 @@ Pane {
     Component.onCompleted: AudioRouting.refresh()
     Timer { interval: 5000; running: root.visible && root.panelActive && !root.editingStream; repeat: true; onTriggered: AudioRouting.refresh() }
 
+    component M3ComboBox: ComboBox {
+        id: cb
+        Layout.minimumWidth: 0
+        implicitHeight: 40
+        leftPadding: 14
+        rightPadding: 34
+        font.pixelSize: Math.round(14 * root.textScale)
+        popup.palette: root.palette
+        background: Rectangle {
+            radius: 12
+            color: Appearance.colors.colLayer1
+            border.width: cb.visualFocus ? 2 : 1
+            border.color: cb.visualFocus ? Appearance.colors.colPrimary : Qt.alpha(Appearance.colors.colOutline, 0.5)
+        }
+        indicator: Text {
+            x: cb.width - width - 12
+            anchors.verticalCenter: parent.verticalCenter
+            text: "▾"
+            font.pixelSize: 15
+            color: Appearance.colors.colOnLayer1
+        }
+        contentItem: Text {
+            text: cb.displayText
+            font: cb.font
+            color: Appearance.colors.colOnLayer1
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        popup.background: Rectangle {
+            radius: 12
+            color: Appearance.colors.colLayer1
+            border.width: 1
+            border.color: Qt.alpha(Appearance.colors.colOutline, 0.5)
+        }
+    }
+
+    component M3SpinBox: SpinBox {
+        id: sp
+        implicitHeight: 38
+        implicitWidth: 138
+        leftPadding: 38
+        rightPadding: 38
+        editable: true
+        background: Rectangle {
+            radius: 12
+            color: Appearance.colors.colLayer1
+            border.width: sp.activeFocus ? 2 : 1
+            border.color: sp.activeFocus ? Appearance.colors.colPrimary : Qt.alpha(Appearance.colors.colOutline, 0.5)
+        }
+        down.indicator: Rectangle {
+            x: 3
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30
+            height: 30
+            radius: 9
+            color: sp.down.pressed
+                ? Appearance.colors.colPrimary
+                : (Appearance.colors.colSecondaryContainer ?? Appearance.colors.colLayer0)
+            Text {
+                anchors.centerIn: parent
+                text: "−"
+                font.pixelSize: 16
+                font.bold: true
+                color: sp.down.pressed
+                    ? Appearance.colors.colOnPrimary
+                    : (Appearance.colors.colOnSecondaryContainer ?? Appearance.colors.colOnLayer1)
+            }
+        }
+        up.indicator: Rectangle {
+            x: parent.width - width - 3
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30
+            height: 30
+            radius: 9
+            color: sp.up.pressed
+                ? Appearance.colors.colPrimary
+                : (Appearance.colors.colSecondaryContainer ?? Appearance.colors.colLayer0)
+            Text {
+                anchors.centerIn: parent
+                text: "+"
+                font.pixelSize: 16
+                font.bold: true
+                color: sp.up.pressed
+                    ? Appearance.colors.colOnPrimary
+                    : (Appearance.colors.colOnSecondaryContainer ?? Appearance.colors.colOnLayer1)
+            }
+        }
+    }
+
     ScrollView {
         id: pageScroll
         objectName: "pageScroll"
@@ -91,6 +180,7 @@ Pane {
                     padding: 12
                     background: Rectangle { radius: 14; color: Appearance.colors.colLayer0; border.color: Qt.alpha(Appearance.colors.colOutline, 0.45) }
                     contentItem: ColumnLayout {
+                        spacing: 8
                         GridLayout {
                             Layout.fillWidth: true
                             columns: width < 500 * root.textScale ? 1 : 2
@@ -105,10 +195,8 @@ Pane {
                         }
                         RowLayout {
                             Layout.fillWidth: true
-                            ComboBox {
-                                Layout.minimumWidth: 0
-                                font.pixelSize: Math.round(14 * root.textScale)
-                                popup.palette: root.palette
+                            spacing: 8
+                            M3ComboBox {
                                 id: streamOutput
                                 popup.onVisibleChanged: root.editingStream = popup.visible
                                 objectName: "streamOutput_" + streamRow.modelData.index
@@ -118,11 +206,10 @@ Pane {
                                 Accessible.name: Translation.tr("Output for ") + streamRow.modelData.label
                                 onActivated: index => AudioRouting.route(streamRow.modelData.index, root.sinkNames[index])
                             }
-                            SpinBox {
+                            M3SpinBox {
                                 id: streamVolume
                                 objectName: "streamVolume_" + streamRow.modelData.index
                                 from: 0; to: 154; value: streamRow.modelData.percent
-                                editable: true
                                 Accessible.name: Translation.tr("Application volume percent")
                                 onValueModified: AudioRouting.volume(streamRow.modelData.index, value)
                             }
@@ -173,17 +260,30 @@ Pane {
                     spacing: 10
                     SettingsPageLabel { heading: true; Layout.topMargin: 0; text: root.editingId ? Translation.tr("Edit scene") : Translation.tr("Create scene") }
                     TextField {
-                font.pixelSize: Math.round(14 * root.textScale)
-                id: sceneName
-                objectName: "sceneName"
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Scene name")
-                Accessible.name: placeholderText }
-                   SettingsPageLabel { text: Translation.tr("Default output")
-            }
-                    ComboBox { Layout.minimumWidth: 0; font.pixelSize: Math.round(14 * root.textScale); popup.palette: root.palette; id: sceneOutput; objectName: "sceneOutput"; Layout.fillWidth: true; model: root.sinkNames; Accessible.name: Translation.tr("Scene default output") }
+                        id: sceneName
+                        objectName: "sceneName"
+                        Layout.fillWidth: true
+                        implicitHeight: 42
+                        leftPadding: 13
+                        rightPadding: 13
+                        color: Appearance.colors.colOnLayer1
+                        placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
+                        selectionColor: Appearance.colors.colPrimary
+                        selectedTextColor: Appearance.colors.colOnPrimary
+                        font.pixelSize: Math.round(14 * root.textScale)
+                        placeholderText: Translation.tr("Scene name")
+                        Accessible.name: placeholderText
+                        background: Rectangle {
+                            radius: 12
+                            color: Appearance.colors.colLayer1
+                            border.width: sceneName.activeFocus ? 2 : 1
+                            border.color: sceneName.activeFocus ? Appearance.colors.colPrimary : Qt.alpha(Appearance.colors.colOutline, 0.5)
+                        }
+                    }
+                    SettingsPageLabel { text: Translation.tr("Default output") }
+                    M3ComboBox { id: sceneOutput; objectName: "sceneOutput"; Layout.fillWidth: true; model: root.sinkNames; Accessible.name: Translation.tr("Scene default output") }
                     SettingsPageLabel { text: Translation.tr("Effects preset (optional)") }
-                    ComboBox { Layout.minimumWidth: 0; font.pixelSize: Math.round(14 * root.textScale); popup.palette: root.palette; id: scenePreset; Layout.fillWidth: true; model: [""].concat(AudioRouting.effects.presets ?? []); enabled: AudioRouting.effects.available; Accessible.name: Translation.tr("Scene effects preset") }
+                    M3ComboBox { id: scenePreset; Layout.fillWidth: true; model: [""].concat(AudioRouting.effects.presets ?? []); enabled: AudioRouting.effects.available; Accessible.name: Translation.tr("Scene effects preset") }
                     Repeater {
                         model: root.draftRoutes
                         delegate: ColumnLayout {
@@ -195,8 +295,9 @@ Pane {
                             GridLayout {
                                 Layout.fillWidth: true
                                 columns: width < 500 * root.textScale ? 1 : 3
-                                ComboBox { Layout.minimumWidth: 0; font.pixelSize: Math.round(14 * root.textScale); popup.palette: root.palette; Layout.fillWidth: true; model: root.sinkNames; currentIndex: root.sinkNames.indexOf(draftRow.modelData.sink); Accessible.name: Translation.tr("Saved application output"); onActivated: root.updateRoute(draftRow.index, "sink", currentText) }
-                                SpinBox { from: 0; to: 154; editable: true; value: draftRow.modelData.volume ?? 100; Accessible.name: Translation.tr("Saved volume percent"); onValueModified: root.updateRoute(draftRow.index, "volume", value) }
+                                columnSpacing: 8
+                                M3ComboBox { Layout.fillWidth: true; model: root.sinkNames; currentIndex: root.sinkNames.indexOf(draftRow.modelData.sink); Accessible.name: Translation.tr("Saved application output"); onActivated: root.updateRoute(draftRow.index, "sink", currentText) }
+                                M3SpinBox { from: 0; to: 154; value: draftRow.modelData.volume ?? 100; Accessible.name: Translation.tr("Saved volume percent"); onValueModified: root.updateRoute(draftRow.index, "volume", value) }
                                 SettingsPageButton { text: Translation.tr("Remove route"); onClicked: root.draftRoutes = root.draftRoutes.filter((r,i) => i !== draftRow.index) }
                             }
                         }
@@ -214,14 +315,15 @@ Pane {
                     readonly property var availableProfiles: profiles.filter(p => p.available !== "no").map(p => p.name)
                     Layout.fillWidth: true
                     SettingsPageLabel { text: cardRow.modelData.name }
-                    ComboBox { Layout.minimumWidth: 0; font.pixelSize: Math.round(14 * root.textScale); popup.palette: root.palette; objectName: "profile_" + cardRow.modelData.name; Layout.fillWidth: true; model: cardRow.availableProfiles; currentIndex: model.indexOf(typeof cardRow.modelData.active_profile === "object" ? cardRow.modelData.active_profile.name : cardRow.modelData.active_profile); Accessible.name: Translation.tr("Device profile"); onActivated: AudioRouting.profile(cardRow.modelData.name,currentText) }
+                    M3ComboBox { objectName: "profile_" + cardRow.modelData.name; Layout.fillWidth: true; model: cardRow.availableProfiles; currentIndex: model.indexOf(typeof cardRow.modelData.active_profile === "object" ? cardRow.modelData.active_profile.name : cardRow.modelData.active_profile); Accessible.name: Translation.tr("Device profile"); onActivated: AudioRouting.profile(cardRow.modelData.name,currentText) }
                 }
             }
             SettingsPageLabel { heading: true; text: Translation.tr("EasyEffects") }
             SettingsPageLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: !AudioRouting.effects.available ? Translation.tr("Unavailable: install EasyEffects to enable output presets.") : !(AudioRouting.effects.presets ?? []).length ? Translation.tr("No output presets found. Save an output preset in EasyEffects first.") : Translation.tr("Preset readback: ") + (AudioRouting.effects.currentPreset ?? Translation.tr("unavailable — applying will report an unverified result")) }
             RowLayout {
                 Layout.fillWidth: true
-                ComboBox { Layout.minimumWidth: 0; font.pixelSize: Math.round(14 * root.textScale); popup.palette: root.palette; id: effectPreset; Layout.fillWidth: true; model: AudioRouting.effects.presets ?? []; enabled: AudioRouting.effects.available; Accessible.name: Translation.tr("EasyEffects output preset") }
+                spacing: 8
+                M3ComboBox { id: effectPreset; Layout.fillWidth: true; model: AudioRouting.effects.presets ?? []; enabled: AudioRouting.effects.available; Accessible.name: Translation.tr("EasyEffects output preset") }
                 SettingsPageButton { highlighted: true; objectName: "applyEffects"; text: Translation.tr("Load preset"); enabled: AudioRouting.effects.available && effectPreset.currentIndex >= 0 && !AudioRouting.busy; onClicked: AudioRouting.preset(effectPreset.currentText) }
             }
             Item { Layout.preferredHeight: 20 }

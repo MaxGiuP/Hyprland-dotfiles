@@ -128,9 +128,13 @@ ApplicationWindow {
     }
 
     Connections {
-        target: GlobalStates
+        target: typeof GlobalStates !== "undefined" ? GlobalStates : null
+        enabled: target !== null
+        ignoreUnknownSignals: true
 
         function onSettingsNavigationSerialChanged() {
+            if (typeof GlobalStates === "undefined" || !GlobalStates)
+                return
             root.applyNavigation(
                 GlobalStates.settingsPageRequest,
                 GlobalStates.settingsSubTabRequest,
@@ -245,8 +249,11 @@ ApplicationWindow {
                         opacity: 0.45
                     }
 
-                    Item {
+                    Control {
                         id: pageStack
+                        padding: 0
+                        background: null
+                        palette: root.palette
                         clip: true
                         Layout.fillWidth: true
                         Layout.fillHeight: true

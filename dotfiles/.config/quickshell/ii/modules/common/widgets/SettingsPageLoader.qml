@@ -27,6 +27,8 @@ Loader {
     }
     function prepareLoadedPage(item) {
         if (item && "settingsHost" in item) item.settingsHost = host
+        if (item && host && item.palette !== undefined && host.palette !== undefined)
+            item.palette = Qt.binding(() => root.host.palette)
     }
     function syncPageActivity(item, shown) {
         if ("pageActive" in item) item.pageActive = shown

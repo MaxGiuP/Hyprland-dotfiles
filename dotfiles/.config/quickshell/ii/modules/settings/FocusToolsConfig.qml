@@ -36,10 +36,15 @@ ContentPage {
                     required property int modelData
                     objectName: "quietFor_" + modelData
                     implicitWidth: 126
-                    implicitHeight: 44
+                    implicitHeight: 42
+                    buttonRadius: 14
+                    colBackground: Appearance.colors.colSecondaryContainer
+                    colBackgroundHover: Appearance.colors.colSecondaryContainerHover ?? Appearance.colors.colLayer1Hover ?? Appearance.colors.colSecondaryContainer
                     onClicked: DndController.startFor(modelData)
                     contentItem: StyledText {
                         text: Translation.tr("%1 minutes").arg(modelData)
+                        color: Appearance.colors.colOnSecondaryContainer
+                        font.weight: Font.Medium
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -52,13 +57,35 @@ ContentPage {
             color: Appearance.colors.colPrimary
         }
         RippleButton {
+            id: endQuietBtn
             objectName: "cancelAutomaticQuiet"
             implicitWidth: 250
-            implicitHeight: 44
+            implicitHeight: 42
+            buttonRadius: 14
             enabled: DndController.quiet
+            colBackground: DndController.quiet
+                ? Appearance.colors.colPrimary
+                : (Appearance.colors.colLayer2 ?? Appearance.colors.colLayer1)
+            colBackgroundHover: DndController.quiet
+                ? (Appearance.colors.colPrimaryHover ?? Appearance.colors.colPrimary)
+                : (Appearance.colors.colLayer2Hover ?? Appearance.colors.colLayer1)
             onClicked: DndController.cancelCurrent()
+            Rectangle {
+                visible: !endQuietBtn.enabled
+                anchors.fill: parent
+                radius: 14
+                z: -1
+                color: Appearance.colors.colLayer1
+                border.width: 1
+                border.color: Qt.alpha(Appearance.colors.colOutline, 0.35)
+            }
             contentItem: StyledText {
                 text: Translation.tr("End automatic quiet mode")
+                color: DndController.quiet
+                    ? Appearance.colors.colOnPrimary
+                    : Appearance.colors.colOnLayer1
+                opacity: endQuietBtn.enabled ? 1.0 : 0.65
+                font.weight: Font.Medium
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
             }

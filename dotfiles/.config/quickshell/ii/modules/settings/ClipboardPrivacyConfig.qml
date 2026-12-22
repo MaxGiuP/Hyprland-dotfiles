@@ -50,7 +50,60 @@ Pane {
         radius: 12
         color: Appearance.colors.colLayer1
         border.width: parent.activeFocus ? 2 : 1
-        border.color: parent.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colOutline
+        border.color: parent.activeFocus ? Appearance.colors.colPrimary : Qt.alpha(Appearance.colors.colOutline, 0.5)
+    }
+
+    component M3SpinBox: SpinBox {
+        id: sp
+        implicitHeight: 38
+        implicitWidth: 148
+        leftPadding: 38
+        rightPadding: 38
+        editable: true
+        background: Rectangle {
+            radius: 12
+            color: Appearance.colors.colLayer1
+            border.width: sp.activeFocus ? 2 : 1
+            border.color: sp.activeFocus ? Appearance.colors.colPrimary : Qt.alpha(Appearance.colors.colOutline, 0.5)
+        }
+        down.indicator: Rectangle {
+            x: 3
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30
+            height: 30
+            radius: 9
+            color: sp.down.pressed
+                ? Appearance.colors.colPrimary
+                : (Appearance.colors.colSecondaryContainer ?? Appearance.colors.colLayer0)
+            Text {
+                anchors.centerIn: parent
+                text: "−"
+                font.pixelSize: 16
+                font.bold: true
+                color: sp.down.pressed
+                    ? Appearance.colors.colOnPrimary
+                    : (Appearance.colors.colOnSecondaryContainer ?? Appearance.colors.colOnLayer1)
+            }
+        }
+        up.indicator: Rectangle {
+            x: parent.width - width - 3
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30
+            height: 30
+            radius: 9
+            color: sp.up.pressed
+                ? Appearance.colors.colPrimary
+                : (Appearance.colors.colSecondaryContainer ?? Appearance.colors.colLayer0)
+            Text {
+                anchors.centerIn: parent
+                text: "+"
+                font.pixelSize: 16
+                font.bold: true
+                color: sp.up.pressed
+                    ? Appearance.colors.colOnPrimary
+                    : (Appearance.colors.colOnSecondaryContainer ?? Appearance.colors.colOnLayer1)
+            }
+        }
     }
 
     ScrollView {
@@ -73,19 +126,40 @@ Pane {
                 id: captureSwitch
                 objectName: "pauseCapture"
                 Layout.fillWidth: true
+                implicitHeight: Math.max(32, switchTxt.implicitHeight + 8)
+                spacing: 12
                 font.pixelSize: Math.round(15 * root.textScale)
                 font.weight: Font.Medium
-                palette.dark: Appearance.colors.colPrimary
-                palette.midlight: Qt.alpha(Appearance.colors.colOutline, 0.42)
                 text: Translation.tr("Pause new clipboard capture")
+                indicator: Rectangle {
+                    implicitWidth: 46
+                    implicitHeight: 26
+                    x: captureSwitch.leftPadding
+                    y: parent.height / 2 - height / 2
+                    radius: 13
+                    color: captureSwitch.checked ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
+                    border.width: captureSwitch.checked ? 0 : 2
+                    border.color: Appearance.colors.colOutline
+
+                    Rectangle {
+                        width: captureSwitch.checked ? 18 : 14
+                        height: width
+                        radius: width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: captureSwitch.checked ? parent.width - width - 4 : 6
+                        color: captureSwitch.checked ? Appearance.colors.colOnPrimary : Appearance.colors.colOutline
+                        Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    }
+                }
                 contentItem: Text {
+                    id: switchTxt
                     leftPadding: captureSwitch.mirrored ? 0 : captureSwitch.indicator.width + captureSwitch.spacing
                     rightPadding: captureSwitch.mirrored ? captureSwitch.indicator.width + captureSwitch.spacing : 0
                     text: captureSwitch.text
                     font: captureSwitch.font
                     wrapMode: Text.Wrap
                     verticalAlignment: Text.AlignVCenter
-                    color: captureSwitch.palette.windowText
+                    color: Appearance.colors.colOnLayer1
                 }
                 checked: ClipboardPrivacy.preferences.paused ?? false
                 onClicked: ClipboardPrivacy.setPreference("paused", checked)
@@ -113,10 +187,12 @@ Pane {
             GridLayout {
                 Layout.fillWidth: true
                 columns: pageScroll.availableWidth < 620 * root.textScale ? 2 : 4
+                columnSpacing: 10
+                rowSpacing: 8
                 SettingsPageLabel { text: Translation.tr("Maximum entries") }
-                SpinBox { id: maxEntries; objectName: "maxEntries"; from: 0; to: 100000; editable: true; value: ClipboardPrivacy.preferences.maxEntries ?? 0; Accessible.name: Translation.tr("Maximum unpinned entries") }
+                M3SpinBox { id: maxEntries; objectName: "maxEntries"; from: 0; to: 100000; value: ClipboardPrivacy.preferences.maxEntries ?? 0; Accessible.name: Translation.tr("Maximum unpinned entries") }
                 SettingsPageLabel { text: Translation.tr("Age in days") }
-                SpinBox { id: maxAge; from: 0; to: 36500; editable: true; value: ClipboardPrivacy.preferences.maxAgeDays ?? 0; Accessible.name: Translation.tr("Maximum age in days") }
+                M3SpinBox { id: maxAge; from: 0; to: 36500; value: ClipboardPrivacy.preferences.maxAgeDays ?? 0; Accessible.name: Translation.tr("Maximum age in days") }
             }
             GridLayout {
                 Layout.fillWidth: true
