@@ -355,6 +355,7 @@ Item {
                     objectName: "crossTabLiveVoiceStrip"
                     visible: QuickAgent.liveVoiceActive && (root.currentSurface !== "agent" || root.currentSubpage !== "" || root.quickToolsOpen)
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     implicitHeight: 38
                     color: Appearance.colors.colTertiaryContainer
 
@@ -366,6 +367,7 @@ Item {
 
                         RippleButton {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             implicitHeight: 30
                             buttonRadius: 8
                             colBackground: "transparent"
@@ -401,12 +403,13 @@ Item {
 
                                 StyledText {
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     text: QuickAgent.voicePartialText.length > 0
                                         ? `${QuickAgent.voicePartialText}▍`
                                         : (QuickAgent.speaking && QuickAgent.liveAssistantPreview.length > 0
                                             ? QuickAgent.liveAssistantPreview
                                             : (QuickAgent.lastTranscribedText.length > 0
-                                                ? `“${QuickAgent.lastTranscribedText}”`
+                                                ? QuickAgent.lastTranscribedText
                                                 : Translation.tr("Gemini 4 Live active · Tap to view")))
                                     font.pixelSize: Appearance.font.pixelSize.smaller
                                     font.weight: Font.Medium

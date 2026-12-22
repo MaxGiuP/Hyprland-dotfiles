@@ -14,30 +14,46 @@ FocusScope {
     objectName: "voiceAgentPage"
     focus: true
     activeFocusOnTab: true
+    clip: true
 
     property bool modelPickerOpen: false
     property bool geminiDrawerOpen: false
     property bool apiKeyEditOpen: false
     property int copiedMessageIndex: -1
+    property string copiedCodeKey: ""
     property string correctingHeardText: ""
     property bool correctionBarOpen: false
     property bool liveStageCompact: false
-    property bool idleTranscriptDismissed: false
     property real orbPulsePhase: 0.0
 
     function focusActiveItem() {
         promptInput.forceActiveFocus();
     }
 
+    function compactModelLabel(raw) {
+        const s = String(raw || "").trim();
+        if (!s)
+            return "Auto";
+        return s
+            .replace(/^Gemini\s+/i, "")
+            .replace(/\s*\(Smart Router\)/i, "")
+            .replace(/\s*\(Medium\)/i, " · Med")
+            .replace(/\s*\(Minimal\)/i, "")
+            .replace(/\s*\(API\)/i, " ⚡");
+    }
+
     Timer {
         id: copiedResetTimer
         interval: 1400
-        onTriggered: root.copiedMessageIndex = -1
+        onTriggered: {
+            root.copiedMessageIndex = -1;
+            root.copiedCodeKey = "";
+        }
     }
 
     Timer {
         id: scrollBottomTimer
-        interval: 30
+        interval: 35
         onTriggered: {
             if (messagesFlickable.contentHeight > messagesFlickable.height) {
                 messagesFlickable.contentY = messagesFlickable.contentHeight - messagesFlickable.height;
@@ -61,17 +77,11 @@ FocusScope {
             scrollBottomTimer.restart();
         }
         function onVoicePartialTextChanged() {
-            if (QuickAgent.voicePartialText.length > 0) {
-                root.idleTranscriptDismissed = false;
-            }
             if (QuickAgent.messages.length > 0) {
                 scrollBottomTimer.restart();
             }
         }
         function onLastTranscribedTextChanged() {
-            if (QuickAgent.lastTranscribedText.length > 0) {
-                root.idleTranscriptDismissed = false;
-            }
             scrollBottomTimer.restart();
         }
     }
@@ -82,179 +92,58 @@ FocusScope {
         switch (QuickAgent.livePhase) {
         case "connecting":
             return isTr
-                ? Translation.tr("Connecting Live Translate (%1)…").arg(trLang)
-                : Translation.tr("Connecting to Gemini 4 Live…");
+                ? Translation.tr("Connecting Translate (%1)…").arg(trLang)
+                : Translation.tr("Connecting Gemini 4 Live…");
         case "speaking":
             return isTr
-                ? Translation.tr("Translating aloud → %1 · Tap orb to interrupt").arg(trLang)
-                : Translation.tr("Speaking (%1) · Speak or tap orb to interrupt").arg(QuickAgent.liveVoiceName);
+                ? Translation.tr("Translating → %1 · Tap orb to interrupt").arg(trLang)
+                : Translation.tr("Speaking (%1) · Tap orb to interrupt").arg(QuickAgent.liveVoiceName);
         case "transcribing":
-            return Translation.tr("Transcribing your speech…");
+            return Translation.tr("Transcribing speech…");
         case "thinking":
             return QuickAgent.statusText || Translation.tr("Thinking…");
         case "muted":
-            return Translation.tr("Mic muted · Tap orb or mic to resume");
+            return Translation.tr("Muted · Tap orb or mic to resume");
         case "listening":
             return isTr
-                ? Translation.tr("Listening · Translating live → %1").arg(trLang)
-                : Translation.tr("Listening (%1)… Speak naturally").arg(QuickAgent.liveVoiceName);
+                ? Translation.tr("Listening · Translating → %1").arg(trLang)
+                : Translation.tr("Listening (%1) · Speak naturally").arg(QuickAgent.liveVoiceName);
         default:
             return isTr
-                ? Translation.tr("Gemini 4 Live Translate (%1) ready").arg(trLang)
+                ? Translation.tr("Live Translate · %1").arg(trLang)
                 : Translation.tr("Gemini 4 Live · %1").arg(QuickAgent.liveVoiceName);
         }
     }
 
-    ColumnLayout {
+    Rectangle {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 10
+        color: Appearance.colors.colLayer1
+    }
 
-        // === HEADER ===
+    ColumnLayout {
+        id: mainColumn
+        anchors.fill: parent
+        anchors.margins: 10
+        spacing: 8
+
+        // === 1. COMPACT SINGLE-ROW TOOLBAR (Model Picker + 4 Clean Action Icons) ===
         RowLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: 6
 
-            Rectangle {
-                width: 34
-                height: 34
-                radius: 17
-                color: QuickAgent.liveVoiceActive
-                    ? Appearance.colors.colTertiary
-                    : (QuickAgent.voiceListening
-                        ? Appearance.colors.colTertiary
-                        : (QuickAgent.running
-                            ? Appearance.colors.colPrimary
-                            : Appearance.colors.colPrimaryContainer))
-
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: QuickAgent.liveVoiceActive
-                        ? "record_voice_over"
-                        : ((QuickAgent.voiceListening || QuickAgent.voiceTranscribing) ? "graphic_eq" : "auto_awesome")
-                    fill: 1
-                    iconSize: 19
-                    color: (QuickAgent.liveVoiceActive || QuickAgent.voiceListening)
-                        ? Appearance.colors.colOnTertiary
-                        : (QuickAgent.running
-                            ? Appearance.colors.colOnPrimary
-                            : Appearance.colors.colOnPrimaryContainer)
-                }
-            }
-
-            ColumnLayout {
+            // Model selector chip
+            RippleButton {
+                id: modelSelectorBtn
                 Layout.fillWidth: true
-                spacing: 0
-
-                RowLayout {
-                    spacing: 6
-
-                    StyledText {
-                        text: QuickAgent.liveVoiceActive
-                            ? (QuickAgent.liveSessionMode === "translate"
-                                ? Translation.tr("Live Translate")
-                                : Translation.tr("Live Voice"))
-                            : Translation.tr("Voice Agent")
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.DemiBold
-                        color: Appearance.colors.colOnLayer0
-                    }
-
-                    Rectangle {
-                        visible: QuickAgent.liveVoiceActive
-                        implicitHeight: 18
-                        implicitWidth: liveTimerLabel.implicitWidth + 12
-                        radius: 9
-                        color: Appearance.colors.colTertiaryContainer
-
-                        StyledText {
-                            id: liveTimerLabel
-                            anchors.centerIn: parent
-                            text: QuickAgent.liveCallDurationText
-                            font.family: Appearance.font.family.monospace
-                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                            font.weight: Font.DemiBold
-                            color: Appearance.colors.colOnTertiaryContainer
-                        }
-                    }
-                }
-
-                StyledText {
-                    text: QuickAgent.liveVoiceActive
-                        ? root.livePhaseTitle
-                        : (QuickAgent.voiceListening
-                            ? Translation.tr("Listening…")
-                            : (QuickAgent.voiceTranscribing
-                                ? Translation.tr("Transcribing…")
-                                : (QuickAgent.running
-                                    ? (QuickAgent.statusText || Translation.tr("Working…"))
-                                    : (QuickAgent.learnedVoiceSamples > 0 || QuickAgent.learnedCorrections > 0 || QuickAgent.learnedAliases > 0
-                                        ? Translation.tr("Adaptive · %1 samples · %2 learned").arg(QuickAgent.learnedVoiceSamples).arg(QuickAgent.learnedCorrections + QuickAgent.learnedAliases)
-                                        : Translation.tr('Say "Hey Agent" or start Live Voice')))))
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: (QuickAgent.liveVoiceActive || QuickAgent.running || QuickAgent.voiceListening || QuickAgent.voiceTranscribing)
-                        ? Appearance.colors.colPrimary
-                        : Appearance.colors.colSubtext
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
-                }
-            }
-
-            // Live Voice Call toggle pill
-            RippleButton {
-                objectName: "liveVoiceHeaderToggle"
-                implicitHeight: 28
-                implicitWidth: liveHeaderPillRow.implicitWidth + 14
-                buttonRadius: 14
-                colBackground: QuickAgent.liveVoiceActive
-                    ? Appearance.colors.colErrorContainer
-                    : Appearance.colors.colTertiaryContainer
-                colBackgroundHover: QuickAgent.liveVoiceActive
-                    ? Appearance.colors.colErrorContainer
-                    : Appearance.colors.colTertiaryContainer
-                onClicked: QuickAgent.toggleLiveVoice()
-
-                contentItem: RowLayout {
-                    id: liveHeaderPillRow
-                    anchors.centerIn: parent
-                    spacing: 4
-
-                    MaterialSymbol {
-                        text: QuickAgent.liveVoiceActive ? "call_end" : "graphic_eq"
-                        fill: 1
-                        iconSize: 15
-                        color: QuickAgent.liveVoiceActive
-                            ? Appearance.colors.colOnErrorContainer
-                            : Appearance.colors.colOnTertiaryContainer
-                    }
-
-                    StyledText {
-                        text: QuickAgent.liveVoiceActive
-                            ? Translation.tr("End")
-                            : Translation.tr("Live")
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                        font.weight: Font.DemiBold
-                        color: QuickAgent.liveVoiceActive
-                            ? Appearance.colors.colOnErrorContainer
-                            : Appearance.colors.colOnTertiaryContainer
-                    }
-                }
-                StyledToolTip {
-                    text: QuickAgent.liveVoiceActive
-                        ? Translation.tr("End Live Voice conversation (Super+Ctrl+Alt+A)")
-                        : Translation.tr("Start hands-free Live Voice conversation (Super+Ctrl+Alt+A)")
-                }
-            }
-
-            // Model selector pill
-            RippleButton {
-                implicitHeight: 28
-                implicitWidth: modelPillRow.implicitWidth + 14
-                buttonRadius: 14
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: 205
+                implicitHeight: 32
+                buttonRadius: 16
                 colBackground: root.modelPickerOpen
                     ? Appearance.colors.colSecondaryContainer
-                    : Appearance.colors.colLayer1
-                colBackgroundHover: Appearance.colors.colLayer1Hover
+                    : Appearance.colors.colLayer2
+                colBackgroundHover: Appearance.colors.colLayer2Hover
                 onClicked: {
                     root.modelPickerOpen = !root.modelPickerOpen;
                     if (root.modelPickerOpen) {
@@ -266,45 +155,65 @@ FocusScope {
                 }
 
                 contentItem: RowLayout {
-                    id: modelPillRow
-                    anchors.centerIn: parent
-                    spacing: 3
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 8
+                    spacing: 5
+
+                    MaterialSymbol {
+                        text: QuickAgent.selectedModel === "auto" ? "auto_awesome" : "bolt"
+                        fill: 1
+                        iconSize: 15
+                        color: root.modelPickerOpen
+                            ? Appearance.colors.colOnSecondaryContainer
+                            : Appearance.colors.colPrimary
+                    }
 
                     StyledText {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: QuickAgent.selectedModel === "auto"
-                            ? (QuickAgent.running || QuickAgent.messages.length > 0
-                                ? `Auto · ${QuickAgent.activeModelLabel}`
-                                : "Auto")
-                            : QuickAgent.modelLabelFor(QuickAgent.selectedModel)
+                            ? ((QuickAgent.running || QuickAgent.messages.length > 0) && QuickAgent.activeModelLabel !== "Auto"
+                                ? `Auto · ${root.compactModelLabel(QuickAgent.activeModelLabel)}`
+                                : "Auto Router")
+                            : root.compactModelLabel(QuickAgent.modelLabelFor(QuickAgent.selectedModel))
                         font.pixelSize: Appearance.font.pixelSize.smaller
-                        font.weight: Font.Medium
+                        font.weight: Font.DemiBold
                         color: root.modelPickerOpen
                             ? Appearance.colors.colOnSecondaryContainer
                             : Appearance.colors.colOnLayer1
                         elide: Text.ElideRight
-                        Layout.maximumWidth: 92
                     }
 
                     MaterialSymbol {
                         text: root.modelPickerOpen ? "expand_less" : "expand_more"
-                        iconSize: 15
+                        iconSize: 16
                         color: root.modelPickerOpen
                             ? Appearance.colors.colOnSecondaryContainer
                             : Appearance.colors.colSubtext
                     }
                 }
+
+                StyledToolTip {
+                    text: Translation.tr("Select model or Auto Smart Router")
+                }
             }
 
-            // Inline Gemini API & Live Voice Tuning drawer button
+            Item {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+            }
+
+            // Voice & Gemini API Settings toggle
             RippleButton {
                 objectName: "geminiApiTuningButton"
-                implicitWidth: 28
-                implicitHeight: 28
-                buttonRadius: 14
+                implicitWidth: 30
+                implicitHeight: 30
+                buttonRadius: 15
                 colBackground: root.geminiDrawerOpen
                     ? Appearance.colors.colSecondaryContainer
-                    : Appearance.colors.colLayer1
-                colBackgroundHover: Appearance.colors.colLayer1Hover
+                    : Appearance.colors.colLayer2
+                colBackgroundHover: Appearance.colors.colLayer2Hover
                 onClicked: {
                     root.geminiDrawerOpen = !root.geminiDrawerOpen;
                     if (root.geminiDrawerOpen) {
@@ -328,8 +237,8 @@ FocusScope {
                     Rectangle {
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.rightMargin: 3
-                        anchors.topMargin: 3
+                        anchors.rightMargin: 4
+                        anchors.topMargin: 4
                         width: 6
                         height: 6
                         radius: 3
@@ -341,49 +250,22 @@ FocusScope {
 
                 StyledToolTip {
                     text: QuickAgent.geminiApiConfigured
-                        ? Translation.tr("Gemini API & Live Voice settings (%1)").arg(QuickAgent.geminiApiMaskedKey || "Connected")
-                        : Translation.tr("Configure Gemini API key & Live Voice settings")
+                        ? Translation.tr("Voice, Translate & Gemini API settings (%1)").arg(QuickAgent.geminiApiMaskedKey || "Connected")
+                        : Translation.tr("Configure Gemini API & Voice settings")
                 }
             }
 
-            // Wake word toggle
+            // Spoken reply / Stop speaking
             RippleButton {
-                implicitWidth: 28
-                implicitHeight: 28
-                buttonRadius: 14
-                colBackground: QuickAgent.wakeWordEnabled
-                    ? Appearance.colors.colPrimaryContainer
-                    : Appearance.colors.colLayer1
-                colBackgroundHover: QuickAgent.wakeWordEnabled
-                    ? Appearance.colors.colPrimaryContainer
-                    : Appearance.colors.colLayer1Hover
-                onClicked: QuickAgent.toggleWakeWord()
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: QuickAgent.wakeWordEnabled ? "hearing" : "hearing_disabled"
-                    iconSize: 16
-                    color: QuickAgent.wakeWordEnabled
-                        ? Appearance.colors.colOnPrimaryContainer
-                        : Appearance.colors.colSubtext
-                }
-                StyledToolTip {
-                    text: QuickAgent.wakeWordEnabled
-                        ? Translation.tr('Hands-free "Hey Agent" wake word: On')
-                        : Translation.tr('Hands-free "Hey Agent" wake word: Off')
-                }
-            }
-
-            // Voice reply / Stop speaking
-            RippleButton {
-                implicitWidth: 28
-                implicitHeight: 28
-                buttonRadius: 14
+                implicitWidth: 30
+                implicitHeight: 30
+                buttonRadius: 15
                 colBackground: QuickAgent.speaking
                     ? Appearance.colors.colErrorContainer
-                    : Appearance.colors.colLayer1
+                    : Appearance.colors.colLayer2
                 colBackgroundHover: QuickAgent.speaking
                     ? Appearance.colors.colErrorContainer
-                    : Appearance.colors.colLayer1Hover
+                    : Appearance.colors.colLayer2Hover
                 onClicked: QuickAgent.speaking ? QuickAgent.stopSpeaking() : QuickAgent.toggleVoiceReply()
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
@@ -400,41 +282,43 @@ FocusScope {
                     text: QuickAgent.speaking
                         ? Translation.tr("Stop speaking")
                         : (QuickAgent.voiceReplyEnabled
-                            ? Translation.tr("Spoken voice replies: On")
-                            : Translation.tr("Spoken voice replies: Muted"))
+                            ? Translation.tr("Spoken replies: On")
+                            : Translation.tr("Spoken replies: Muted"))
                 }
             }
 
             // New chat
             RippleButton {
-                visible: QuickAgent.messages.length > 0
-                implicitWidth: 28
-                implicitHeight: 28
-                buttonRadius: 14
-                colBackground: Appearance.colors.colLayer1
-                colBackgroundHover: Appearance.colors.colLayer1Hover
+                implicitWidth: 30
+                implicitHeight: 30
+                buttonRadius: 15
+                enabled: QuickAgent.messages.length > 0 || QuickAgent.running
+                colBackground: Appearance.colors.colLayer2
+                colBackgroundHover: Appearance.colors.colLayer2Hover
                 onClicked: {
                     QuickAgent.newChat();
                     promptInput.forceActiveFocus();
                 }
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
-                    text: "add"
-                    iconSize: 17
-                    color: Appearance.colors.colOnLayer1
+                    text: "edit_square"
+                    iconSize: 15
+                    color: (QuickAgent.messages.length > 0 || QuickAgent.running)
+                        ? Appearance.colors.colOnLayer1
+                        : Appearance.colors.colSubtext
                 }
                 StyledToolTip {
                     text: Translation.tr("New conversation")
                 }
             }
 
-            // Open in terminal
+            // Continue in terminal
             RippleButton {
-                implicitWidth: 28
-                implicitHeight: 28
-                buttonRadius: 14
-                colBackground: Appearance.colors.colLayer1
-                colBackgroundHover: Appearance.colors.colLayer1Hover
+                implicitWidth: 30
+                implicitHeight: 30
+                buttonRadius: 15
+                colBackground: Appearance.colors.colLayer2
+                colBackgroundHover: Appearance.colors.colLayer2Hover
                 onClicked: QuickAgent.openInTerminal()
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
@@ -448,15 +332,16 @@ FocusScope {
             }
         }
 
-        // === INLINE MODEL PICKER ===
+        // === 2A. POPOVER: MODEL PICKER ===
         Rectangle {
             visible: root.modelPickerOpen
             Layout.fillWidth: true
-            implicitHeight: Math.min(200, modelPickerList.contentHeight + 12)
+            Layout.minimumWidth: 0
+            implicitHeight: Math.min(210, modelPickerList.contentHeight + 12)
             radius: Appearance.rounding.normal
-            color: Appearance.colors.colLayer1
+            color: Appearance.colors.colLayer2
             border.width: 1
-            border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.4)
+            border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.5)
             clip: true
 
             ListView {
@@ -468,15 +353,16 @@ FocusScope {
                 model: QuickAgent.availableModels
 
                 delegate: RippleButton {
+                    id: modelOptionBtn
                     required property var modelData
+                    readonly property bool isSelected: QuickAgent.selectedModel === modelOptionBtn.modelData.id
                     width: modelPickerList.width
-                    implicitHeight: 30
+                    implicitHeight: 32
                     buttonRadius: Appearance.rounding.small
-                    readonly property bool isSelected: QuickAgent.selectedModel === modelData.id
                     colBackground: isSelected ? Appearance.colors.colSecondaryContainer : "transparent"
-                    colBackgroundHover: Appearance.colors.colLayer2Hover
+                    colBackgroundHover: Appearance.colors.colLayer1Hover
                     onClicked: {
-                        QuickAgent.selectModel(modelData.id);
+                        QuickAgent.selectModel(modelOptionBtn.modelData.id);
                         root.modelPickerOpen = false;
                         promptInput.forceActiveFocus();
                     }
@@ -485,33 +371,34 @@ FocusScope {
                         anchors.fill: parent
                         anchors.leftMargin: 8
                         anchors.rightMargin: 8
-                        spacing: 6
+                        spacing: 8
 
                         MaterialSymbol {
-                            text: modelData.provider === "auto"
+                            text: modelOptionBtn.modelData.provider === "auto"
                                 ? "auto_awesome"
-                                : (modelData.provider === "gemini-api"
+                                : (modelOptionBtn.modelData.provider === "gemini-api"
                                     ? "bolt"
-                                    : (modelData.provider === "ollama" ? "memory" : "smart_toy"))
+                                    : (modelOptionBtn.modelData.provider === "ollama" ? "memory" : "smart_toy"))
                             iconSize: 15
-                            color: isSelected
+                            color: modelOptionBtn.isSelected
                                 ? Appearance.colors.colOnSecondaryContainer
                                 : Appearance.colors.colSubtext
                         }
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: modelData.label || modelData.id
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            font.weight: isSelected ? Font.DemiBold : Font.Normal
-                            color: isSelected
+                            Layout.minimumWidth: 0
+                            text: modelOptionBtn.modelData.label || modelOptionBtn.modelData.id
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.weight: modelOptionBtn.isSelected ? Font.DemiBold : Font.Normal
+                            color: modelOptionBtn.isSelected
                                 ? Appearance.colors.colOnSecondaryContainer
                                 : Appearance.colors.colOnLayer1
                             elide: Text.ElideRight
                         }
 
                         MaterialSymbol {
-                            visible: isSelected
+                            visible: modelOptionBtn.isSelected
                             text: "check"
                             iconSize: 16
                             color: Appearance.colors.colPrimary
@@ -521,27 +408,336 @@ FocusScope {
             }
         }
 
-        // === INLINE GEMINI API & LIVE VOICE TUNING DRAWER ===
+        // === 2B. POPOVER: VOICE, TRANSLATE & GEMINI API SETTINGS ===
         Rectangle {
             id: geminiTuningDrawer
             objectName: "geminiApiTuningDrawer"
             visible: root.geminiDrawerOpen
             Layout.fillWidth: true
-            implicitHeight: geminiDrawerCol.implicitHeight + 18
+            Layout.minimumWidth: 0
+            implicitHeight: geminiDrawerCol.implicitHeight + 20
             radius: Appearance.rounding.normal
-            color: Appearance.colors.colLayer1
+            color: Appearance.colors.colLayer2
             border.width: 1
-            border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.4)
+            border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.5)
 
             ColumnLayout {
                 id: geminiDrawerCol
-                anchors.fill: parent
-                anchors.margins: 9
-                spacing: 8
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 10
+                spacing: 9
 
-                // 1. Gemini API Key Status + Keyring Editor
+                // Mode selector (2 equal-width segmented pills)
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 6
+
+                    RippleButton {
+                        objectName: "liveModeAssistantPill"
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        implicitHeight: 30
+                        buttonRadius: 15
+                        colBackground: QuickAgent.liveSessionMode !== "translate"
+                            ? Appearance.colors.colPrimaryContainer
+                            : Appearance.colors.colLayer1
+                        colBackgroundHover: QuickAgent.liveSessionMode !== "translate"
+                            ? Appearance.colors.colPrimaryContainer
+                            : Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.setLiveSessionMode("assistant")
+
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                MaterialSymbol {
+                                    text: "auto_awesome"
+                                    fill: QuickAgent.liveSessionMode !== "translate" ? 1 : 0
+                                    iconSize: 14
+                                    color: QuickAgent.liveSessionMode !== "translate"
+                                        ? Appearance.colors.colOnPrimaryContainer
+                                        : Appearance.colors.colSubtext
+                                }
+
+                                StyledText {
+                                    text: Translation.tr("Live Assistant")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: Font.DemiBold
+                                    color: QuickAgent.liveSessionMode !== "translate"
+                                        ? Appearance.colors.colOnPrimaryContainer
+                                        : Appearance.colors.colOnLayer1
+                                }
+                            }
+                        }
+                    }
+
+                    RippleButton {
+                        objectName: "liveModeTranslatePill"
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        implicitHeight: 30
+                        buttonRadius: 15
+                        colBackground: QuickAgent.liveSessionMode === "translate"
+                            ? Appearance.colors.colTertiaryContainer
+                            : Appearance.colors.colLayer1
+                        colBackgroundHover: QuickAgent.liveSessionMode === "translate"
+                            ? Appearance.colors.colTertiaryContainer
+                            : Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.setLiveSessionMode("translate")
+
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                MaterialSymbol {
+                                    text: "translate"
+                                    iconSize: 14
+                                    color: QuickAgent.liveSessionMode === "translate"
+                                        ? Appearance.colors.colOnTertiaryContainer
+                                        : Appearance.colors.colSubtext
+                                }
+
+                                StyledText {
+                                    text: Translation.tr("Live Translate")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: Font.DemiBold
+                                    color: QuickAgent.liveSessionMode === "translate"
+                                        ? Appearance.colors.colOnTertiaryContainer
+                                        : Appearance.colors.colOnLayer1
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Target language row (visible when Live Translate is selected)
+                RowLayout {
+                    visible: QuickAgent.liveSessionMode === "translate"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 4
+
+                    StyledText {
+                        text: Translation.tr("Target:")
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        color: Appearance.colors.colSubtext
+                    }
+
+                    Repeater {
+                        model: QuickAgent.liveTranslateLangOptions
+                        delegate: RippleButton {
+                            id: langPill
+                            required property var modelData
+                            readonly property bool active: QuickAgent.liveTranslateLang === langPill.modelData.id
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 0
+                            implicitHeight: 26
+                            buttonRadius: 13
+                            colBackground: active
+                                ? Appearance.colors.colSecondaryContainer
+                                : Appearance.colors.colLayer1
+                            colBackgroundHover: Appearance.colors.colLayer1Hover
+                            onClicked: QuickAgent.setLiveTranslateLang(langPill.modelData.id)
+
+                            contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: langPill.modelData.label
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: langPill.active ? Font.DemiBold : Font.Medium
+                                color: langPill.active
+                                    ? Appearance.colors.colOnSecondaryContainer
+                                    : Appearance.colors.colOnLayer1
+                            }
+                        }
+                    }
+                }
+
+                // Symmetric 4x2 Voice Persona grid
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    columns: 4
+                    uniformCellWidths: true
+                    columnSpacing: 5
+                    rowSpacing: 5
+
+                    Repeater {
+                        model: QuickAgent.liveVoiceOptions
+                        delegate: RippleButton {
+                            id: voiceChip
+                            required property var modelData
+                            readonly property string voiceId: String(voiceChip.modelData)
+                            readonly property bool active: QuickAgent.liveVoiceName === voiceId
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 0
+                            implicitHeight: 27
+                            buttonRadius: 13.5
+                            colBackground: active
+                                ? Appearance.colors.colPrimaryContainer
+                                : Appearance.colors.colLayer1
+                            colBackgroundHover: active
+                                ? Appearance.colors.colPrimaryContainer
+                                : Appearance.colors.colLayer1Hover
+                            onClicked: QuickAgent.setLiveVoiceName(voiceChip.voiceId)
+
+                            contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: voiceChip.voiceId
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: voiceChip.active ? Font.DemiBold : Font.Normal
+                                color: voiceChip.active
+                                    ? Appearance.colors.colOnPrimaryContainer
+                                    : Appearance.colors.colOnLayer1
+                            }
+                        }
+                    }
+                }
+
+                // Thinking effort row (Assistant mode)
+                RowLayout {
+                    visible: QuickAgent.liveSessionMode !== "translate"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 4
+
+                    StyledText {
+                        text: Translation.tr("Thinking:")
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        color: Appearance.colors.colSubtext
+                    }
+
+                    Repeater {
+                        model: QuickAgent.liveThinkingOptions
+                        delegate: RippleButton {
+                            id: thinkChip
+                            required property var modelData
+                            readonly property bool active: QuickAgent.liveThinkingLevel === thinkChip.modelData.id
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 0
+                            implicitHeight: 26
+                            buttonRadius: 13
+                            colBackground: active
+                                ? Appearance.colors.colSecondaryContainer
+                                : Appearance.colors.colLayer1
+                            colBackgroundHover: Appearance.colors.colLayer1Hover
+                            onClicked: QuickAgent.setLiveThinkingLevel(thinkChip.modelData.id)
+
+                            contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: thinkChip.modelData.label
+                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                font.weight: thinkChip.active ? Font.DemiBold : Font.Normal
+                                color: thinkChip.active
+                                    ? Appearance.colors.colOnSecondaryContainer
+                                    : Appearance.colors.colOnLayer1
+                            }
+                        }
+                    }
+                }
+
+                // Wake-word & Live Screen Vision quick toggles
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 6
+
+                    RippleButton {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        implicitHeight: 28
+                        buttonRadius: 14
+                        colBackground: QuickAgent.wakeWordEnabled
+                            ? Appearance.colors.colSecondaryContainer
+                            : Appearance.colors.colLayer1
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.toggleWakeWord()
+
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                MaterialSymbol {
+                                    text: QuickAgent.wakeWordEnabled ? "hearing" : "hearing_disabled"
+                                    iconSize: 14
+                                    color: QuickAgent.wakeWordEnabled
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colSubtext
+                                }
+
+                                StyledText {
+                                    text: QuickAgent.wakeWordEnabled
+                                        ? Translation.tr('"Hey Agent" On')
+                                        : Translation.tr('"Hey Agent" Off')
+                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                    font.weight: Font.Medium
+                                    color: QuickAgent.wakeWordEnabled
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colSubtext
+                                }
+                            }
+                        }
+                    }
+
+                    RippleButton {
+                        objectName: "liveScreenVisionToggle"
+                        visible: QuickAgent.liveSessionMode !== "translate"
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        implicitHeight: 28
+                        buttonRadius: 14
+                        colBackground: QuickAgent.liveScreenShare
+                            ? Appearance.colors.colSecondaryContainer
+                            : Appearance.colors.colLayer1
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.toggleLiveScreenShare()
+
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                MaterialSymbol {
+                                    text: "screenshot_monitor"
+                                    iconSize: 14
+                                    color: QuickAgent.liveScreenShare
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colSubtext
+                                }
+
+                                StyledText {
+                                    text: QuickAgent.liveScreenShare
+                                        ? Translation.tr("Live Screen On")
+                                        : Translation.tr("Live Screen Off")
+                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                    font.weight: Font.Medium
+                                    color: QuickAgent.liveScreenShare
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colSubtext
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 1
+                    color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.6)
+                }
+
+                // Gemini API Key Status & Keyring Editor
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: 6
 
                     MaterialSymbol {
@@ -555,21 +751,21 @@ FocusScope {
 
                     StyledText {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: QuickAgent.geminiApiConfigured
-                            ? Translation.tr("Gemini API · %1 (%2)").arg(QuickAgent.geminiApiMaskedKey).arg(QuickAgent.geminiApiKeySource || "keyring")
-                            : Translation.tr("Gemini API key not configured")
+                            ? `API · ${QuickAgent.geminiApiMaskedKey}`
+                            : Translation.tr("Gemini API key missing")
                         font.pixelSize: Appearance.font.pixelSize.smaller
-                        font.weight: Font.DemiBold
                         color: Appearance.colors.colOnLayer1
                         elide: Text.ElideRight
                     }
 
                     RippleButton {
-                        implicitHeight: 22
-                        implicitWidth: editKeyBtnLabel.implicitWidth + 14
-                        buttonRadius: 11
-                        colBackground: Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        implicitHeight: 24
+                        implicitWidth: editKeyLabel.implicitWidth + 16
+                        buttonRadius: 12
+                        colBackground: Appearance.colors.colLayer1
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
                         onClicked: {
                             root.apiKeyEditOpen = !root.apiKeyEditOpen;
                             if (root.apiKeyEditOpen) {
@@ -578,12 +774,13 @@ FocusScope {
                         }
 
                         contentItem: StyledText {
-                            id: editKeyBtnLabel
-                            anchors.centerIn: parent
+                            id: editKeyLabel
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                             text: root.apiKeyEditOpen
                                 ? Translation.tr("Cancel")
-                                : (QuickAgent.geminiApiConfigured ? Translation.tr("Update key") : Translation.tr("Add key"))
-                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
+                                : (QuickAgent.geminiApiConfigured ? Translation.tr("Change") : Translation.tr("Add key"))
+                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
                             font.weight: Font.Medium
                             color: Appearance.colors.colOnLayer1
                         }
@@ -593,16 +790,18 @@ FocusScope {
                 RowLayout {
                     visible: root.apiKeyEditOpen || !QuickAgent.geminiApiConfigured
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: 6
 
                     TextField {
                         id: apiKeyField
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         echoMode: TextInput.Password
                         font.family: Appearance.font.family.monospace
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colOnLayer1
-                        placeholderText: Translation.tr("Paste Gemini API key (AIza…) → saved to keyring")
+                        placeholderText: Translation.tr("Paste AIza… key")
                         onAccepted: {
                             const val = apiKeyField.text.trim();
                             if (val.length >= 20) {
@@ -618,7 +817,7 @@ FocusScope {
                         implicitWidth: saveKeyText.implicitWidth + 16
                         buttonRadius: 14
                         enabled: !QuickAgent.geminiApiSaving && apiKeyField.text.trim().length >= 20
-                        colBackground: enabled ? Appearance.colors.colPrimary : Appearance.colors.colLayer2
+                        colBackground: enabled ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
                         colBackgroundHover: Appearance.colors.colPrimaryHover
                         onClicked: {
                             const val = apiKeyField.text.trim();
@@ -631,8 +830,9 @@ FocusScope {
 
                         contentItem: StyledText {
                             id: saveKeyText
-                            anchors.centerIn: parent
-                            text: QuickAgent.geminiApiSaving ? Translation.tr("Saving…") : Translation.tr("Save")
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: QuickAgent.geminiApiSaving ? Translation.tr("…") : Translation.tr("Save")
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             font.weight: Font.DemiBold
                             color: apiKeyField.text.trim().length >= 20
@@ -641,397 +841,68 @@ FocusScope {
                         }
                     }
                 }
-
-                // 2. Live Voice Persona Picker
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-
-                    StyledText {
-                        text: Translation.tr("GEMINI 4 LIVE VOICE")
-                        font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                        font.weight: Font.Bold
-                        color: Appearance.colors.colSubtext
-                    }
-
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 5
-
-                        Repeater {
-                            model: QuickAgent.liveVoiceOptions
-                            delegate: RippleButton {
-                                id: voiceChip
-                                required property var modelData
-                                readonly property string voiceId: String(voiceChip.modelData)
-                                readonly property bool active: QuickAgent.liveVoiceName === voiceId
-                                implicitHeight: 24
-                                implicitWidth: voiceChipLabel.implicitWidth + 16
-                                buttonRadius: 12
-                                colBackground: active
-                                    ? Appearance.colors.colPrimaryContainer
-                                    : Appearance.colors.colLayer2
-                                colBackgroundHover: active
-                                    ? Appearance.colors.colPrimaryContainer
-                                    : Appearance.colors.colLayer2Hover
-                                onClicked: QuickAgent.setLiveVoiceName(voiceChip.voiceId)
-
-                                contentItem: StyledText {
-                                    id: voiceChipLabel
-                                    anchors.centerIn: parent
-                                    text: voiceChip.voiceId
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
-                                    font.weight: voiceChip.active ? Font.DemiBold : Font.Normal
-                                    color: voiceChip.active
-                                        ? Appearance.colors.colOnPrimaryContainer
-                                        : Appearance.colors.colOnLayer1
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 3. Live Thinking / Reasoning Effort (Gemini 4 Live Assistant)
-                RowLayout {
-                    visible: QuickAgent.liveSessionMode !== "translate"
-                    Layout.fillWidth: true
-                    spacing: 5
-
-                    StyledText {
-                        text: Translation.tr("Live thinking:")
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                        color: Appearance.colors.colSubtext
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Repeater {
-                        model: QuickAgent.liveThinkingOptions
-                        delegate: RippleButton {
-                            id: thinkChip
-                            required property var modelData
-                            readonly property bool active: QuickAgent.liveThinkingLevel === thinkChip.modelData.id
-                            implicitHeight: 23
-                            implicitWidth: thinkChipLabel.implicitWidth + 14
-                            buttonRadius: 11.5
-                            colBackground: active
-                                ? Appearance.colors.colSecondaryContainer
-                                : Appearance.colors.colLayer2
-                            colBackgroundHover: active
-                                ? Appearance.colors.colSecondaryContainer
-                                : Appearance.colors.colLayer2Hover
-                            onClicked: QuickAgent.setLiveThinkingLevel(thinkChip.modelData.id)
-
-                            contentItem: StyledText {
-                                id: thinkChipLabel
-                                anchors.centerIn: parent
-                                text: thinkChip.modelData.label
-                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                                font.weight: thinkChip.active ? Font.DemiBold : Font.Normal
-                                color: thinkChip.active
-                                    ? Appearance.colors.colOnSecondaryContainer
-                                    : Appearance.colors.colOnLayer1
-                            }
-                        }
-                    }
-                }
-
-                // 4. Smart Auto-Router Summary
-                StyledText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("Auto router: Basic → 3.5 Flash-Lite (API) · Fast → Neon Low · Code → Neon Med · Deep → Neon High")
-                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                    color: Appearance.colors.colSubtext
-                    wrapMode: Text.Wrap
-                }
             }
         }
 
-        // === ALWAYS-VISIBLE DOCKED GEMINI LIVE VOICE & REAL-TIME TRANSCRIPT DECK ===
+        // === 3. SLEEK DOCKED GEMINI LIVE VOICE CARD (Compact 54px Idle Bar -> Full Live Orb & Transcript Stage) ===
         Rectangle {
             id: liveStageCard
             objectName: "liveVoiceStage"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             implicitHeight: liveStageLayout.implicitHeight + 18
-            radius: Appearance.rounding.normal
-            color: QuickAgent.liveVoiceActive
-                ? Appearance.colors.colLayer2
-                : Appearance.colors.colLayer1
-            border.width: 1
+            radius: 16
+            color: Appearance.colors.colLayer2
+            border.width: QuickAgent.liveVoiceActive ? 1 : 0
             border.color: QuickAgent.speaking
-                ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.35)
-                : ((QuickAgent.liveVoiceActive || QuickAgent.voiceListening)
-                    ? ColorUtils.transparentize(Appearance.colors.colTertiary, 0.35)
-                    : ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.45))
+                ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.4)
+                : ColorUtils.transparentize(Appearance.colors.colTertiary, 0.45)
 
             ColumnLayout {
                 id: liveStageLayout
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
                 anchors.margins: 9
                 spacing: 8
 
-                // Row 1: Always-available Gemini Live Mode (Assistant vs Translate), Language, Voice & Screen Vision strip
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 5
-
-                    // Assistant mode pill (gemini-4-live)
-                    RippleButton {
-                        objectName: "liveModeAssistantPill"
-                        implicitHeight: 24
-                        implicitWidth: assistantModeRow.implicitWidth + 12
-                        buttonRadius: 12
-                        colBackground: QuickAgent.liveSessionMode !== "translate"
-                            ? Appearance.colors.colPrimaryContainer
-                            : Appearance.colors.colLayer2
-                        colBackgroundHover: QuickAgent.liveSessionMode !== "translate"
-                            ? Appearance.colors.colPrimaryContainer
-                            : Appearance.colors.colLayer2Hover
-                        onClicked: QuickAgent.setLiveSessionMode("assistant")
-
-                        contentItem: RowLayout {
-                            id: assistantModeRow
-                            anchors.centerIn: parent
-                            spacing: 4
-
-                            MaterialSymbol {
-                                text: "auto_awesome"
-                                fill: QuickAgent.liveSessionMode !== "translate" ? 1 : 0
-                                iconSize: 13
-                                color: QuickAgent.liveSessionMode !== "translate"
-                                    ? Appearance.colors.colOnPrimaryContainer
-                                    : Appearance.colors.colSubtext
-                            }
-
-                            StyledText {
-                                text: Translation.tr("Live AI")
-                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                                font.weight: Font.DemiBold
-                                color: QuickAgent.liveSessionMode !== "translate"
-                                    ? Appearance.colors.colOnPrimaryContainer
-                                    : Appearance.colors.colOnLayer1
-                            }
-                        }
-                        StyledToolTip {
-                            text: Translation.tr("Gemini 4 Live conversational voice + PC control")
-                        }
-                    }
-
-                    // Live Translate mode pill (gemini-4-live-translate)
-                    RippleButton {
-                        objectName: "liveModeTranslatePill"
-                        implicitHeight: 24
-                        implicitWidth: translateModeRow.implicitWidth + 12
-                        buttonRadius: 12
-                        colBackground: QuickAgent.liveSessionMode === "translate"
-                            ? Appearance.colors.colTertiaryContainer
-                            : Appearance.colors.colLayer2
-                        colBackgroundHover: QuickAgent.liveSessionMode === "translate"
-                            ? Appearance.colors.colTertiaryContainer
-                            : Appearance.colors.colLayer2Hover
-                        onClicked: QuickAgent.setLiveSessionMode("translate")
-
-                        contentItem: RowLayout {
-                            id: translateModeRow
-                            anchors.centerIn: parent
-                            spacing: 4
-
-                            MaterialSymbol {
-                                text: "translate"
-                                iconSize: 13
-                                color: QuickAgent.liveSessionMode === "translate"
-                                    ? Appearance.colors.colOnTertiaryContainer
-                                    : Appearance.colors.colSubtext
-                            }
-
-                            StyledText {
-                                text: Translation.tr("Translate")
-                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                                font.weight: Font.DemiBold
-                                color: QuickAgent.liveSessionMode === "translate"
-                                    ? Appearance.colors.colOnTertiaryContainer
-                                    : Appearance.colors.colOnLayer1
-                            }
-                        }
-                        StyledToolTip {
-                            text: Translation.tr("Gemini 4 Live Translate — real-time bidirectional speech interpreter")
-                        }
-                    }
-
-                    // Inline target language pills when Translate mode is selected (DE / IT / EN / ES / FR)
-                    RowLayout {
-                        visible: QuickAgent.liveSessionMode === "translate"
-                        spacing: 3
-
-                        Repeater {
-                            model: QuickAgent.liveTranslateLangOptions
-                            delegate: RippleButton {
-                                id: langPill
-                                required property var modelData
-                                readonly property bool active: QuickAgent.liveTranslateLang === langPill.modelData.id
-                                implicitHeight: 22
-                                implicitWidth: langPillText.implicitWidth + 10
-                                buttonRadius: 11
-                                colBackground: active
-                                    ? Appearance.colors.colSecondaryContainer
-                                    : "transparent"
-                                colBackgroundHover: Appearance.colors.colLayer2Hover
-                                onClicked: QuickAgent.setLiveTranslateLang(langPill.modelData.id)
-
-                                contentItem: StyledText {
-                                    id: langPillText
-                                    anchors.centerIn: parent
-                                    text: langPill.modelData.label
-                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                                    font.weight: langPill.active ? Font.Bold : Font.Medium
-                                    color: langPill.active
-                                        ? Appearance.colors.colOnSecondaryContainer
-                                        : Appearance.colors.colSubtext
-                                }
-                            }
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    // Active Voice Persona quick pill
-                    RippleButton {
-                        implicitHeight: 24
-                        implicitWidth: activeVoicePillRow.implicitWidth + 12
-                        buttonRadius: 12
-                        colBackground: Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
-                        onClicked: {
-                            root.geminiDrawerOpen = !root.geminiDrawerOpen;
-                            if (root.geminiDrawerOpen) {
-                                root.modelPickerOpen = false;
-                            }
-                        }
-
-                        contentItem: RowLayout {
-                            id: activeVoicePillRow
-                            anchors.centerIn: parent
-                            spacing: 3
-
-                            MaterialSymbol {
-                                text: "record_voice_over"
-                                iconSize: 13
-                                color: Appearance.colors.colPrimary
-                            }
-
-                            StyledText {
-                                text: QuickAgent.liveVoiceName
-                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                                font.weight: Font.Medium
-                                color: Appearance.colors.colOnLayer1
-                            }
-                        }
-                        StyledToolTip {
-                            text: Translation.tr("Change Gemini 4 Live voice persona")
-                        }
-                    }
-
-                    // Live Screen Vision toggle pill (streams screen context into Gemini 4 Live)
-                    RippleButton {
-                        visible: QuickAgent.liveSessionMode !== "translate"
-                        objectName: "liveScreenVisionToggle"
-                        implicitHeight: 24
-                        implicitWidth: liveScreenRow.implicitWidth + 10
-                        buttonRadius: 12
-                        colBackground: QuickAgent.liveScreenShare
-                            ? Appearance.colors.colSecondaryContainer
-                            : Appearance.colors.colLayer2
-                        colBackgroundHover: QuickAgent.liveScreenShare
-                            ? Appearance.colors.colSecondaryContainer
-                            : Appearance.colors.colLayer2Hover
-                        onClicked: QuickAgent.toggleLiveScreenShare()
-
-                        contentItem: RowLayout {
-                            id: liveScreenRow
-                            anchors.centerIn: parent
-                            spacing: 3
-
-                            MaterialSymbol {
-                                text: "screenshot_monitor"
-                                fill: QuickAgent.liveScreenShare ? 1 : 0
-                                iconSize: 13
-                                color: QuickAgent.liveScreenShare
-                                    ? Appearance.colors.colOnSecondaryContainer
-                                    : Appearance.colors.colSubtext
-                            }
-
-                            StyledText {
-                                text: QuickAgent.liveScreenShare
-                                    ? Translation.tr("Screen On")
-                                    : Translation.tr("Screen")
-                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                                font.weight: QuickAgent.liveScreenShare ? Font.DemiBold : Font.Medium
-                                color: QuickAgent.liveScreenShare
-                                    ? Appearance.colors.colOnSecondaryContainer
-                                    : Appearance.colors.colOnLayer1
-                            }
-                        }
-                        StyledToolTip {
-                            text: QuickAgent.liveScreenShare
-                                ? Translation.tr("Live Screen Vision active — Gemini can see your screen")
-                                : Translation.tr("Share screen with Gemini 4 Live")
-                        }
-                    }
-
-                    RippleButton {
-                        visible: QuickAgent.liveVoiceActive
-                        implicitWidth: 24
-                        implicitHeight: 24
-                        buttonRadius: 12
-                        colBackground: "transparent"
-                        colBackgroundHover: Appearance.colors.colLayer1Hover
-                        onClicked: root.liveStageCompact = !root.liveStageCompact
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: root.liveStageCompact ? "unfold_more" : "unfold_less"
-                            iconSize: 15
-                            color: Appearance.colors.colSubtext
-                        }
-                        StyledToolTip {
-                            text: root.liveStageCompact
-                                ? Translation.tr("Expand Live Voice orb")
-                                : Translation.tr("Compact Live Voice bar")
-                        }
-                    }
-                }
-
-                // Row 2A: Compact Idle Live Voice Launcher (ALWAYS visible even when chat history exists!)
+                // --- IDLE COMPACT LAUNCHER (!QuickAgent.liveVoiceActive) ---
                 RowLayout {
                     visible: !QuickAgent.liveVoiceActive
                     Layout.fillWidth: true
-                    spacing: 8
+                    Layout.minimumWidth: 0
+                    spacing: 9
 
-                    RippleButton {
-                        implicitWidth: 36
-                        implicitHeight: 36
-                        buttonRadius: 18
-                        colBackground: Appearance.colors.colTertiaryContainer
-                        colBackgroundHover: Appearance.colors.colTertiaryContainer
-                        onClicked: QuickAgent.startLiveVoice()
+                    Rectangle {
+                        width: 34
+                        height: 34
+                        radius: 17
+                        color: QuickAgent.liveSessionMode === "translate"
+                            ? Appearance.colors.colTertiaryContainer
+                            : Appearance.colors.colPrimaryContainer
 
-                        contentItem: MaterialSymbol {
+                        MaterialSymbol {
                             anchors.centerIn: parent
                             text: QuickAgent.liveSessionMode === "translate" ? "translate" : "graphic_eq"
                             fill: 1
-                            iconSize: 19
-                            color: Appearance.colors.colOnTertiaryContainer
+                            iconSize: 18
+                            color: QuickAgent.liveSessionMode === "translate"
+                                ? Appearance.colors.colOnTertiaryContainer
+                                : Appearance.colors.colOnPrimaryContainer
                         }
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: 1
 
                         StyledText {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: QuickAgent.liveSessionMode === "translate"
-                                ? Translation.tr("Gemini 4 Live Translate → %1").arg(QuickAgent.liveTranslateLang.toUpperCase())
-                                : Translation.tr("Gemini 4 Live · Full-Duplex Voice")
+                                ? Translation.tr("Live Translate · %1").arg(QuickAgent.liveTranslateLang.toUpperCase())
+                                : Translation.tr("Gemini 4 Live")
                             font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: Font.DemiBold
                             color: Appearance.colors.colOnLayer1
@@ -1040,50 +911,87 @@ FocusScope {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: QuickAgent.geminiApiConfigured
-                                ? Translation.tr("48 kHz LE Audio · Live speech transcript · Instant barge-in")
-                                : Translation.tr("Local Whisper + Kokoro fallback (add Gemini API key above)")
-                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
+                            Layout.minimumWidth: 0
+                            text: QuickAgent.liveSessionMode === "translate"
+                                ? Translation.tr("Real-time speech interpreter")
+                                : `${QuickAgent.liveVoiceName} · ${Translation.tr("Hands-free voice")}`
+                            font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext
                             elide: Text.ElideRight
                         }
                     }
 
+                    // Quick 1-tap toggle between Assistant & Translate
                     RippleButton {
-                        objectName: "dockedStartLiveButton"
+                        implicitWidth: 30
                         implicitHeight: 30
-                        implicitWidth: startLiveDockRow.implicitWidth + 18
                         buttonRadius: 15
+                        colBackground: QuickAgent.liveSessionMode === "translate"
+                            ? Appearance.colors.colTertiaryContainer
+                            : Appearance.colors.colLayer1
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.setLiveSessionMode(QuickAgent.liveSessionMode === "translate" ? "assistant" : "translate")
+
+                        contentItem: MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: "translate"
+                            iconSize: 15
+                            color: QuickAgent.liveSessionMode === "translate"
+                                ? Appearance.colors.colOnTertiaryContainer
+                                : Appearance.colors.colSubtext
+                        }
+
+                        StyledToolTip {
+                            text: QuickAgent.liveSessionMode === "translate"
+                                ? Translation.tr("Switch to Live AI Assistant")
+                                : Translation.tr("Switch to Live Speech Translate (%1)").arg(QuickAgent.liveTranslateLang.toUpperCase())
+                        }
+                    }
+
+                    // Primary Start Live CTA
+                    RippleButton {
+                        id: dockedStartBtn
+                        objectName: "dockedStartLiveButton"
+                        implicitHeight: 32
+                        implicitWidth: startLiveDockRow.implicitWidth + 20
+                        buttonRadius: 16
                         colBackground: Appearance.colors.colTertiary
                         colBackgroundHover: Appearance.colors.colTertiary
                         onClicked: QuickAgent.startLiveVoice()
 
-                        contentItem: RowLayout {
-                            id: startLiveDockRow
-                            anchors.centerIn: parent
-                            spacing: 5
+                        contentItem: Item {
+                            RowLayout {
+                                id: startLiveDockRow
+                                anchors.centerIn: parent
+                                spacing: 5
 
-                            MaterialSymbol {
-                                text: "record_voice_over"
-                                fill: 1
-                                iconSize: 15
-                                color: Appearance.colors.colOnTertiary
-                            }
+                                MaterialSymbol {
+                                    text: "record_voice_over"
+                                    fill: 1
+                                    iconSize: 15
+                                    color: Appearance.colors.colOnTertiary
+                                }
 
-                            StyledText {
-                                text: Translation.tr("Start Live")
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                font.weight: Font.DemiBold
-                                color: Appearance.colors.colOnTertiary
+                                StyledText {
+                                    text: Translation.tr("Live")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: Font.DemiBold
+                                    color: Appearance.colors.colOnTertiary
+                                }
                             }
+                        }
+
+                        StyledToolTip {
+                            text: Translation.tr("Start Live Voice conversation (Super+Ctrl+Alt+A)")
                         }
                     }
                 }
 
-                // Row 2B: Active Live Status Strip
+                // --- ACTIVE LIVE CALL HEADER (QuickAgent.liveVoiceActive) ---
                 RowLayout {
                     visible: QuickAgent.liveVoiceActive
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: 6
 
                     Rectangle {
@@ -1108,6 +1016,7 @@ FocusScope {
 
                     StyledText {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: root.livePhaseTitle
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         font.weight: Font.DemiBold
@@ -1116,32 +1025,44 @@ FocusScope {
                     }
 
                     Rectangle {
-                        implicitHeight: 18
-                        implicitWidth: liveEngineBadge.implicitWidth + 10
-                        radius: 9
-                        color: Appearance.colors.colPrimaryContainer
+                        implicitHeight: 20
+                        implicitWidth: liveTimerText.implicitWidth + 12
+                        radius: 10
+                        color: Appearance.colors.colLayer1
 
                         StyledText {
-                            id: liveEngineBadge
+                            id: liveTimerText
                             anchors.centerIn: parent
-                            text: QuickAgent.liveEngine === "gemini-4-live"
-                                ? (QuickAgent.liveSessionMode === "translate"
-                                    ? `Translate → ${QuickAgent.liveTranslateLang.toUpperCase()}`
-                                    : "Gemini 4 Live")
-                                : "Local Live"
-                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
+                            text: QuickAgent.liveCallDurationText
+                            font.family: Appearance.font.family.monospace
+                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
                             font.weight: Font.DemiBold
-                            color: Appearance.colors.colOnPrimaryContainer
+                            color: Appearance.colors.colOnLayer1
+                        }
+                    }
+
+                    RippleButton {
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        buttonRadius: 12
+                        colBackground: "transparent"
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: root.liveStageCompact = !root.liveStageCompact
+                        contentItem: MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: root.liveStageCompact ? "unfold_more" : "unfold_less"
+                            iconSize: 16
+                            color: Appearance.colors.colSubtext
                         }
                     }
                 }
 
-                // Interactive Animated Voice Orb (active Live session, collapsible)
+                // --- ACTIVE INTERACTIVE WAVEFORM ORB ---
                 Item {
                     id: orbStageContainer
                     visible: QuickAgent.liveVoiceActive && !root.liveStageCompact
                     Layout.fillWidth: true
-                    implicitHeight: 104
+                    implicitHeight: 92
 
                     readonly property real dynamicEnergy: {
                         if (QuickAgent.speaking)
@@ -1155,43 +1076,33 @@ FocusScope {
 
                     Rectangle {
                         anchors.centerIn: parent
-                        width: Math.round(72 + orbStageContainer.dynamicEnergy * 32)
+                        width: Math.round(64 + orbStageContainer.dynamicEnergy * 28)
                         height: width
                         radius: width / 2
                         color: QuickAgent.speaking
-                            ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.80)
-                            : ColorUtils.transparentize(Appearance.colors.colTertiary, 0.80)
+                            ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.82)
+                            : ColorUtils.transparentize(Appearance.colors.colTertiary, 0.82)
                         visible: !QuickAgent.liveMicMuted
-
-                        Behavior on width {
-                            enabled: !Appearance.reduceMotion
-                            NumberAnimation { duration: 80; easing.type: Easing.OutQuad }
-                        }
                     }
 
                     Rectangle {
                         anchors.centerIn: parent
-                        width: Math.round(72 + orbStageContainer.dynamicEnergy * 17)
+                        width: Math.round(64 + orbStageContainer.dynamicEnergy * 14)
                         height: width
                         radius: width / 2
                         color: QuickAgent.speaking
-                            ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.62)
-                            : ColorUtils.transparentize(Appearance.colors.colTertiary, 0.62)
+                            ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.65)
+                            : ColorUtils.transparentize(Appearance.colors.colTertiary, 0.65)
                         visible: !QuickAgent.liveMicMuted
-
-                        Behavior on width {
-                            enabled: !Appearance.reduceMotion
-                            NumberAnimation { duration: 65; easing.type: Easing.OutQuad }
-                        }
                     }
 
                     RippleButton {
                         id: liveOrbButton
                         objectName: "liveVoiceOrb"
                         anchors.centerIn: parent
-                        implicitWidth: 70
-                        implicitHeight: 70
-                        buttonRadius: 35
+                        implicitWidth: 62
+                        implicitHeight: 62
+                        buttonRadius: 31
                         colBackground: QuickAgent.liveMicMuted
                             ? Appearance.colors.colLayer1
                             : (QuickAgent.speaking
@@ -1219,7 +1130,7 @@ FocusScope {
                                 id: waveBarsRow
                                 visible: !QuickAgent.liveMicMuted && (QuickAgent.voiceListening || QuickAgent.speaking)
                                 anchors.centerIn: parent
-                                spacing: 4
+                                spacing: 3.5
 
                                 Repeater {
                                     model: [0.55, 0.85, 1.0, 0.80, 0.50]
@@ -1227,22 +1138,17 @@ FocusScope {
                                         id: waveBar
                                         required property int index
                                         required property var modelData
-                                        width: 4
+                                        width: 3.5
                                         radius: 2
                                         readonly property real waveOffset: Math.abs(Math.sin(root.orbPulsePhase + waveBar.index * 0.85))
                                         readonly property real barLevel: QuickAgent.speaking
                                             ? (0.28 + 0.72 * waveOffset * Number(waveBar.modelData))
                                             : Math.max(0.18, Math.min(1.0, (QuickAgent.voiceLevel * 1.35 + 0.12 * waveOffset) * Number(waveBar.modelData)))
-                                        height: Math.round(8 + 22 * barLevel)
+                                        height: Math.round(7 + 20 * barLevel)
                                         anchors.verticalCenter: waveBarsRow.verticalCenter
                                         color: QuickAgent.speaking
                                             ? Appearance.colors.colOnPrimary
                                             : Appearance.colors.colOnTertiary
-
-                                        Behavior on height {
-                                            enabled: !Appearance.reduceMotion
-                                            NumberAnimation { duration: 60; easing.type: Easing.OutQuad }
-                                        }
                                     }
                                 }
                             }
@@ -1254,146 +1160,114 @@ FocusScope {
                                     ? "mic_off"
                                     : (QuickAgent.liveSessionMode === "translate" ? "translate" : "auto_awesome")
                                 fill: 1
-                                iconSize: 26
+                                iconSize: 24
                                 color: QuickAgent.liveMicMuted
                                     ? Appearance.colors.colSubtext
                                     : Appearance.colors.colOnSecondaryContainer
                             }
                         }
-
-                        StyledToolTip {
-                            text: (QuickAgent.speaking || QuickAgent.running)
-                                ? Translation.tr("Tap to interrupt & speak now")
-                                : (QuickAgent.liveMicMuted
-                                    ? Translation.tr("Tap to unmute microphone")
-                                    : Translation.tr("Tap to finish turn & send immediately"))
-                        }
                     }
                 }
 
-                // === REAL-TIME TRANSCRIBED TEXT & SPOKEN CAPTION CARD (Active Live, Dictation, or Recent Speech) ===
+                // --- REAL-TIME LIVE TRANSCRIPT STREAM (Active during Live Call or Active Dictation) ---
                 Rectangle {
                     objectName: "liveTranscriptBox"
-                    visible: QuickAgent.liveVoiceActive
-                        || QuickAgent.voiceListening
-                        || QuickAgent.voiceTranscribing
-                        || (QuickAgent.lastTranscribedText.length > 0 && !root.idleTranscriptDismissed)
+                    visible: QuickAgent.liveVoiceActive || QuickAgent.voiceListening || QuickAgent.voiceTranscribing
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     implicitHeight: liveTranscriptCol.implicitHeight + 16
-                    radius: Appearance.rounding.small
-                    color: QuickAgent.liveVoiceActive
-                        ? Appearance.colors.colLayer1
-                        : Appearance.colors.colLayer2
-                    border.width: 1
-                    border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.5)
+                    radius: 12
+                    color: Appearance.colors.colLayer1
 
                     ColumnLayout {
                         id: liveTranscriptCol
-                        anchors.fill: parent
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
                         anchors.margins: 8
-                        spacing: 5
+                        spacing: 6
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 5
+                            Layout.minimumWidth: 0
+                            spacing: 6
 
                             MaterialSymbol {
-                                text: "subtitles"
-                                fill: (QuickAgent.voiceListening || QuickAgent.voicePartialText.length > 0) ? 1 : 0
-                                iconSize: 14
-                                color: (QuickAgent.voiceListening || QuickAgent.voicePartialText.length > 0)
-                                    ? Appearance.colors.colTertiary
-                                    : Appearance.colors.colPrimary
-                            }
-
-                            StyledText {
-                                text: QuickAgent.voicePartialText.length > 0
-                                    ? Translation.tr("LIVE TRANSCRIPT")
-                                    : Translation.tr("TRANSCRIBED SPEECH")
-                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                                font.weight: Font.Bold
-                                color: QuickAgent.voicePartialText.length > 0
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 2
+                                text: QuickAgent.voiceListening ? "mic" : "subtitles"
+                                fill: QuickAgent.voiceListening ? 1 : 0
+                                iconSize: 15
+                                color: QuickAgent.voiceListening
                                     ? Appearance.colors.colTertiary
                                     : Appearance.colors.colSubtext
                             }
 
-                            Item { Layout.fillWidth: true }
+                            StyledText {
+                                objectName: "liveUserTranscriptText"
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: QuickAgent.voicePartialText.length > 0
+                                    ? `${QuickAgent.voicePartialText}▍`
+                                    : (QuickAgent.lastTranscribedText.length > 0
+                                        ? QuickAgent.lastTranscribedText
+                                        : Translation.tr("Listening — your live words appear here…"))
+                                font.family: Appearance.font.family.reading
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                color: (QuickAgent.voicePartialText.length > 0 || QuickAgent.lastTranscribedText.length > 0)
+                                    ? Appearance.colors.colOnLayer1
+                                    : Appearance.colors.colSubtext
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 3
+                                elide: Text.ElideRight
+                            }
 
+                            // One-shot dictation quick send/cancel buttons
                             RippleButton {
-                                visible: QuickAgent.lastTranscribedText.length > 0 && QuickAgent.voicePartialText.length === 0
-                                implicitWidth: 20
-                                implicitHeight: 20
-                                buttonRadius: 10
-                                colBackground: "transparent"
-                                colBackgroundHover: Appearance.colors.colLayer2Hover
-                                onClicked: {
-                                    root.correctingHeardText = QuickAgent.lastTranscribedText;
-                                    correctionInput.text = root.correctingHeardText;
-                                    root.correctionBarOpen = true;
-                                    correctionInput.forceActiveFocus();
-                                }
+                                visible: !QuickAgent.liveVoiceActive && QuickAgent.voiceListening
+                                implicitWidth: 24
+                                implicitHeight: 24
+                                buttonRadius: 12
+                                colBackground: Appearance.colors.colPrimary
+                                colBackgroundHover: Appearance.colors.colPrimaryHover
+                                onClicked: QuickAgent.triggerVoiceCommand()
                                 contentItem: MaterialSymbol {
                                     anchors.centerIn: parent
-                                    text: "edit"
-                                    iconSize: 12
-                                    color: Appearance.colors.colSubtext
-                                }
-                                StyledToolTip {
-                                    text: Translation.tr("Correct & teach voice recognition")
+                                    text: "check"
+                                    iconSize: 14
+                                    color: Appearance.colors.colOnPrimary
                                 }
                             }
 
                             RippleButton {
-                                visible: !QuickAgent.liveVoiceActive && !QuickAgent.voiceListening && !QuickAgent.voiceTranscribing
-                                implicitWidth: 20
-                                implicitHeight: 20
-                                buttonRadius: 10
-                                colBackground: "transparent"
-                                colBackgroundHover: Appearance.colors.colLayer1Hover
-                                onClicked: root.idleTranscriptDismissed = true
+                                visible: !QuickAgent.liveVoiceActive && QuickAgent.voiceListening
+                                implicitWidth: 24
+                                implicitHeight: 24
+                                buttonRadius: 12
+                                colBackground: Appearance.colors.colLayer2
+                                colBackgroundHover: Appearance.colors.colLayer2Hover
+                                onClicked: QuickAgent.cancelVoiceCommand()
                                 contentItem: MaterialSymbol {
                                     anchors.centerIn: parent
                                     text: "close"
-                                    iconSize: 12
+                                    iconSize: 14
                                     color: Appearance.colors.colSubtext
-                                }
-                                StyledToolTip {
-                                    text: Translation.tr("Hide transcript preview")
                                 }
                             }
                         }
 
-                        StyledText {
-                            objectName: "liveUserTranscriptText"
-                            Layout.fillWidth: true
-                            text: QuickAgent.voicePartialText.length > 0
-                                ? `${QuickAgent.voicePartialText}▍`
-                                : (QuickAgent.lastTranscribedText.length > 0
-                                    ? `“${QuickAgent.lastTranscribedText}”`
-                                    : Translation.tr("Start speaking — your live transcribed words appear here and in the chat below."))
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            font.weight: (QuickAgent.voicePartialText.length > 0 || QuickAgent.lastTranscribedText.length > 0)
-                                ? Font.Medium
-                                : Font.Normal
-                            color: (QuickAgent.voicePartialText.length > 0 || QuickAgent.lastTranscribedText.length > 0)
-                                ? Appearance.colors.colOnLayer1
-                                : Appearance.colors.colSubtext
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 3
-                            elide: Text.ElideRight
-                        }
-
-                        // Live assistant spoken/translated streaming caption preview
+                        // Gemini live spoken/translated caption
                         Rectangle {
                             visible: QuickAgent.liveVoiceActive && (QuickAgent.speaking || QuickAgent.running) && QuickAgent.liveAssistantPreview.length > 0
                             Layout.fillWidth: true
                             height: 1
-                            color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.6)
+                            color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.65)
                         }
 
                         RowLayout {
                             visible: QuickAgent.liveVoiceActive && (QuickAgent.speaking || QuickAgent.running) && QuickAgent.liveAssistantPreview.length > 0
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             spacing: 6
 
                             MaterialSymbol {
@@ -1407,7 +1281,9 @@ FocusScope {
 
                             StyledText {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 text: QuickAgent.liveAssistantPreview
+                                font.family: Appearance.font.family.reading
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 color: Appearance.colors.colSubtext
                                 wrapMode: Text.Wrap
@@ -1418,15 +1294,17 @@ FocusScope {
                     }
                 }
 
-                // === LIVE CALL CONTROLS (Visible during active Live Voice call) ===
+                // --- ACTIVE LIVE CALL CONTROLS (Uniform widths -> never overflows!) ---
                 RowLayout {
                     visible: QuickAgent.liveVoiceActive
                     Layout.fillWidth: true
-                    spacing: 8
+                    Layout.minimumWidth: 0
+                    spacing: 6
 
                     RippleButton {
                         objectName: "liveMuteButton"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0
                         implicitHeight: 32
                         buttonRadius: 16
                         colBackground: QuickAgent.liveMicMuted
@@ -1435,65 +1313,66 @@ FocusScope {
                         colBackgroundHover: Appearance.colors.colLayer1Hover
                         onClicked: QuickAgent.toggleLiveMute()
 
-                        contentItem: RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 5
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 5
 
-                            MaterialSymbol {
-                                text: QuickAgent.liveMicMuted ? "mic_off" : "mic"
-                                fill: 1
-                                iconSize: 16
-                                color: QuickAgent.liveMicMuted
-                                    ? Appearance.colors.colOnSecondaryContainer
-                                    : Appearance.colors.colOnLayer1
-                            }
+                                MaterialSymbol {
+                                    text: QuickAgent.liveMicMuted ? "mic_off" : "mic"
+                                    fill: 1
+                                    iconSize: 15
+                                    color: QuickAgent.liveMicMuted
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colOnLayer1
+                                }
 
-                            StyledText {
-                                text: QuickAgent.liveMicMuted
-                                    ? Translation.tr("Unmute")
-                                    : Translation.tr("Mute")
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                font.weight: Font.Medium
-                                color: QuickAgent.liveMicMuted
-                                    ? Appearance.colors.colOnSecondaryContainer
-                                    : Appearance.colors.colOnLayer1
+                                StyledText {
+                                    text: QuickAgent.liveMicMuted ? Translation.tr("Unmute") : Translation.tr("Mute")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: Font.Medium
+                                    color: QuickAgent.liveMicMuted
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colOnLayer1
+                                }
                             }
                         }
                     }
 
                     RippleButton {
-                        visible: QuickAgent.speaking || QuickAgent.running || (QuickAgent.voiceListening && QuickAgent.voicePartialText.length > 0)
+                        visible: QuickAgent.liveSessionMode !== "translate"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0
                         implicitHeight: 32
                         buttonRadius: 16
-                        colBackground: Appearance.colors.colPrimaryContainer
-                        colBackgroundHover: Appearance.colors.colPrimaryContainer
-                        onClicked: {
-                            if (QuickAgent.speaking || QuickAgent.running) {
-                                QuickAgent.interruptLiveVoice();
-                            } else {
-                                QuickAgent.triggerVoiceCommand();
-                            }
-                        }
+                        colBackground: QuickAgent.liveScreenShare
+                            ? Appearance.colors.colSecondaryContainer
+                            : Appearance.colors.colLayer1
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.toggleLiveScreenShare()
 
-                        contentItem: RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 5
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 5
 
-                            MaterialSymbol {
-                                text: (QuickAgent.speaking || QuickAgent.running) ? "pan_tool" : "check"
-                                fill: 1
-                                iconSize: 15
-                                color: Appearance.colors.colOnPrimaryContainer
-                            }
+                                MaterialSymbol {
+                                    text: "screenshot_monitor"
+                                    fill: QuickAgent.liveScreenShare ? 1 : 0
+                                    iconSize: 15
+                                    color: QuickAgent.liveScreenShare
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colOnLayer1
+                                }
 
-                            StyledText {
-                                text: (QuickAgent.speaking || QuickAgent.running)
-                                    ? Translation.tr("Interrupt")
-                                    : Translation.tr("Send turn")
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                font.weight: Font.Medium
-                                color: Appearance.colors.colOnPrimaryContainer
+                                StyledText {
+                                    text: Translation.tr("Screen")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: QuickAgent.liveScreenShare ? Font.DemiBold : Font.Medium
+                                    color: QuickAgent.liveScreenShare
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colOnLayer1
+                                }
                             }
                         }
                     }
@@ -1501,28 +1380,31 @@ FocusScope {
                     RippleButton {
                         objectName: "liveEndCallButton"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0
                         implicitHeight: 32
                         buttonRadius: 16
                         colBackground: Appearance.colors.colErrorContainer
                         colBackgroundHover: Appearance.colors.colErrorContainer
                         onClicked: QuickAgent.stopLiveVoice()
 
-                        contentItem: RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 5
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 5
 
-                            MaterialSymbol {
-                                text: "call_end"
-                                fill: 1
-                                iconSize: 16
-                                color: Appearance.colors.colOnErrorContainer
-                            }
+                                MaterialSymbol {
+                                    text: "call_end"
+                                    fill: 1
+                                    iconSize: 15
+                                    color: Appearance.colors.colOnErrorContainer
+                                }
 
-                            StyledText {
-                                text: Translation.tr("End live")
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                font.weight: Font.DemiBold
-                                color: Appearance.colors.colOnErrorContainer
+                                StyledText {
+                                    text: Translation.tr("End")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: Font.DemiBold
+                                    color: Appearance.colors.colOnErrorContainer
+                                }
                             }
                         }
                     }
@@ -1530,109 +1412,83 @@ FocusScope {
             }
         }
 
-        // === FULL-HEIGHT BODY (EMPTY STATE OR CONVERSATION TRANSCRIPT STREAM) ===
+        // === 4. CONVERSATION & RICH MARKDOWN TRANSCRIPT STREAM ===
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumWidth: 0
 
-            // Empty state centered cleanly when no messages and Live Voice isn't occupying the stage
-            ColumnLayout {
-                visible: QuickAgent.messages.length === 0 && !QuickAgent.liveVoiceActive
+            // Clean Empty State
+            Column {
+                visible: QuickAgent.messages.length === 0
                 anchors.centerIn: parent
-                width: Math.min(parent.width, 360)
-                spacing: 12
+                width: Math.min(parent.width - 16, 320)
+                spacing: 10
 
                 Rectangle {
-                    Layout.alignment: Qt.AlignHCenter
-                    width: 56
-                    height: 56
-                    radius: 28
-                    color: Appearance.colors.colPrimaryContainer
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 48
+                    height: 48
+                    radius: 24
+                    color: Appearance.colors.colLayer2
 
                     MaterialSymbol {
                         anchors.centerIn: parent
-                        text: QuickAgent.voiceListening ? "graphic_eq" : "auto_awesome"
+                        text: QuickAgent.liveVoiceActive ? "record_voice_over" : "auto_awesome"
                         fill: 1
-                        iconSize: 28
-                        color: Appearance.colors.colOnPrimaryContainer
+                        iconSize: 24
+                        color: Appearance.colors.colPrimary
                     }
                 }
 
                 StyledText {
-                    Layout.fillWidth: true
+                    width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    text: Translation.tr("What do you need me to do?")
-                    font.pixelSize: Appearance.font.pixelSize.larger
+                    text: QuickAgent.liveVoiceActive
+                        ? Translation.tr("Listening — start talking")
+                        : Translation.tr("How can I help?")
+                    font.pixelSize: Appearance.font.pixelSize.normal
                     font.weight: Font.DemiBold
-                    color: Appearance.colors.colOnLayer0
+                    color: Appearance.colors.colOnLayer1
                     wrapMode: Text.Wrap
                 }
 
                 StyledText {
-                    Layout.fillWidth: true
+                    width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    text: Translation.tr('Start a hands-free Live Voice conversation, say "Hey Agent", press Super+Ctrl+A, or type below.')
-                    font.pixelSize: Appearance.font.pixelSize.small
+                    text: QuickAgent.liveVoiceActive
+                        ? Translation.tr("Your spoken conversation and answers stream right here.")
+                        : Translation.tr('Tap Live above, say "Hey Agent", or ask below.')
+                    font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext
                     wrapMode: Text.Wrap
                 }
 
-                // Prominent Start Live Voice hero CTA
-                RippleButton {
-                    objectName: "startLiveVoiceHeroButton"
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitHeight: 38
-                    implicitWidth: heroLiveRow.implicitWidth + 28
-                    buttonRadius: 19
-                    colBackground: Appearance.colors.colTertiaryContainer
-                    colBackgroundHover: Appearance.colors.colTertiaryContainer
-                    onClicked: QuickAgent.startLiveVoice()
-
-                    contentItem: RowLayout {
-                        id: heroLiveRow
-                        anchors.centerIn: parent
-                        spacing: 8
-
-                        MaterialSymbol {
-                            text: "record_voice_over"
-                            fill: 1
-                            iconSize: 19
-                            color: Appearance.colors.colOnTertiaryContainer
-                        }
-
-                        StyledText {
-                            text: Translation.tr("Start Live Voice Conversation")
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            font.weight: Font.DemiBold
-                            color: Appearance.colors.colOnTertiaryContainer
-                        }
-                    }
-                }
-
                 Flow {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    spacing: 8
+                    visible: !QuickAgent.liveVoiceActive
+                    width: parent.width
+                    spacing: 6
 
                     Repeater {
                         model: [
-                            { label: Translation.tr("System health check"), prompt: "Give me a concise system health check (CPU, RAM, disk space, and any failed systemd services)." },
-                            { label: Translation.tr("Disk space summary"), prompt: "Check my disk usage and highlight the largest folders or anything needing cleanup." },
-                            { label: Translation.tr("Recent system errors"), prompt: "Check recent system and user journal errors from today and summarize anything important." }
+                            { label: Translation.tr("System health"), prompt: "Give me a concise system health check (CPU, RAM, disk space, and any failed systemd services)." },
+                            { label: Translation.tr("Disk usage"), prompt: "Check my disk usage and highlight the largest folders or anything needing cleanup." },
+                            { label: Translation.tr("Recent errors"), prompt: "Check recent system and user journal errors from today and summarize anything important." }
                         ]
                         delegate: RippleButton {
+                            id: quickChip
                             required property var modelData
-                            implicitHeight: 30
+                            implicitHeight: 28
                             implicitWidth: chipText.implicitWidth + 20
-                            buttonRadius: 15
-                            colBackground: Appearance.colors.colLayer1
+                            buttonRadius: 14
+                            colBackground: Appearance.colors.colLayer2
                             colBackgroundHover: Appearance.colors.colLayer2Hover
-                            onClicked: QuickAgent.sendPrompt(modelData.prompt)
+                            onClicked: QuickAgent.sendPrompt(quickChip.modelData.prompt)
 
                             contentItem: StyledText {
                                 id: chipText
                                 anchors.centerIn: parent
-                                text: modelData.label
+                                text: quickChip.modelData.label
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 color: Appearance.colors.colOnLayer1
                             }
@@ -1641,48 +1497,25 @@ FocusScope {
                 }
             }
 
-            // Placeholder inside transcript area when Live Voice just started on a blank chat
-            ColumnLayout {
-                visible: QuickAgent.messages.length === 0 && QuickAgent.liveVoiceActive
-                anchors.centerIn: parent
-                width: Math.min(parent.width, 320)
-                spacing: 6
-
-                MaterialSymbol {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: "subtitles"
-                    iconSize: 24
-                    color: Appearance.colors.colSubtext
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    text: Translation.tr("Full voice transcript & answers appear here as you talk.")
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                    wrapMode: Text.Wrap
-                }
-            }
-
-            // Full-height scrollable conversation & voice transcript stream
+            // Scrollable Message Stream (Strict width-bounded Column -> zero horizontal clipping!)
             Flickable {
                 id: messagesFlickable
                 visible: QuickAgent.messages.length > 0
                 anchors.fill: parent
                 contentWidth: width
-                contentHeight: messagesColumn.implicitHeight + 8
+                contentHeight: messagesColumn.implicitHeight + 12
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
 
                 ScrollBar.vertical: ScrollBar {
+                    id: vScroll
                     policy: ScrollBar.AsNeeded
                 }
 
-                ColumnLayout {
+                Column {
                     id: messagesColumn
-                    width: messagesFlickable.width
-                    spacing: 10
+                    width: messagesFlickable.width - (vScroll.visible ? 8 : 0)
+                    spacing: 12
 
                     Repeater {
                         model: QuickAgent.messages
@@ -1694,69 +1527,58 @@ FocusScope {
                             readonly property bool isUser: modelData.role === "user"
                             readonly property bool isFromVoice: Boolean(modelData.fromVoice)
                             readonly property string imagePath: String(modelData.imagePath || "")
-                            Layout.fillWidth: true
-                            implicitHeight: isUser ? userBubbleCol.implicitHeight : assistantCard.implicitHeight
+                            readonly property string rawText: String(modelData.text || "")
+                            readonly property var mdBlocks: (!isUser && rawText.length > 0)
+                                ? StringUtils.splitMarkdownBlocks(rawText)
+                                : []
 
-                            ColumnLayout {
-                                id: userBubbleCol
+                            width: messagesColumn.width
+                            implicitHeight: isUser ? userTurnColumn.implicitHeight : assistantTurnCard.implicitHeight
+
+                            // --- USER BUBBLE ---
+                            Column {
+                                id: userTurnColumn
                                 visible: msgDelegate.isUser
-                                anchors.right: parent.right
-                                spacing: 3
+                                width: parent.width
+                                spacing: 4
 
-                                // Voice transcript badge on spoken user messages
-                                RowLayout {
-                                    visible: msgDelegate.isFromVoice
-                                    Layout.alignment: Qt.AlignRight
-                                    spacing: 4
-
-                                    MaterialSymbol {
-                                        text: msgDelegate.modelData.liveVoice ? "record_voice_over" : "mic"
-                                        iconSize: 12
-                                        color: Appearance.colors.colSubtext
-                                    }
-
-                                    StyledText {
-                                        text: msgDelegate.modelData.liveVoice
-                                            ? Translation.tr("Live voice transcript")
-                                            : Translation.tr("Voice transcript")
-                                        font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                                        color: Appearance.colors.colSubtext
-                                    }
+                                HoverHandler {
+                                    id: userRowHover
                                 }
 
-                                // Attached screenshot thumbnail on multimodal user prompts
+                                // Optional screenshot attachment preview
                                 Rectangle {
                                     visible: msgDelegate.imagePath.length > 0
-                                    Layout.alignment: Qt.AlignRight
-                                    width: 188
-                                    height: 106
-                                    radius: Appearance.rounding.small
+                                    anchors.right: parent.right
+                                    width: Math.min(parent.width * 0.78, 196)
+                                    height: 110
+                                    radius: 12
                                     color: Appearance.colors.colLayer2
-                                    border.width: 1
-                                    border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.45)
                                     clip: true
 
                                     Image {
                                         anchors.fill: parent
-                                        anchors.margins: 2
                                         source: msgDelegate.imagePath.length > 0 ? ("file://" + msgDelegate.imagePath) : ""
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
                                     }
                                 }
 
-                                RowLayout {
-                                    Layout.alignment: Qt.AlignRight
+                                Row {
+                                    anchors.right: parent.right
                                     spacing: 4
+                                    layoutDirection: Qt.LeftToRight
 
                                     RippleButton {
+                                        anchors.verticalCenter: userBubbleRect.verticalCenter
                                         implicitWidth: 24
                                         implicitHeight: 24
                                         buttonRadius: 12
+                                        opacity: (userRowHover.hovered || msgDelegate.isFromVoice) ? 0.9 : 0.0
                                         colBackground: "transparent"
-                                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                                        colBackgroundHover: Appearance.colors.colLayer2Hover
                                         onClicked: {
-                                            root.correctingHeardText = msgDelegate.modelData.text || "";
+                                            root.correctingHeardText = msgDelegate.rawText;
                                             correctionInput.text = root.correctingHeardText;
                                             root.correctionBarOpen = true;
                                             correctionInput.forceActiveFocus();
@@ -1768,96 +1590,129 @@ FocusScope {
                                             color: Appearance.colors.colSubtext
                                         }
                                         StyledToolTip {
-                                            text: Translation.tr("Correct & teach voice recognition")
+                                            text: Translation.tr("Edit or teach voice correction")
                                         }
                                     }
 
                                     Rectangle {
-                                        width: Math.min(msgDelegate.width * 0.82, userText.implicitWidth + 24)
-                                        implicitHeight: userText.implicitHeight + 16
-                                        radius: Appearance.rounding.normal
+                                        id: userBubbleRect
+                                        readonly property real maxBubbleW: Math.max(120, msgDelegate.width - 36)
+                                        width: Math.min(maxBubbleW, Math.max(44, userMeasureText.implicitWidth + 26))
+                                        height: userBubbleText.implicitHeight + 18
+                                        topLeftRadius: 16
+                                        topRightRadius: 16
+                                        bottomLeftRadius: 16
+                                        bottomRightRadius: 5
                                         color: Appearance.colors.colPrimaryContainer
 
+                                        Text {
+                                            id: userMeasureText
+                                            visible: false
+                                            text: msgDelegate.rawText
+                                            font.family: Appearance.font.family.reading
+                                            font.pixelSize: Appearance.font.pixelSize.small
+                                        }
+
                                         StyledText {
-                                            id: userText
-                                            anchors.fill: parent
-                                            anchors.margins: 10
-                                            text: msgDelegate.modelData.text || ""
+                                            id: userBubbleText
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            anchors.leftMargin: 13
+                                            anchors.rightMargin: 13
+                                            text: msgDelegate.rawText
+                                            font.family: Appearance.font.family.reading
                                             font.pixelSize: Appearance.font.pixelSize.small
                                             color: Appearance.colors.colOnPrimaryContainer
                                             wrapMode: Text.Wrap
                                         }
                                     }
                                 }
+
+                                Row {
+                                    visible: msgDelegate.isFromVoice
+                                    anchors.right: parent.right
+                                    spacing: 4
+
+                                    MaterialSymbol {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: msgDelegate.modelData.liveVoice ? "record_voice_over" : "mic"
+                                        iconSize: 11
+                                        color: Appearance.colors.colSubtext
+                                    }
+
+                                    StyledText {
+                                        text: msgDelegate.modelData.liveVoice
+                                            ? Translation.tr("Live voice")
+                                            : Translation.tr("Voice")
+                                        font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
+                                        color: Appearance.colors.colSubtext
+                                    }
+                                }
                             }
 
+                            // --- ASSISTANT CARD (Full Markdown + Syntax Code Blocks) ---
                             Rectangle {
-                                id: assistantCard
+                                id: assistantTurnCard
                                 visible: !msgDelegate.isUser
                                 width: parent.width
-                                implicitHeight: assistantLayout.implicitHeight + 20
-                                radius: Appearance.rounding.normal
+                                implicitHeight: assistantInnerCol.implicitHeight + 22
+                                radius: 16
                                 color: msgDelegate.modelData.error
-                                    ? ColorUtils.transparentize(Appearance.colors.colErrorContainer, 0.25)
-                                    : Appearance.colors.colLayer1
-                                border.width: 1
-                                border.color: msgDelegate.modelData.error
-                                    ? Appearance.colors.colError
-                                    : ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.45)
+                                    ? ColorUtils.transparentize(Appearance.colors.colErrorContainer, 0.28)
+                                    : Appearance.colors.colLayer2
+                                border.width: msgDelegate.modelData.error ? 1 : 0
+                                border.color: Appearance.colors.colError
 
-                                ColumnLayout {
-                                    id: assistantLayout
-                                    anchors.fill: parent
-                                    anchors.margins: 10
-                                    spacing: 6
+                                Column {
+                                    id: assistantInnerCol
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 11
+                                    spacing: 8
 
+                                    // Assistant Header Row
                                     RowLayout {
-                                        Layout.fillWidth: true
+                                        width: assistantInnerCol.width
                                         spacing: 6
 
-                                        StyledText {
-                                            text: msgDelegate.modelData.modelLabel || "Voice Agent"
-                                            font.pixelSize: Appearance.font.pixelSize.smaller
-                                            font.weight: Font.DemiBold
+                                        MaterialSymbol {
+                                            text: msgDelegate.modelData.error ? "error" : "auto_awesome"
+                                            fill: 1
+                                            iconSize: 14
                                             color: msgDelegate.modelData.error
                                                 ? Appearance.colors.colError
                                                 : Appearance.colors.colPrimary
                                         }
 
-                                        Rectangle {
-                                            visible: (msgDelegate.modelData.autoTierLabel || "").length > 0
-                                            implicitHeight: 17
-                                            implicitWidth: tierTagText.implicitWidth + 10
-                                            radius: 8.5
-                                            color: Appearance.colors.colSecondaryContainer
-
-                                            StyledText {
-                                                id: tierTagText
-                                                anchors.centerIn: parent
-                                                text: `Auto · ${msgDelegate.modelData.autoTierLabel || ""}`
-                                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
-                                                font.weight: Font.Medium
-                                                color: Appearance.colors.colOnSecondaryContainer
-                                            }
-                                        }
-
                                         StyledText {
-                                            visible: (msgDelegate.modelData.duration || 0) > 0 && !msgDelegate.modelData.streaming
-                                            text: `${Number(msgDelegate.modelData.duration).toFixed(1)}s`
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: {
+                                                const base = root.compactModelLabel(msgDelegate.modelData.modelLabel || "Assistant");
+                                                const tier = String(msgDelegate.modelData.autoTierLabel || "");
+                                                const dur = (!msgDelegate.modelData.streaming && Number(msgDelegate.modelData.duration || 0) > 0)
+                                                    ? ` · ${Number(msgDelegate.modelData.duration).toFixed(1)}s`
+                                                    : "";
+                                                return tier.length > 0 ? `${base} (${tier})${dur}` : `${base}${dur}`;
+                                            }
                                             font.pixelSize: Appearance.font.pixelSize.smaller
-                                            color: Appearance.colors.colSubtext
+                                            font.weight: Font.DemiBold
+                                            color: msgDelegate.modelData.error
+                                                ? Appearance.colors.colError
+                                                : Appearance.colors.colSubtext
+                                            elide: Text.ElideRight
                                         }
-
-                                        Item { Layout.fillWidth: true }
 
                                         RippleButton {
-                                            visible: !msgDelegate.modelData.streaming && (msgDelegate.modelData.text || "").length > 0
+                                            visible: !msgDelegate.modelData.streaming && msgDelegate.rawText.length > 0
                                             implicitWidth: 24
                                             implicitHeight: 24
                                             buttonRadius: 12
                                             colBackground: "transparent"
-                                            colBackgroundHover: Appearance.colors.colLayer2Hover
-                                            onClicked: QuickAgent.speaking ? QuickAgent.stopSpeaking() : QuickAgent.speakText(msgDelegate.modelData.text)
+                                            colBackgroundHover: Appearance.colors.colLayer1Hover
+                                            onClicked: QuickAgent.speaking ? QuickAgent.stopSpeaking() : QuickAgent.speakText(msgDelegate.rawText)
                                             contentItem: MaterialSymbol {
                                                 anchors.centerIn: parent
                                                 text: QuickAgent.speaking ? "stop" : "volume_up"
@@ -1870,14 +1725,14 @@ FocusScope {
                                         }
 
                                         RippleButton {
-                                            visible: !msgDelegate.modelData.streaming && (msgDelegate.modelData.text || "").length > 0
+                                            visible: !msgDelegate.modelData.streaming && msgDelegate.rawText.length > 0
                                             implicitWidth: 24
                                             implicitHeight: 24
                                             buttonRadius: 12
                                             colBackground: "transparent"
-                                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                                            colBackgroundHover: Appearance.colors.colLayer1Hover
                                             onClicked: {
-                                                QuickAgent.copyText(msgDelegate.modelData.text);
+                                                QuickAgent.copyText(msgDelegate.rawText);
                                                 root.copiedMessageIndex = msgDelegate.index;
                                                 copiedResetTimer.restart();
                                             }
@@ -1889,46 +1744,239 @@ FocusScope {
                                                     ? Appearance.colors.colPrimary
                                                     : Appearance.colors.colSubtext
                                             }
+                                            StyledToolTip {
+                                                text: Translation.tr("Copy response")
+                                            }
                                         }
                                     }
 
+                                    // Fallback model switch notice (if any)
                                     Rectangle {
                                         visible: (msgDelegate.modelData.switchedNotice || "").length > 0
-                                        Layout.fillWidth: true
-                                        implicitHeight: switchNoticeText.implicitHeight + 8
-                                        radius: Appearance.rounding.small
-                                        color: ColorUtils.transparentize(Appearance.colors.colSecondaryContainer, 0.35)
+                                        width: assistantInnerCol.width
+                                        implicitHeight: switchNoticeText.implicitHeight + 10
+                                        radius: 8
+                                        color: ColorUtils.transparentize(Appearance.colors.colSecondaryContainer, 0.45)
 
                                         StyledText {
                                             id: switchNoticeText
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 8
-                                            anchors.rightMargin: 8
-                                            anchors.topMargin: 4
-                                            anchors.bottomMargin: 4
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            anchors.margins: 5
                                             text: msgDelegate.modelData.switchedNotice || ""
-                                            font.pixelSize: Appearance.font.pixelSize.smaller
+                                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
                                             color: Appearance.colors.colOnSecondaryContainer
                                             wrapMode: Text.Wrap
                                         }
                                     }
 
-                                    TextEdit {
-                                        Layout.fillWidth: true
-                                        readOnly: true
-                                        selectByMouse: true
-                                        wrapMode: TextEdit.Wrap
-                                        textFormat: TextEdit.PlainText
-                                        font.family: Appearance.font.family.main
+                                    // Streaming placeholder before first token arrives
+                                    StyledText {
+                                        visible: msgDelegate.rawText.length === 0 && Boolean(msgDelegate.modelData.streaming)
+                                        width: assistantInnerCol.width
+                                        text: QuickAgent.statusText || Translation.tr("Thinking…")
+                                        font.family: Appearance.font.family.reading
                                         font.pixelSize: Appearance.font.pixelSize.small
-                                        color: msgDelegate.modelData.error
-                                            ? Appearance.colors.colOnErrorContainer
-                                            : Appearance.colors.colOnLayer1
-                                        selectedTextColor: Appearance.colors.colOnPrimary
-                                        selectionColor: Appearance.colors.colPrimary
-                                        text: (msgDelegate.modelData.text || "").length > 0
-                                            ? msgDelegate.modelData.text
-                                            : (msgDelegate.modelData.streaming ? (QuickAgent.statusText || Translation.tr("Thinking…")) : "")
+                                        color: Appearance.colors.colSubtext
+                                        wrapMode: Text.Wrap
+                                    }
+
+                                    // Markdown + Fenced Code Block Segments
+                                    Repeater {
+                                        model: msgDelegate.mdBlocks
+
+                                        delegate: Item {
+                                            id: segItem
+                                            required property int index
+                                            required property var modelData
+                                            readonly property string segType: String(modelData.type || "text")
+                                            readonly property string segContent: String(modelData.content || "").replace(/^\n+|\n+$/g, "")
+                                            readonly property string segLang: String(modelData.lang || "code")
+                                            readonly property string codeKey: `${msgDelegate.index}_${index}`
+
+                                            width: assistantInnerCol.width
+                                            implicitHeight: segType === "code"
+                                                ? codeCard.implicitHeight
+                                                : (segType === "think" ? thinkCard.implicitHeight : mdTextEdit.implicitHeight)
+
+                                            // 1. Rich Markdown Text Segment
+                                            TextEdit {
+                                                id: mdTextEdit
+                                                visible: segItem.segType === "text"
+                                                width: parent.width
+                                                readOnly: true
+                                                selectByMouse: true
+                                                renderType: Text.NativeRendering
+                                                wrapMode: TextEdit.Wrap
+                                                textFormat: TextEdit.MarkdownText
+                                                font.family: Appearance.font.family.reading
+                                                font.hintingPreference: Font.PreferNoHinting
+                                                font.pixelSize: Appearance.font.pixelSize.small
+                                                color: msgDelegate.modelData.error
+                                                    ? Appearance.colors.colOnErrorContainer
+                                                    : Appearance.colors.colOnLayer1
+                                                selectedTextColor: Appearance.colors.colOnPrimary
+                                                selectionColor: Appearance.colors.colPrimary
+                                                palette.link: Appearance.colors.colPrimary
+                                                text: segItem.segType === "text" ? segItem.segContent : ""
+                                                onLinkActivated: link => Qt.openUrlExternally(link)
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    acceptedButtons: Qt.NoButton
+                                                    hoverEnabled: true
+                                                    cursorShape: mdTextEdit.hoveredLink !== ""
+                                                        ? Qt.PointingHandCursor
+                                                        : Qt.ArrowCursor
+                                                }
+                                            }
+
+                                            // 2. Fenced Code Block Card
+                                            Rectangle {
+                                                id: codeCard
+                                                visible: segItem.segType === "code"
+                                                width: parent.width
+                                                implicitHeight: codeCol.implicitHeight
+                                                radius: 10
+                                                color: Appearance.colors.colLayer1
+                                                border.width: 1
+                                                border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.55)
+                                                clip: true
+
+                                                Column {
+                                                    id: codeCol
+                                                    width: parent.width
+                                                    spacing: 0
+
+                                                    Rectangle {
+                                                        width: parent.width
+                                                        height: 28
+                                                        color: ColorUtils.transparentize(Appearance.colors.colSurfaceContainerHighest, 0.35)
+
+                                                        RowLayout {
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 10
+                                                            anchors.rightMargin: 6
+                                                            spacing: 6
+
+                                                            StyledText {
+                                                                Layout.fillWidth: true
+                                                                text: segItem.segLang
+                                                                font.family: Appearance.font.family.monospace
+                                                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                                                font.weight: Font.DemiBold
+                                                                color: Appearance.colors.colSubtext
+                                                            }
+
+                                                            RippleButton {
+                                                                implicitWidth: 22
+                                                                implicitHeight: 22
+                                                                buttonRadius: 11
+                                                                colBackground: "transparent"
+                                                                colBackgroundHover: Appearance.colors.colLayer2Hover
+                                                                onClicked: {
+                                                                    QuickAgent.copyText(segItem.segContent);
+                                                                    root.copiedCodeKey = segItem.codeKey;
+                                                                    copiedResetTimer.restart();
+                                                                }
+                                                                contentItem: MaterialSymbol {
+                                                                    anchors.centerIn: parent
+                                                                    text: root.copiedCodeKey === segItem.codeKey ? "check" : "content_copy"
+                                                                    iconSize: 13
+                                                                    color: root.copiedCodeKey === segItem.codeKey
+                                                                        ? Appearance.colors.colPrimary
+                                                                        : Appearance.colors.colSubtext
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    TextEdit {
+                                                        width: parent.width - 18
+                                                        x: 9
+                                                        topPadding: 7
+                                                        bottomPadding: 8
+                                                        readOnly: true
+                                                        selectByMouse: true
+                                                        wrapMode: TextEdit.WrapAnywhere
+                                                        textFormat: TextEdit.PlainText
+                                                        font.family: Appearance.font.family.monospace
+                                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                                        color: Appearance.colors.colOnLayer1
+                                                        selectedTextColor: Appearance.colors.colOnPrimary
+                                                        selectionColor: Appearance.colors.colPrimary
+                                                        text: segItem.segType === "code" ? segItem.segContent : ""
+                                                    }
+                                                }
+                                            }
+
+                                            // 3. Collapsible Reasoning / Think Block
+                                            Rectangle {
+                                                id: thinkCard
+                                                property bool expanded: false
+                                                visible: segItem.segType === "think"
+                                                width: parent.width
+                                                implicitHeight: thinkInner.implicitHeight + 12
+                                                radius: 10
+                                                color: Appearance.colors.colLayer1
+
+                                                Column {
+                                                    id: thinkInner
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.margins: 6
+                                                    spacing: 4
+
+                                                    RippleButton {
+                                                        width: parent.width
+                                                        implicitHeight: 22
+                                                        buttonRadius: 8
+                                                        colBackground: "transparent"
+                                                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                                                        onClicked: thinkCard.expanded = !thinkCard.expanded
+
+                                                        contentItem: RowLayout {
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 4
+                                                            anchors.rightMargin: 4
+                                                            spacing: 5
+
+                                                            MaterialSymbol {
+                                                                text: "psychology"
+                                                                iconSize: 14
+                                                                color: Appearance.colors.colSubtext
+                                                            }
+
+                                                            StyledText {
+                                                                Layout.fillWidth: true
+                                                                text: Translation.tr("Reasoning")
+                                                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                                                color: Appearance.colors.colSubtext
+                                                            }
+
+                                                            MaterialSymbol {
+                                                                text: thinkCard.expanded ? "expand_less" : "expand_more"
+                                                                iconSize: 14
+                                                                color: Appearance.colors.colSubtext
+                                                            }
+                                                        }
+                                                    }
+
+                                                    StyledText {
+                                                        visible: thinkCard.expanded
+                                                        width: parent.width - 8
+                                                        x: 4
+                                                        text: segItem.segContent
+                                                        font.family: Appearance.font.family.reading
+                                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                                        color: Appearance.colors.colSubtext
+                                                        wrapMode: Text.Wrap
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1938,156 +1986,75 @@ FocusScope {
             }
         }
 
-        // === ONE-SHOT VOICE LISTENING / STATUS NOTICE BANNER ===
+        // === 5. COMPACT STATUS TOAST ===
         Rectangle {
-            id: statusFeedbackBanner
-            readonly property bool oneShotDictating: !QuickAgent.liveVoiceActive && (QuickAgent.voiceListening || QuickAgent.voiceTranscribing)
-            visible: oneShotDictating || QuickAgent.voiceStatusNotice.length > 0
+            visible: QuickAgent.voiceStatusNotice.length > 0
             Layout.fillWidth: true
-            implicitHeight: Math.max(36, voiceBannerRow.implicitHeight + 12)
-            radius: Appearance.rounding.normal
-            color: (!QuickAgent.liveVoiceActive && QuickAgent.voiceListening)
-                ? Appearance.colors.colPrimaryContainer
-                : Appearance.colors.colSecondaryContainer
+            Layout.minimumWidth: 0
+            implicitHeight: statusToastRow.implicitHeight + 12
+            radius: 12
+            color: Appearance.colors.colSecondaryContainer
 
             RowLayout {
-                id: voiceBannerRow
+                id: statusToastRow
                 anchors.fill: parent
                 anchors.leftMargin: 10
-                anchors.rightMargin: 8
-                anchors.topMargin: 5
-                anchors.bottomMargin: 5
-                spacing: 8
+                anchors.rightMargin: 10
+                spacing: 6
 
                 MaterialSymbol {
-                    id: bannerIcon
-                    text: statusFeedbackBanner.oneShotDictating
-                        ? (QuickAgent.voiceTranscribing ? "subtitles" : "graphic_eq")
-                        : "info"
-                    fill: 1
-                    iconSize: 17
-                    color: (!QuickAgent.liveVoiceActive && QuickAgent.voiceListening)
-                        ? Appearance.colors.colOnPrimaryContainer
-                        : Appearance.colors.colOnSecondaryContainer
-
-                    SequentialAnimation on opacity {
-                        running: statusFeedbackBanner.oneShotDictating
-                        loops: Animation.Infinite
-                        NumberAnimation { to: 0.4; duration: 480; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1.0; duration: 480; easing.type: Easing.InOutSine }
-                        onRunningChanged: if (!running) bannerIcon.opacity = 1.0
-                    }
-                }
-
-                Rectangle {
-                    visible: !QuickAgent.liveVoiceActive && QuickAgent.voiceListening
-                    width: 44
-                    height: 8
-                    radius: 4
-                    color: ColorUtils.transparentize(Appearance.colors.colOnPrimaryContainer, 0.78)
-                    clip: true
-
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        width: Math.max(6, Math.round(parent.width * Math.min(1.0, QuickAgent.voiceLevel)))
-                        radius: 4
-                        color: Appearance.colors.colPrimary
-
-                        Behavior on width {
-                            enabled: !Appearance.reduceMotion
-                            NumberAnimation { duration: 75; easing.type: Easing.OutQuad }
-                        }
-                    }
+                    text: "info"
+                    iconSize: 15
+                    color: Appearance.colors.colOnSecondaryContainer
                 }
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: (!QuickAgent.liveVoiceActive && QuickAgent.voiceTranscribing)
-                        ? (QuickAgent.voicePartialText.length > 0
-                            ? `${Translation.tr("Transcribing:")} “${QuickAgent.voicePartialText}”`
-                            : Translation.tr("Transcribing speech…"))
-                        : ((!QuickAgent.liveVoiceActive && QuickAgent.voiceListening)
-                            ? (QuickAgent.voicePartialText.length > 0
-                                ? `${QuickAgent.voicePartialText}▍`
-                                : Translation.tr('Listening… Speak or say "live mode", "new chat", "stop"'))
-                            : QuickAgent.voiceStatusNotice)
+                    Layout.minimumWidth: 0
+                    text: QuickAgent.voiceStatusNotice
                     font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: (!QuickAgent.liveVoiceActive && QuickAgent.voiceListening)
-                        ? Appearance.colors.colOnPrimaryContainer
-                        : Appearance.colors.colOnSecondaryContainer
+                    color: Appearance.colors.colOnSecondaryContainer
                     elide: Text.ElideRight
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 3
-                }
-
-                RippleButton {
-                    visible: !QuickAgent.liveVoiceActive && QuickAgent.voiceListening
-                    implicitWidth: 26
-                    implicitHeight: 26
-                    buttonRadius: 13
-                    colBackground: Appearance.colors.colPrimary
-                    colBackgroundHover: Appearance.colors.colPrimaryHover
-                    onClicked: QuickAgent.triggerVoiceCommand()
-                    contentItem: MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "check"
-                        iconSize: 16
-                        color: Appearance.colors.colOnPrimary
-                    }
-                    StyledToolTip { text: Translation.tr("Send now") }
-                }
-
-                RippleButton {
-                    visible: !QuickAgent.liveVoiceActive && QuickAgent.voiceListening
-                    implicitWidth: 26
-                    implicitHeight: 26
-                    buttonRadius: 13
-                    colBackground: ColorUtils.transparentize(Appearance.colors.colOnPrimaryContainer, 0.85)
-                    colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colOnPrimaryContainer, 0.72)
-                    onClicked: QuickAgent.cancelVoiceCommand()
-                    contentItem: MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "close"
-                        iconSize: 15
-                        color: Appearance.colors.colOnPrimaryContainer
-                    }
-                    StyledToolTip { text: Translation.tr("Cancel listening") }
                 }
             }
         }
 
-        // === INLINE CORRECTION & TEACH BAR ===
+        // === 6. INLINE VOICE CORRECTION BAR ===
         Rectangle {
             visible: root.correctionBarOpen
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             implicitHeight: correctionCol.implicitHeight + 14
-            radius: Appearance.rounding.normal
+            radius: 14
             color: Appearance.colors.colSecondaryContainer
 
             ColumnLayout {
                 id: correctionCol
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
                 anchors.margins: 7
                 spacing: 6
 
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: 6
 
                     MaterialSymbol {
                         text: "school"
-                        iconSize: 16
+                        iconSize: 15
                         color: Appearance.colors.colOnSecondaryContainer
                     }
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("Correct & teach what you meant:")
+                        Layout.minimumWidth: 0
+                        text: Translation.tr("Teach voice correction:")
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnSecondaryContainer
+                        elide: Text.ElideRight
                     }
 
                     RippleButton {
@@ -2108,15 +2075,17 @@ FocusScope {
 
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: 6
 
                     TextField {
                         id: correctionInput
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         font.family: Appearance.font.family.main
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colOnLayer1
-                        placeholderText: Translation.tr("Type what you actually meant…")
+                        placeholderText: Translation.tr("What you meant…")
                         onAccepted: {
                             const fixed = correctionInput.text.trim();
                             if (fixed.length > 0) {
@@ -2128,7 +2097,7 @@ FocusScope {
 
                     RippleButton {
                         implicitHeight: 30
-                        implicitWidth: teachBtnText.implicitWidth + 18
+                        implicitWidth: teachBtnText.implicitWidth + 16
                         buttonRadius: 15
                         colBackground: Appearance.colors.colPrimary
                         colBackgroundHover: Appearance.colors.colPrimaryHover
@@ -2142,9 +2111,9 @@ FocusScope {
                         contentItem: StyledText {
                             id: teachBtnText
                             anchors.centerIn: parent
-                            text: Translation.tr("Teach & Run")
+                            text: Translation.tr("Run")
                             font.pixelSize: Appearance.font.pixelSize.smaller
-                            font.weight: Font.Medium
+                            font.weight: Font.DemiBold
                             color: Appearance.colors.colOnPrimary
                         }
                     }
@@ -2152,45 +2121,48 @@ FocusScope {
             }
         }
 
-        // === PINNED BOTTOM INPUT COMPOSER (Text + Screen Capture + Mic + Live Voice) ===
+        // === 7. CLEAN UNIFIED BOTTOM COMPOSER ===
         Rectangle {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             implicitHeight: composerOuterCol.implicitHeight + 10
-            radius: Appearance.rounding.normal
-            color: Appearance.colors.colLayer1
+            radius: 20
+            color: Appearance.colors.colLayer2
             border.width: promptInput.activeFocus ? 1.5 : 1
             border.color: promptInput.activeFocus
                 ? Appearance.colors.colPrimary
-                : ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.4)
+                : ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.45)
 
             ColumnLayout {
                 id: composerOuterCol
-                anchors.fill: parent
-                anchors.leftMargin: 10
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.leftMargin: 8
                 anchors.rightMargin: 6
                 anchors.topMargin: 5
-                anchors.bottomMargin: 5
                 spacing: 5
 
-                // Attached screenshot preview strip inside composer
+                // Attached screenshot preview bar
                 Rectangle {
                     visible: QuickAgent.attachedImagePath.length > 0
                     Layout.fillWidth: true
-                    implicitHeight: 38
-                    radius: Appearance.rounding.small
-                    color: Appearance.colors.colLayer2
+                    Layout.minimumWidth: 0
+                    implicitHeight: 36
+                    radius: 10
+                    color: Appearance.colors.colLayer1
 
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 6
                         anchors.rightMargin: 6
-                        spacing: 8
+                        spacing: 7
 
                         Rectangle {
-                            width: 44
-                            height: 28
-                            radius: 4
-                            color: Appearance.colors.colLayer1
+                            width: 40
+                            height: 26
+                            radius: 5
+                            color: Appearance.colors.colLayer2
                             clip: true
 
                             Image {
@@ -2201,15 +2173,10 @@ FocusScope {
                             }
                         }
 
-                        MaterialSymbol {
-                            text: "screenshot_monitor"
-                            iconSize: 15
-                            color: Appearance.colors.colPrimary
-                        }
-
                         StyledText {
                             Layout.fillWidth: true
-                            text: Translation.tr("Screen snapshot attached · Gemini Vision ready")
+                            Layout.minimumWidth: 0
+                            text: Translation.tr("Screen snapshot attached")
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colOnLayer1
                             elide: Text.ElideRight
@@ -2220,7 +2187,7 @@ FocusScope {
                             implicitHeight: 22
                             buttonRadius: 11
                             colBackground: "transparent"
-                            colBackgroundHover: Appearance.colors.colLayer1Hover
+                            colBackgroundHover: Appearance.colors.colLayer2Hover
                             onClicked: QuickAgent.clearScreenAttachment()
                             contentItem: MaterialSymbol {
                                 anchors.centerIn: parent
@@ -2228,18 +2195,48 @@ FocusScope {
                                 iconSize: 14
                                 color: Appearance.colors.colSubtext
                             }
-                            StyledToolTip { text: Translation.tr("Remove screenshot") }
                         }
                     }
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 5
+                    Layout.minimumWidth: 0
+                    spacing: 4
+
+                    // Screen snapshot button (clean ghost icon on left)
+                    RippleButton {
+                        objectName: "composerCaptureScreenButton"
+                        Layout.alignment: Qt.AlignBottom
+                        Layout.bottomMargin: 2
+                        implicitWidth: 30
+                        implicitHeight: 30
+                        buttonRadius: 15
+                        enabled: !QuickAgent.capturingScreen && !QuickAgent.running
+                        colBackground: QuickAgent.attachedImagePath.length > 0
+                            ? Appearance.colors.colSecondaryContainer
+                            : "transparent"
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.captureScreenAttachment()
+
+                        contentItem: MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: "screenshot_monitor"
+                            fill: QuickAgent.attachedImagePath.length > 0 ? 1 : 0
+                            iconSize: 17
+                            color: QuickAgent.attachedImagePath.length > 0
+                                ? Appearance.colors.colOnSecondaryContainer
+                                : Appearance.colors.colSubtext
+                        }
+                        StyledToolTip {
+                            text: Translation.tr("Attach current screen for Gemini Vision")
+                        }
+                    }
 
                     Flickable {
                         Layout.fillWidth: true
-                        implicitHeight: Math.min(110, Math.max(36, promptInput.implicitHeight))
+                        Layout.minimumWidth: 0
+                        implicitHeight: Math.min(104, Math.max(34, promptInput.implicitHeight))
                         contentWidth: width
                         contentHeight: promptInput.implicitHeight
                         clip: true
@@ -2254,13 +2251,14 @@ FocusScope {
                             color: Appearance.colors.colOnLayer1
                             placeholderTextColor: Appearance.colors.colSubtext
                             placeholderText: QuickAgent.attachedImagePath.length > 0
-                                ? Translation.tr("Ask about your screen (or press Enter)…")
+                                ? Translation.tr("Ask about your screen…")
                                 : (QuickAgent.liveVoiceActive
-                                    ? Translation.tr("Type or paste anything during Live Voice…")
-                                    : (QuickAgent.messages.length === 0
-                                        ? Translation.tr("What do you need me to do?")
-                                        : Translation.tr("Ask a follow-up…")))
-                            padding: 6
+                                    ? Translation.tr("Message Live Voice…")
+                                    : Translation.tr("Ask anything…"))
+                            topPadding: 6
+                            bottomPadding: 6
+                            leftPadding: 4
+                            rightPadding: 4
                             enabled: !QuickAgent.running
 
                             Keys.onReturnPressed: event => {
@@ -2290,113 +2288,50 @@ FocusScope {
                         }
                     }
 
-                    // Capture Screen for Gemini Vision button
-                    RippleButton {
-                        objectName: "composerCaptureScreenButton"
-                        Layout.alignment: Qt.AlignBottom
-                        Layout.bottomMargin: 2
-                        implicitWidth: 32
-                        implicitHeight: 32
-                        buttonRadius: 16
-                        enabled: !QuickAgent.capturingScreen && !QuickAgent.running
-                        colBackground: QuickAgent.attachedImagePath.length > 0
-                            ? Appearance.colors.colSecondaryContainer
-                            : Appearance.colors.colLayer2
-                        colBackgroundHover: QuickAgent.attachedImagePath.length > 0
-                            ? Appearance.colors.colSecondaryContainer
-                            : Appearance.colors.colLayer2Hover
-                        onClicked: QuickAgent.captureScreenAttachment()
-
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: "screenshot_monitor"
-                            fill: QuickAgent.attachedImagePath.length > 0 ? 1 : 0
-                            iconSize: 17
-                            color: QuickAgent.attachedImagePath.length > 0
-                                ? Appearance.colors.colOnSecondaryContainer
-                                : Appearance.colors.colOnLayer1
-                        }
-                        StyledToolTip {
-                            text: Translation.tr("Attach current screen for Gemini multimodal vision")
-                        }
-                    }
-
-                    // Single-shot Mic button
+                    // Dictate single turn button
                     RippleButton {
                         Layout.alignment: Qt.AlignBottom
                         Layout.bottomMargin: 2
-                        implicitWidth: 32
-                        implicitHeight: 32
-                        buttonRadius: 16
-                        colBackground: QuickAgent.voiceListening && !QuickAgent.liveVoiceActive
+                        implicitWidth: 30
+                        implicitHeight: 30
+                        buttonRadius: 15
+                        colBackground: (QuickAgent.voiceListening && !QuickAgent.liveVoiceActive)
                             ? Appearance.colors.colTertiary
-                            : Appearance.colors.colLayer2
-                        colBackgroundHover: QuickAgent.voiceListening && !QuickAgent.liveVoiceActive
+                            : "transparent"
+                        colBackgroundHover: (QuickAgent.voiceListening && !QuickAgent.liveVoiceActive)
                             ? Appearance.colors.colTertiary
-                            : Appearance.colors.colLayer2Hover
+                            : Appearance.colors.colLayer1Hover
                         onClicked: QuickAgent.triggerVoiceCommand()
 
                         contentItem: MaterialSymbol {
                             anchors.centerIn: parent
                             text: (QuickAgent.voiceListening && !QuickAgent.liveVoiceActive) ? "graphic_eq" : "mic"
-                            fill: 1
+                            fill: (QuickAgent.voiceListening && !QuickAgent.liveVoiceActive) ? 1 : 0
                             iconSize: 18
                             color: (QuickAgent.voiceListening && !QuickAgent.liveVoiceActive)
                                 ? Appearance.colors.colOnTertiary
-                                : Appearance.colors.colOnLayer1
+                                : Appearance.colors.colSubtext
                         }
                         StyledToolTip {
                             text: QuickAgent.voiceListening
                                 ? Translation.tr("Finish & send voice command")
-                                : Translation.tr("Speak a single voice command (Super+Ctrl+A)")
+                                : Translation.tr("Dictate voice command (Super+Ctrl+A)")
                         }
                     }
 
-                    // Live Voice Conversation button (like ChatGPT Voice Mode / Antigravity Live)
-                    RippleButton {
-                        objectName: "composerLiveVoiceButton"
-                        Layout.alignment: Qt.AlignBottom
-                        Layout.bottomMargin: 2
-                        implicitWidth: 32
-                        implicitHeight: 32
-                        buttonRadius: 16
-                        colBackground: QuickAgent.liveVoiceActive
-                            ? Appearance.colors.colErrorContainer
-                            : Appearance.colors.colTertiaryContainer
-                        colBackgroundHover: QuickAgent.liveVoiceActive
-                            ? Appearance.colors.colErrorContainer
-                            : Appearance.colors.colTertiaryContainer
-                        onClicked: QuickAgent.toggleLiveVoice()
-
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: QuickAgent.liveVoiceActive ? "call_end" : "record_voice_over"
-                            fill: 1
-                            iconSize: 17
-                            color: QuickAgent.liveVoiceActive
-                                ? Appearance.colors.colOnErrorContainer
-                                : Appearance.colors.colOnTertiaryContainer
-                        }
-                        StyledToolTip {
-                            text: QuickAgent.liveVoiceActive
-                                ? Translation.tr("End Live Voice conversation")
-                                : Translation.tr("Start Live Voice conversation (Super+Ctrl+Alt+A)")
-                        }
-                    }
-
-                    // Send / Stop button
+                    // Primary Send / Stop button
                     RippleButton {
                         id: sendStopBtn
                         readonly property bool canSubmit: QuickAgent.running || promptInput.text.trim().length > 0 || QuickAgent.attachedImagePath.length > 0
                         Layout.alignment: Qt.AlignBottom
-                        Layout.bottomMargin: 2
+                        Layout.bottomMargin: 1
                         implicitWidth: 32
                         implicitHeight: 32
                         buttonRadius: 16
                         enabled: canSubmit
                         colBackground: QuickAgent.running
                             ? Appearance.colors.colError
-                            : (canSubmit ? Appearance.colors.colPrimary : Appearance.colors.colLayer2)
+                            : (canSubmit ? Appearance.colors.colPrimary : Appearance.colors.colLayer1)
                         colBackgroundHover: QuickAgent.running
                             ? Appearance.colors.colError
                             : Appearance.colors.colPrimaryHover
