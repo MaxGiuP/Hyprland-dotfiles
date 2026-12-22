@@ -36,6 +36,8 @@ import quick_agent_memory as qa_memory
 
 GEMINI_API_MODELS: list[tuple[str, str]] = [
     ("gemini-api:gemini-3.5-flash-lite", "Gemini API · 3.5 Flash-Lite"),
+    ("gemini-api:gemini-4-neon", "Gemini API · 4 Neon"),
+    ("gemini-api:gemini-4-carbon", "Gemini API · 4 Carbon"),
     ("gemini-api:gemini-3.1-flash-lite", "Gemini API · 3.1 Flash-Lite"),
 ]
 
@@ -47,10 +49,12 @@ DEFAULT_PRIORITY_MODELS: list[tuple[str, str]] = [
     ("gemini-4-carbon-low", "Gemini Carbon (Low)"),
     ("gemini-4-neon-medium", "Gemini Neon (Medium)"),
     ("gemini-4-carbon-medium", "Gemini Carbon (Medium)"),
-    ("claude-sonnet-5-5-medium", "Claude Sonnet 5.5 (Medium)"),
+    ("gemini-4-hydrogen-medium", "Gemini Hydrogen (Medium)"),
     ("gemini-helium-high", "Gemini Helium (High)"),
     ("gemini-4-neon-high", "Gemini Neon (High)"),
     ("gemini-4-carbon-high", "Gemini Carbon (High)"),
+    ("gemini-4-hydrogen-high", "Gemini Hydrogen (High)"),
+    ("claude-sonnet-5-5-medium", "Claude Sonnet 5.5 (Medium)"),
     ("claude-opus-5-5-high", "Claude Opus 5.5 (High)"),
     ("claude-sonnet-5-5-high", "Claude Sonnet 5.5 (High)"),
     ("claude-opus-5-5-low", "Claude Opus 5.5 (Low)"),
@@ -82,17 +86,19 @@ TIER_MODEL_CHAINS: dict[str, list[str]] = {
     "coding": [
         "gemini-4-neon-medium",
         "gemini-4-carbon-medium",
-        "claude-sonnet-5-5-medium",
         "gemini-helium-high",
+        "gemini-4-hydrogen-high",
         "gemini-4-neon-high",
+        "claude-sonnet-5-5-medium",
     ],
     # Hard debugging, root-cause analysis, multi-file architecture, kernel/PipeWire/C patches -> Neon/Carbon High
     "deep": [
         "gemini-4-neon-high",
         "gemini-4-carbon-high",
+        "gemini-4-neon-xhigh",
+        "gemini-4-neon-medium",
         "claude-opus-5-5-high",
         "claude-sonnet-5-5-high",
-        "gemini-4-neon-medium",
     ],
 }
 
