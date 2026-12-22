@@ -13,9 +13,13 @@ import quick_agent_gemini_auth as qa_auth
 
 def test_gemini_auth_env_and_file_precedence(tmp_path, monkeypatch):
     monkeypatch.setattr(qa_auth, "_CACHED_KEY", None)
+    monkeypatch.setattr(qa_auth, "_CACHED_SOURCE", "")
     fake_env_key = "AIza" + ("X" * 35)
     monkeypatch.setenv("GEMINI_API_KEY", fake_env_key)
-    assert qa_auth.resolve_gemini_api_key(use_cache=False) == fake_env_key
+    key, source = qa_auth.resolve_gemini_api_key_with_source(use_cache=False)
+    assert key == fake_env_key
+    assert source == "env"
+    assert qa_auth.mask_api_key(key) == "AIza••••••••XXXX"
 
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -23,7 +27,9 @@ def test_gemini_auth_env_and_file_precedence(tmp_path, monkeypatch):
     fake_file_key = "AIza" + ("Y" * 35)
     key_file.write_text(fake_file_key + "\n", encoding="utf-8")
     monkeypatch.setattr(qa_auth, "CRED_KEY_FILE", key_file)
-    assert qa_auth.resolve_gemini_api_key(use_cache=False) == fake_file_key
+    key2, source2 = qa_auth.resolve_gemini_api_key_with_source(use_cache=False)
+    assert key2 == fake_file_key
+    assert source2 == "credentials_file"
 
 
 def test_gemini_live_transcript_writer_and_config_in_ii_venv(tmp_path):
@@ -42,14 +48,24 @@ loud = struct.pack("<320h", *([16000] * 320))
 assert gl.pcm16_rms(silence) == 0.0
 assert 0.45 <= gl.pcm16_rms(loud) <= 0.52
 
-# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + NON_BLOCKING tools
-cfg = gl.build_live_config("Aoede", "resume-tok-123")
+# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + 4 NON_BLOCKING tools + thinking
+cfg = gl.build_live_config("Aoede", "resume-tok-123", mode="assistant", thinking_level="low")
 assert cfg.input_audio_transcription is not None
 assert cfg.output_audio_transcription is not None
 assert cfg.session_resumption.handle == "resume-tok-123"
+assert str(cfg.thinking_config.thinking_level).upper().endswith("LOW")
 decls = cfg.tools[0].function_declarations
-assert len(decls) == 3
+assert len(decls) == 4
+assert {{d.name for d in decls}} == {{"desktop_control", "get_pc_status", "inspect_screen", "delegate_pc_task"}}
 assert all(str(d.behavior).endswith("NON_BLOCKING") for d in decls)
+
+# 2b. Verify gemini-4-live-translate config omits tools & thinking_config and sets target_language_code
+tr_cfg = gl.build_live_config("Puck", None, mode="translate", target_lang="de")
+assert tr_cfg.tools is None
+assert tr_cfg.thinking_config is None
+assert tr_cfg.translation_config.target_language_code == "de"
+assert tr_cfg.input_audio_transcription is not None
+assert tr_cfg.output_audio_transcription is not None
 
 # 3. Verify incremental input & output transcription persistence in state.json
 w = gl.StateTranscriptWriter(Path({str(state_file)!r}))

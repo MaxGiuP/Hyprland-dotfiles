@@ -14,6 +14,7 @@ Singleton {
     readonly property string scriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent.py`
     readonly property string voiceScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_voice.py`
     readonly property string geminiLiveScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_gemini_live.py`
+    readonly property string geminiAuthScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_gemini_auth.py`
     readonly property string ttsScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_tts.py`
     readonly property string memoryScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_memory.py`
     readonly property string homeDir: Quickshell.env("HOME") || "/home/linmax"
@@ -34,9 +35,34 @@ Singleton {
     property var messages: []
     property string _seenCompletedJobId: ""
 
-    // Voice activation, control & TTS state
+    // Voice activation, control, Gemini API & TTS state
     readonly property bool wakeWordEnabled: Persistent.ready ? (Persistent.states.ai.quickAgentWakeWord ?? true) : true
     readonly property bool voiceReplyEnabled: Persistent.ready ? (Persistent.states.ai.quickAgentVoiceReply ?? true) : true
+    readonly property string liveVoiceName: Persistent.ready ? (Persistent.states.ai.quickAgentLiveVoice || "Aoede") : "Aoede"
+    readonly property string liveThinkingLevel: Persistent.ready ? (Persistent.states.ai.quickAgentLiveThinking || "minimal") : "minimal"
+    readonly property string liveSessionMode: Persistent.ready ? (Persistent.states.ai.quickAgentLiveMode || "assistant") : "assistant"
+    readonly property string liveTranslateLang: Persistent.ready ? (Persistent.states.ai.quickAgentTranslateLang || "de") : "de"
+    readonly property var liveVoiceOptions: ["Aoede", "Puck", "Kore", "Fenrir", "Charon", "Leda", "Orus", "Zephyr"]
+    readonly property var liveThinkingOptions: [
+        { id: "minimal", label: "Instant" },
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Med" },
+        { id: "high", label: "High" }
+    ]
+    readonly property var liveTranslateLangOptions: [
+        { id: "de", label: "DE" },
+        { id: "it", label: "IT" },
+        { id: "en", label: "EN" },
+        { id: "es", label: "ES" },
+        { id: "fr", label: "FR" }
+    ]
+    property bool geminiApiConfigured: false
+    property string geminiApiMaskedKey: ""
+    property string geminiApiKeySource: ""
+    property bool geminiApiSaving: false
+    property bool liveScreenShare: false
+    property string attachedImagePath: ""
+    property bool capturingScreen: false
     property bool voiceDaemonReady: false
     property bool voiceListening: false
     property bool voiceTranscribing: false
@@ -99,6 +125,7 @@ Singleton {
 
     Component.onCompleted: {
         syncState();
+        refreshGeminiKeyStatus();
         refreshModels();
         refreshProfileStats();
         if (Persistent.ready) {
@@ -132,6 +159,7 @@ Singleton {
             if (GlobalStates.sidebarLeftOpen) {
                 root.unreadDone = false;
                 root.syncState();
+                root.refreshGeminiKeyStatus();
                 if (root.availableModels.length <= 1 && !root.modelsLoading) {
                     root.refreshModels();
                 }
@@ -358,6 +386,134 @@ Singleton {
         }
     }
 
+    function _buildGeminiLiveCommand() {
+        const cmd = [
+            "python3", "-u", root.geminiLiveScriptPath,
+            "--voice", root.liveVoiceName || "Aoede",
+            "--mode", root.liveSessionMode || "assistant",
+            "--thinking", root.liveThinkingLevel || "minimal",
+            "--target-lang", root.liveTranslateLang || "de"
+        ];
+        if (root.liveScreenShare && root.liveSessionMode !== "translate") {
+            cmd.push("--screen-share");
+        }
+        return cmd;
+    }
+
+    function _hotRestartGeminiLive(noticeText) {
+        if (noticeText) {
+            root._showVoiceNotice(noticeText);
+        }
+        if (!root.liveVoiceActive || root.liveEngine !== "gemini-4-live")
+            return;
+        root.geminiLiveSpeaking = false;
+        root.geminiLiveConnected = false;
+        root.geminiLiveConnecting = true;
+        geminiLiveProc.command = root._buildGeminiLiveCommand();
+        if (geminiLiveProc.running) {
+            root._sendGeminiLiveCmd({ cmd: "stop" });
+            geminiLiveProc.running = false;
+        } else {
+            geminiLiveProc.stdinEnabled = true;
+            geminiLiveProc.running = true;
+        }
+    }
+
+    function setLiveVoiceName(name) {
+        const next = String(name || "Aoede").trim();
+        if (!next || next === root.liveVoiceName)
+            return;
+        if (Persistent.ready) {
+            Persistent.states.ai.quickAgentLiveVoice = next;
+        }
+        root._hotRestartGeminiLive(`Live voice: ${next}`);
+    }
+
+    function setLiveThinkingLevel(level) {
+        const next = String(level || "minimal").trim().toLowerCase();
+        if (!next || next === root.liveThinkingLevel)
+            return;
+        if (Persistent.ready) {
+            Persistent.states.ai.quickAgentLiveThinking = next;
+        }
+        root._hotRestartGeminiLive(`Live thinking: ${next}`);
+    }
+
+    function setLiveSessionMode(mode) {
+        const next = (String(mode || "assistant").trim().toLowerCase() === "translate") ? "translate" : "assistant";
+        if (next === root.liveSessionMode)
+            return;
+        if (Persistent.ready) {
+            Persistent.states.ai.quickAgentLiveMode = next;
+        }
+        if (next === "translate" && root.liveScreenShare) {
+            root.liveScreenShare = false;
+        }
+        root._hotRestartGeminiLive(next === "translate"
+            ? `Live Translate → ${root.liveTranslateLang.toUpperCase()}`
+            : "Gemini 4 Live Assistant");
+    }
+
+    function setLiveTranslateLang(lang) {
+        const next = String(lang || "de").trim().toLowerCase();
+        if (!next || next === root.liveTranslateLang)
+            return;
+        if (Persistent.ready) {
+            Persistent.states.ai.quickAgentTranslateLang = next;
+        }
+        if (root.liveSessionMode === "translate") {
+            root._hotRestartGeminiLive(`Translate target: ${next.toUpperCase()}`);
+        }
+    }
+
+    function setLiveScreenShare(enabled) {
+        const next = Boolean(enabled) && root.liveSessionMode !== "translate";
+        if (next === root.liveScreenShare)
+            return;
+        root.liveScreenShare = next;
+        if (root.liveVoiceActive && root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
+            root._sendGeminiLiveCmd({ cmd: "set_screen_share", enabled: next });
+        }
+        root._showVoiceNotice(next ? "Live screen vision enabled." : "Live screen vision off.");
+    }
+
+    function toggleLiveScreenShare() {
+        root.setLiveScreenShare(!root.liveScreenShare);
+    }
+
+    function refreshGeminiKeyStatus() {
+        if (geminiKeyStatusProc.running)
+            return;
+        geminiKeyStatusProc.buffer = "";
+        geminiKeyStatusProc.exec(["python3", root.geminiAuthScriptPath, "--status"]);
+    }
+
+    function saveGeminiApiKey(rawKey) {
+        const cleaned = String(rawKey ?? "").trim();
+        if (cleaned.length < 20 || geminiKeySaveProc.running) {
+            root._showVoiceNotice("Enter a valid Gemini API key (AIza…).");
+            return;
+        }
+        root.geminiApiSaving = true;
+        geminiKeySaveProc.buffer = "";
+        geminiKeySaveProc.pendingKey = cleaned;
+        geminiKeySaveProc.command = ["python3", root.geminiAuthScriptPath, "--set-key-stdin"];
+        geminiKeySaveProc.stdinEnabled = true;
+        geminiKeySaveProc.running = true;
+    }
+
+    function captureScreenAttachment() {
+        if (screenCaptureProc.running)
+            return;
+        root.capturingScreen = true;
+        screenCaptureProc.buffer = "";
+        screenCaptureProc.exec(["python3", root.scriptPath, "--capture-screen"]);
+    }
+
+    function clearScreenAttachment() {
+        root.attachedImagePath = "";
+    }
+
     function triggerVoiceCommand() {
         if (root.liveVoiceActive && root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
             if (root.liveMicMuted) {
@@ -423,7 +579,7 @@ Singleton {
             root._sendVoiceCmd({ cmd: "set_live", enabled: false });
             root._sendVoiceCmd({ cmd: "mute_wake", muted: true });
         }
-        geminiLiveProc.command = ["python3", "-u", root.geminiLiveScriptPath];
+        geminiLiveProc.command = root._buildGeminiLiveCommand();
         geminiLiveProc.stdinEnabled = true;
         geminiLiveProc.running = true;
     }
@@ -701,10 +857,14 @@ Singleton {
     }
 
     function sendPrompt(rawText, fromVoice = false, isLive = false) {
-        const text = String(rawText ?? "").trim();
+        const rawTrimmed = String(rawText ?? "").trim();
+        const attachImg = String(root.attachedImagePath ?? "").trim();
+        const text = rawTrimmed.length > 0
+            ? rawTrimmed
+            : (attachImg.length > 0 ? "Inspect this screenshot of my screen and help with what is visible." : "");
         if (!text)
             return;
-        if (root.liveVoiceActive && root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
+        if (attachImg.length === 0 && root.liveSessionMode !== "translate" && root.liveVoiceActive && root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
             root._sendGeminiLiveCmd({ cmd: "send_text", text: text });
             return;
         }
@@ -714,8 +874,9 @@ Singleton {
         root.stopSpeaking();
         root.unreadDone = false;
         root.lastSwitchNotice = "";
-        root.statusText = "Thinking…";
+        root.statusText = attachImg.length > 0 ? "Analyzing screen…" : "Thinking…";
         root.running = true;
+        root.attachedImagePath = "";
 
         const cmd = [
             "python3",
@@ -725,6 +886,9 @@ Singleton {
             "--model", root.selectedModel || "auto",
             "--cwd", root.homeDir
         ];
+        if (attachImg.length > 0) {
+            cmd.push("--image", attachImg);
+        }
         if (fromVoice || isLive) {
             cmd.push("--from-voice");
         }
@@ -746,6 +910,7 @@ Singleton {
         root.unreadDone = false;
         root.lastTranscribedText = "";
         root.voicePartialText = "";
+        root.attachedImagePath = "";
         if (geminiLiveProc.running) {
             root._sendGeminiLiveCmd({ cmd: "new_chat" });
         }
@@ -953,14 +1118,97 @@ Singleton {
             root.geminiLiveConnected = false;
             root.geminiLiveSpeaking = false;
             if (root.liveVoiceActive && root.liveEngine === "gemini-4-live") {
-                // Unexpected exit while call still active -> auto-respawn WebSocket daemon
+                // Auto-respawn WebSocket daemon on config hot-swap or transient disconnect
                 Qt.callLater(() => {
                     if (root.liveVoiceActive && root.liveEngine === "gemini-4-live" && !geminiLiveProc.running) {
                         root.geminiLiveConnecting = true;
+                        geminiLiveProc.command = root._buildGeminiLiveCommand();
+                        geminiLiveProc.stdinEnabled = true;
                         geminiLiveProc.running = true;
                     }
                 });
             }
+        }
+    }
+
+    Process {
+        id: geminiKeyStatusProc
+        property string buffer: ""
+        stdout: SplitParser {
+            onRead: line => { geminiKeyStatusProc.buffer += line; }
+        }
+        onExited: exitCode => {
+            if (exitCode !== 0 || !geminiKeyStatusProc.buffer.trim())
+                return;
+            try {
+                const st = JSON.parse(geminiKeyStatusProc.buffer);
+                root.geminiApiConfigured = Boolean(st.configured);
+                root.geminiApiMaskedKey = String(st.masked || "");
+                root.geminiApiKeySource = String(st.source || "");
+            } catch (e) {
+            }
+        }
+    }
+
+    Process {
+        id: geminiKeySaveProc
+        property string buffer: ""
+        property string pendingKey: ""
+        onStarted: {
+            if (geminiKeySaveProc.pendingKey.length > 0) {
+                geminiKeySaveProc.write(geminiKeySaveProc.pendingKey);
+                geminiKeySaveProc.pendingKey = "";
+            }
+            geminiKeySaveProc.stdinEnabled = false;
+        }
+        stdout: SplitParser {
+            onRead: line => { geminiKeySaveProc.buffer += line; }
+        }
+        onExited: exitCode => {
+            geminiKeySaveProc.pendingKey = "";
+            root.geminiApiSaving = false;
+            if (exitCode === 0 && geminiKeySaveProc.buffer.trim()) {
+                try {
+                    const out = JSON.parse(geminiKeySaveProc.buffer);
+                    if (out.ok) {
+                        root.geminiApiConfigured = true;
+                        root.geminiApiMaskedKey = String(out.masked || "");
+                        root.geminiApiKeySource = String(out.source || "keyring");
+                        root._showVoiceNotice("Gemini API key saved to keyring.");
+                        root.refreshModels();
+                        if (root.liveVoiceActive && root.liveEngine === "local") {
+                            root.stopLiveVoice();
+                            Qt.callLater(() => root.startLiveVoice());
+                        }
+                        return;
+                    }
+                } catch (e) {
+                }
+            }
+            root._showVoiceNotice("Failed to save Gemini API key.");
+        }
+    }
+
+    Process {
+        id: screenCaptureProc
+        property string buffer: ""
+        stdout: SplitParser {
+            onRead: line => { screenCaptureProc.buffer += line; }
+        }
+        onExited: exitCode => {
+            root.capturingScreen = false;
+            if (exitCode === 0 && screenCaptureProc.buffer.trim()) {
+                try {
+                    const out = JSON.parse(screenCaptureProc.buffer);
+                    if (out.ok && out.path) {
+                        root.attachedImagePath = String(out.path);
+                        root._showVoiceNotice("Screen captured — ask anything about it.");
+                        return;
+                    }
+                } catch (e) {
+                }
+            }
+            root._showVoiceNotice("Screen capture failed.");
         }
     }
 

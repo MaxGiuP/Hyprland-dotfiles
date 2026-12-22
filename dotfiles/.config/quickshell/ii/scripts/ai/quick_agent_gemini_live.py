@@ -53,6 +53,16 @@ MUTE_IDLE_PARK_S = 90.0                                # Park WS before 120s ina
 
 LIVE_MODEL_ID = "gemini-4-live"
 LIVE_MODEL_LABEL = "Gemini 4 Live"
+LIVE_TRANSLATE_MODEL_ID = "gemini-4-live-translate"
+LIVE_TRANSLATE_MODEL_LABEL = "Gemini 4 Live Translate"
+
+LANG_LABELS: dict[str, str] = {
+    "de": "German (Deutsch)",
+    "it": "Italian (Italiano)",
+    "en": "English",
+    "es": "Spanish (Español)",
+    "fr": "French (Français)",
+}
 
 SYSTEM_PROMPT = (
     "You are Max Placidi's native Arch Linux (Hyprland + Quickshell) desktop Live Voice assistant. "
@@ -60,8 +70,78 @@ SYSTEM_PROMPT = (
     "Use `desktop_control` immediately whenever asked to switch workspaces, open/focus apps "
     "(Brave, Dolphin, Kitty, Antigravity), adjust volume/mute, or manage windows. "
     "Use `get_pc_status` for quick CPU, RAM, GPU, disk, battery, or service checks. "
+    "Use `inspect_screen` whenever the user asks about what is currently visible on their monitor/screen. "
     "Use `delegate_pc_task` for coding, editing files, running multi-step shell/git commands, or web research."
 )
+
+
+def capture_active_screen_jpeg(max_width: int = 1280) -> bytes:
+    """Capture the focused Hyprland monitor as a compact JPEG for Gemini vision."""
+    grim = shutil.which("grim")
+    if not grim:
+        return b""
+    out_name = ""
+    try:
+        r = subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=1.0, check=False)
+        if r.returncode == 0 and r.stdout.strip():
+            mons = json.loads(r.stdout)
+            focused = next((m for m in mons if m.get("focused")), mons[0] if mons else None)
+            if focused:
+                out_name = str(focused.get("name") or "")
+    except Exception:
+        pass
+    cmd = [grim, "-t", "jpeg", "-q", "72"]
+    if out_name:
+        cmd += ["-o", out_name]
+    cmd.append("-")
+    try:
+        raw_jpg = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=2.5)
+    except Exception:
+        return b""
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg and len(raw_jpg) > 380_000:
+        try:
+            scaled = subprocess.check_output(
+                [
+                    ffmpeg, "-hide_banner", "-loglevel", "error",
+                    "-f", "image2pipe", "-i", "-",
+                    "-vf", f"scale='min({int(max_width)},iw)':-2",
+                    "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "-q:v", "6", "-",
+                ],
+                input=raw_jpg,
+                stderr=subprocess.DEVNULL,
+                timeout=2.5,
+            )
+            if scaled:
+                return scaled
+        except Exception:
+            pass
+    return raw_jpg
+
+
+def _inspect_screen_sync(question: str, api_key: str) -> dict[str, Any]:
+    import base64
+
+    jpg = capture_active_screen_jpeg(max_width=1600)
+    if not jpg:
+        return {"ok": False, "error": "Could not capture Hyprland screen via grim."}
+    b64 = base64.b64encode(jpg).decode("ascii")
+    gclient = genai.Client(api_key=api_key, http_options={"timeout": 15000, "retry_options": {"attempts": 1}})
+    inter = gclient.interactions.create(
+        model="gemini-3.5-flash-lite",
+        input=[
+            {"type": "image", "mime_type": "image/jpeg", "data": b64},
+            {
+                "type": "text",
+                "text": (
+                    f"Inspect this live screenshot of the user's Arch Linux Hyprland desktop and answer concisely: "
+                    f"{question or 'Describe what is currently on screen.'}"
+                ),
+            },
+        ],
+        store=False,
+    )
+    return {"ok": True, "screen_summary": (inter.output_text or "").strip()}
 
 
 def emit(event: dict[str, Any]) -> None:
@@ -242,8 +322,10 @@ class PacatOutputPlayer:
 class StateTranscriptWriter:
     """Persists live voice user & Gemini turns directly into Quick Agent `state.json`."""
 
-    def __init__(self, state_path: Path) -> None:
+    def __init__(self, state_path: Path, model_id: str = LIVE_MODEL_ID, model_label: str = LIVE_MODEL_LABEL) -> None:
         self.state_path = state_path
+        self.model_id = model_id
+        self.model_label = model_label
         self._user_idx: int | None = None
         self._assistant_idx: int | None = None
         self._user_text = ""
@@ -295,8 +377,8 @@ class StateTranscriptWriter:
             msgs[self._user_idx]["streaming"] = not finalize
 
         st["messages"] = msgs
-        st["activeModelId"] = LIVE_MODEL_ID
-        st["activeModelLabel"] = LIVE_MODEL_LABEL
+        st["activeModelId"] = self.model_id
+        st["activeModelLabel"] = self.model_label
         now = time.monotonic()
         if finalize or (now - self._last_disk_save) >= 0.16:
             qa_core.save_state(self.state_path, st)
@@ -327,8 +409,8 @@ class StateTranscriptWriter:
                 "fromVoice": True,
                 "liveVoice": True,
                 "autoTier": "live",
-                "autoTierLabel": "Live WS",
-                "modelLabel": LIVE_MODEL_LABEL,
+                "autoTierLabel": "Translate" if "translate" in self.model_id else "Live WS",
+                "modelLabel": self.model_label,
                 "switchedNotice": "",
                 "error": False,
                 "duration": 0,
@@ -345,8 +427,8 @@ class StateTranscriptWriter:
                 msgs[self._assistant_idx]["duration"] = round(max(0.1, time.monotonic() - self._turn_started), 1)
 
         st["messages"] = msgs
-        st["activeModelId"] = LIVE_MODEL_ID
-        st["activeModelLabel"] = LIVE_MODEL_LABEL
+        st["activeModelId"] = self.model_id
+        st["activeModelLabel"] = self.model_label
         st["running"] = False
         st["statusText"] = ""
         now = time.monotonic()
@@ -376,13 +458,43 @@ class StateTranscriptWriter:
         self._user_idx = len(msgs) - 1
         self._user_text = text
         st["messages"] = msgs
-        st["activeModelId"] = LIVE_MODEL_ID
-        st["activeModelLabel"] = LIVE_MODEL_LABEL
+        st["activeModelId"] = self.model_id
+        st["activeModelLabel"] = self.model_label
         qa_core.save_state(self.state_path, st)
         emit({"type": "state_updated"})
 
 
-def build_live_config(voice_name: str, resume_handle: str | None) -> types.LiveConnectConfig:
+def build_live_config(
+    voice_name: str,
+    resume_handle: str | None,
+    mode: str = "assistant",
+    thinking_level: str = "minimal",
+    target_lang: str = "de",
+) -> types.LiveConnectConfig:
+    if mode == "translate":
+        lang_code = (target_lang or "de").strip().lower()
+        lang_human = LANG_LABELS.get(lang_code, lang_code)
+        cfg_kwargs: dict[str, Any] = {
+            "response_modalities": [types.Modality.AUDIO],
+            "translation_config": types.TranslationConfig(
+                target_language_code=lang_code,
+                echo_target_language=False,
+            ),
+            "system_instruction": (
+                f"Translate spoken audio accurately and naturally into {lang_human}. "
+                "Keep technical engineering, medical, and software terms idiomatic."
+            ),
+            "input_audio_transcription": types.AudioTranscriptionConfig(),
+            "output_audio_transcription": types.AudioTranscriptionConfig(),
+        }
+        if voice_name and voice_name.lower() != "auto":
+            cfg_kwargs["speech_config"] = types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice_name)
+                )
+            )
+        return types.LiveConnectConfig(**cfg_kwargs)
+
     desktop_fn = types.FunctionDeclaration(
         name="desktop_control",
         description=(
@@ -418,6 +530,21 @@ def build_live_config(voice_name: str, resume_handle: str | None) -> types.LiveC
             "required": ["topic"],
         },
     )
+    screen_fn = types.FunctionDeclaration(
+        name="inspect_screen",
+        description="Capture and inspect what is currently displayed on the user's Hyprland screen/monitor.",
+        behavior="NON_BLOCKING",
+        parameters={
+            "type": "OBJECT",
+            "properties": {
+                "question": {
+                    "type": "STRING",
+                    "description": "What to read, analyze, or explain on the screen.",
+                }
+            },
+            "required": ["question"],
+        },
+    )
     agent_fn = types.FunctionDeclaration(
         name="delegate_pc_task",
         description="Delegate a coding, file-editing, multi-step terminal/git task, or web research query to the background PC agent.",
@@ -435,26 +562,39 @@ def build_live_config(voice_name: str, resume_handle: str | None) -> types.LiveC
     )
 
     resumption = types.SessionResumptionConfig(handle=resume_handle) if resume_handle else types.SessionResumptionConfig()
+    lvl = (thinking_level or "minimal").strip().lower()
+    if lvl not in ("minimal", "low", "medium", "high"):
+        lvl = "minimal"
 
-    return types.LiveConnectConfig(
-        response_modalities=[types.Modality.AUDIO],
-        speech_config=types.SpeechConfig(
+    live_kwargs: dict[str, Any] = {
+        "response_modalities": [types.Modality.AUDIO],
+        "speech_config": types.SpeechConfig(
             voice_config=types.VoiceConfig(
                 prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice_name or "Aoede")
             )
         ),
-        input_audio_transcription=types.AudioTranscriptionConfig(),
-        output_audio_transcription=types.AudioTranscriptionConfig(),
-        session_resumption=resumption,
-        context_window_compression=types.ContextWindowCompressionConfig(
+        "input_audio_transcription": types.AudioTranscriptionConfig(),
+        "output_audio_transcription": types.AudioTranscriptionConfig(),
+        "session_resumption": resumption,
+        "context_window_compression": types.ContextWindowCompressionConfig(
             sliding_window=types.SlidingWindow()
         ),
-        system_instruction=SYSTEM_PROMPT,
-        tools=[types.Tool(function_declarations=[desktop_fn, status_fn, agent_fn])],
-    )
+        "system_instruction": SYSTEM_PROMPT,
+        "tools": [types.Tool(function_declarations=[desktop_fn, status_fn, screen_fn, agent_fn])],
+    }
+    if lvl in ("low", "medium", "high"):
+        live_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=lvl)
+    return types.LiveConnectConfig(**live_kwargs)
 
 
-async def run_live_daemon(voice_name: str, state_path: Path) -> int:
+async def run_live_daemon(
+    voice_name: str,
+    state_path: Path,
+    mode: str = "assistant",
+    thinking_level: str = "minimal",
+    target_lang: str = "de",
+    initial_screen_share: bool = False,
+) -> int:
     api_key = qa_auth.resolve_gemini_api_key()
     if not api_key:
         emit({
@@ -465,9 +605,17 @@ async def run_live_daemon(voice_name: str, state_path: Path) -> int:
         })
         return 3
 
+    is_translate = (mode or "assistant").strip().lower() == "translate"
+    active_model_id = LIVE_TRANSLATE_MODEL_ID if is_translate else LIVE_MODEL_ID
+    active_model_label = (
+        f"{LIVE_TRANSLATE_MODEL_LABEL} ({(target_lang or 'de').upper()})"
+        if is_translate
+        else LIVE_MODEL_LABEL
+    )
+
     client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
     player = PacatOutputPlayer()
-    writer = StateTranscriptWriter(state_path)
+    writer = StateTranscriptWriter(state_path, model_id=active_model_id, model_label=active_model_label)
 
     stop_event = asyncio.Event()
     reconnect_event = asyncio.Event()
@@ -477,6 +625,8 @@ async def run_live_daemon(voice_name: str, state_path: Path) -> int:
 
     muted = False
     muted_since = 0.0
+    screen_share = bool(initial_screen_share) and not is_translate
+    last_screen_frame_at = 0.0
     resume_handle: str | None = None
     ffmpeg_proc: subprocess.Popen[bytes] | None = None
     speaking_emitted = False
@@ -541,6 +691,9 @@ async def run_live_daemon(voice_name: str, state_path: Path) -> int:
             elif fname == "get_pc_status":
                 topic = str(fargs.get("topic") or "all")
                 res = await loop.run_in_executor(None, _query_pc_status_sync, topic)
+            elif fname == "inspect_screen":
+                q = str(fargs.get("question") or "Describe what is currently visible on the screen.")
+                res = await loop.run_in_executor(None, _inspect_screen_sync, q, api_key)
             elif fname == "delegate_pc_task":
                 task_str = str(fargs.get("task") or "")
                 res = await loop.run_in_executor(None, _delegate_pc_task_sync, task_str)
@@ -554,7 +707,7 @@ async def run_live_daemon(voice_name: str, state_path: Path) -> int:
         with contextlib.suppress(Exception):
             await session.send_tool_response(function_responses=[fresp])
 
-    emit({"type": "connecting", "model": LIVE_MODEL_ID, "label": LIVE_MODEL_LABEL})
+    emit({"type": "connecting", "model": active_model_id, "label": active_model_label})
 
     try:
         while not stop_event.is_set():
@@ -565,15 +718,21 @@ async def run_live_daemon(voice_name: str, state_path: Path) -> int:
                     break
 
             reconnect_event.clear()
-            cfg = build_live_config(voice_name, resume_handle)
+            cfg = build_live_config(
+                voice_name,
+                resume_handle,
+                mode="translate" if is_translate else "assistant",
+                thinking_level=thinking_level,
+                target_lang=target_lang,
+            )
 
             try:
-                async with client.aio.live.connect(model=LIVE_MODEL_ID, config=cfg) as session:
+                async with client.aio.live.connect(model=active_model_id, config=cfg) as session:
                     emit({
                         "type": "ready",
-                        "engine": "gemini-4-live",
-                        "model": LIVE_MODEL_ID,
-                        "label": LIVE_MODEL_LABEL,
+                        "engine": active_model_id,
+                        "model": active_model_id,
+                        "label": active_model_label,
                         "resumed": bool(resume_handle),
                     })
                     if not muted:
@@ -609,9 +768,18 @@ async def run_live_daemon(voice_name: str, state_path: Path) -> int:
                             await session.send_realtime_input(
                                 audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={INPUT_RATE}")
                             )
+                            nonlocal last_screen_frame_at
+                            if screen_share and not is_translate and (time.monotonic() - last_screen_frame_at) >= 2.5:
+                                last_screen_frame_at = time.monotonic()
+                                jpg = await loop.run_in_executor(None, capture_active_screen_jpeg, 1152)
+                                if jpg:
+                                    with contextlib.suppress(Exception):
+                                        await session.send_realtime_input(
+                                            video=types.Blob(data=jpg, mime_type="image/jpeg")
+                                        )
 
                     async def command_handler() -> None:
-                        nonlocal muted, muted_since, speaking_emitted
+                        nonlocal muted, muted_since, speaking_emitted, screen_share, last_screen_frame_at
                         while not stop_event.is_set() and not reconnect_event.is_set():
                             try:
                                 cmd_obj = await asyncio.wait_for(cmd_queue.get(), timeout=0.15)
@@ -656,11 +824,21 @@ async def run_live_daemon(voice_name: str, state_path: Path) -> int:
                                     await session.send_realtime_input(audio_stream_end=True)
                             elif cmd == "send_text":
                                 text = str(cmd_obj.get("text") or "").strip()
-                                if text:
+                                if text and not is_translate:
                                     player.flush()
                                     writer.record_typed_user_message(text)
                                     emit({"type": "transcript", "text": text, "source": "text"})
                                     await session.send_realtime_input(text=text)
+                            elif cmd == "set_screen_share":
+                                screen_share = bool(cmd_obj.get("enabled", False)) and not is_translate
+                                if screen_share:
+                                    jpg = await loop.run_in_executor(None, capture_active_screen_jpeg, 1152)
+                                    if jpg:
+                                        last_screen_frame_at = time.monotonic()
+                                        with contextlib.suppress(Exception):
+                                            await session.send_realtime_input(
+                                                video=types.Blob(data=jpg, mime_type="image/jpeg")
+                                            )
                             elif cmd == "new_chat":
                                 player.flush()
                                 writer.reset_turn()
@@ -728,9 +906,14 @@ async def run_live_daemon(voice_name: str, state_path: Path) -> int:
                                         emit({"type": "assistant_delta", "text": full_ast})
 
                                 status = getattr(sc, "interaction_status", None)
-                                turn_done = bool(getattr(sc, "turn_complete", False)) or (
-                                    status is not None and str(status).upper().endswith("IDLE")
-                                )
+                                if thinking_level in ("low", "medium", "high") and not is_translate:
+                                    turn_done = (status is not None and str(status).upper().endswith("IDLE")) or (
+                                        status is None and bool(getattr(sc, "turn_complete", False))
+                                    )
+                                else:
+                                    turn_done = bool(getattr(sc, "turn_complete", False)) or (
+                                        status is not None and str(status).upper().endswith("IDLE")
+                                    )
                                 if turn_done:
                                     if writer._user_text:
                                         writer.update_user_transcript("", finalize=True)
@@ -779,11 +962,41 @@ def main() -> int:
         default=os.environ.get("QUICK_AGENT_GEMINI_VOICE", "Aoede"),
         help="Gemini 4 Live preset voice name (default: Aoede)",
     )
+    parser.add_argument(
+        "--mode",
+        default="assistant",
+        choices=["assistant", "translate"],
+        help="Live session mode: 'assistant' (gemini-4-live) or 'translate' (gemini-4-live-translate)",
+    )
+    parser.add_argument(
+        "--thinking",
+        default="minimal",
+        help="Thinking level for gemini-4-live: minimal | low | medium | high",
+    )
+    parser.add_argument(
+        "--target-lang",
+        default="de",
+        help="Target BCP-47 language code for translate mode (e.g. de, it, en, es, fr)",
+    )
+    parser.add_argument(
+        "--screen-share",
+        action="store_true",
+        help="Enable live Hyprland screen-frame context streaming",
+    )
     parser.add_argument("--state-file", default="", help="Override Quick Agent state.json path")
     args = parser.parse_args()
 
     state_path = Path(args.state_file).expanduser() if args.state_file else qa_core.default_state_path()
-    return asyncio.run(run_live_daemon(args.voice, state_path))
+    return asyncio.run(
+        run_live_daemon(
+            args.voice,
+            state_path,
+            mode=args.mode,
+            thinking_level=args.thinking,
+            target_lang=args.target_lang,
+            initial_screen_share=args.screen_share,
+        )
+    )
 
 
 if __name__ == "__main__":

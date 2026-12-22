@@ -71,6 +71,10 @@ Singleton {
                 property bool quickAgentWakeWord: true
                 property bool quickAgentVoiceReply: true
                 property real quickAgentSpeechSpeed: 1.35
+                property string quickAgentLiveVoice: "Aoede"
+                property string quickAgentLiveThinking: "minimal"
+                property string quickAgentLiveMode: "assistant"
+                property string quickAgentTranslateLang: "de"
             }
 
             property JsonObject cheatsheet: JsonObject {

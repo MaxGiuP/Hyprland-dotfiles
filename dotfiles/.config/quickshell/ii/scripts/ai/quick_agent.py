@@ -875,14 +875,52 @@ def run_ollama_attempt(model: dict[str, str], prompt: str, on_event: Any, timeou
     }
 
 
+def capture_screen_snapshot(state_path: Path) -> dict[str, Any]:
+    """Capture the focused Hyprland monitor to a local JPEG attachment for Left Sidebar prompts."""
+    grim = shutil.which("grim")
+    if not grim:
+        return {"ok": False, "error": "grim is not installed."}
+    snap_dir = state_path.parent / "captures"
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    # Keep only recent 8 captures so disk stays clean
+    old = sorted(snap_dir.glob("screen-*.jpg"), key=lambda p: p.stat().st_mtime)
+    for stale in old[:-7]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    out_file = snap_dir / f"screen-{int(time.time() * 1000)}.jpg"
+    out_name = ""
+    try:
+        r = subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=1.0, check=False)
+        if r.returncode == 0 and r.stdout.strip():
+            mons = json.loads(r.stdout)
+            focused = next((m for m in mons if m.get("focused")), mons[0] if mons else None)
+            if focused:
+                out_name = str(focused.get("name") or "")
+    except Exception:
+        pass
+    cmd = [grim, "-t", "jpeg", "-q", "78"]
+    if out_name:
+        cmd += ["-o", out_name]
+    cmd.append(str(out_file))
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=3.0, check=False)
+    if res.returncode != 0 or not out_file.is_file():
+        return {"ok": False, "error": (res.stderr or "Screen capture failed").strip()}
+    return {"ok": True, "path": str(out_file), "monitor": out_name or "screen"}
+
+
 def run_gemini_api_attempt(
     model: dict[str, str],
     prompt: str,
     previous_interaction_id: str,
     on_event: Any,
     timeout_s: int = 60,
+    image_path: str = "",
 ) -> tuple[bool, dict[str, Any]]:
     """Stream directly via Google GenAI Interactions API (`gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`)."""
+    import base64
+
     api_key = qa_auth.resolve_gemini_api_key()
     if not api_key:
         return False, {"error": "No Gemini API key configured", "returncode": 1}
@@ -903,6 +941,16 @@ def run_gemini_api_attempt(
     started = time.monotonic()
     chunks: list[str] = []
     new_interaction_id = ""
+    input_payload: Any = prompt
+    if image_path and Path(image_path).is_file():
+        img_p = Path(image_path)
+        mime = "image/png" if img_p.suffix.lower() == ".png" else "image/jpeg"
+        b64 = base64.b64encode(img_p.read_bytes()).decode("ascii")
+        input_payload = [
+            {"type": "image", "mime_type": mime, "data": b64},
+            {"type": "text", "text": prompt},
+        ]
+
     try:
         client = genai.Client(
             api_key=api_key,
@@ -910,7 +958,7 @@ def run_gemini_api_attempt(
         )
         kwargs: dict[str, Any] = {
             "model": raw_model,
-            "input": prompt,
+            "input": input_payload,
             "system_instruction": "Answer directly and concisely without filler.",
             "stream": True,
         }
@@ -934,7 +982,7 @@ def run_gemini_api_attempt(
     except Exception as exc:
         # If stored previous_interaction_id expired, retry once without it.
         if previous_interaction_id and not chunks:
-            return run_gemini_api_attempt(model, prompt, "", on_event=on_event, timeout_s=timeout_s)
+            return run_gemini_api_attempt(model, prompt, "", on_event=on_event, timeout_s=timeout_s, image_path=image_path)
         return False, {"error": str(exc), "returncode": 1}
 
     text = "".join(chunks).strip()
@@ -962,6 +1010,7 @@ def execute_prompt_pipeline(
     on_event: Any,
     auto_tier: str = "",
     gemini_interaction_id: str = "",
+    image_path: str = "",
 ) -> int:
     agy_bin = find_agy_binary()
     has_gemini_api = bool(qa_auth.resolve_gemini_api_key())
@@ -1011,6 +1060,7 @@ def execute_prompt_pipeline(
                 previous_interaction_id=gemini_interaction_id,
                 on_event=on_event,
                 timeout_s=timeout_s,
+                image_path=image_path,
             )
         elif candidate["provider"] == "ollama":
             ok, info = run_ollama_attempt(candidate, prompt, on_event=on_event, timeout_s=timeout_s)
@@ -1019,10 +1069,15 @@ def execute_prompt_pipeline(
                 ok, info = False, {"error": "agy binary not found", "returncode": 127}
             else:
                 attempt_conv = conversation_id if idx == 0 else ""
+                agy_prompt = (
+                    f"[Attached screenshot file: {image_path} — inspect it directly if relevant.]\n{prompt}"
+                    if image_path and Path(image_path).is_file()
+                    else prompt
+                )
                 ok, info = run_agy_attempt(
                     agy_bin=agy_bin,
                     model=candidate,
-                    prompt=prompt,
+                    prompt=agy_prompt,
                     conversation_id=attempt_conv,
                     cwd=cwd,
                     timeout_s=timeout_s,
@@ -1167,10 +1222,12 @@ def cmd_start_job(args: argparse.Namespace, state_path: Path) -> int:
     st["statusText"] = "Thinking…"
     st["lastSwitchNotice"] = ""
 
+    img_path = str(getattr(args, "image", "") or "").strip()
     msgs = list(st.get("messages") or [])
     msgs.append({
         "role": "user",
         "text": prompt,
+        "imagePath": img_path if (img_path and Path(img_path).is_file()) else "",
         "fromVoice": bool(args.from_voice or args.live_voice),
         "liveVoice": bool(args.live_voice),
         "modelLabel": "",
@@ -1216,6 +1273,8 @@ def cmd_start_job(args: argparse.Namespace, state_path: Path) -> int:
         cmd.append("--from-voice")
     if args.live_voice:
         cmd.append("--live-voice")
+    if img_path:
+        cmd += ["--image", img_path]
 
     proc = subprocess.Popen(
         cmd,
@@ -1395,11 +1454,16 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
     corrected_prompt = qa_memory.apply_corrections(args.prompt, voice_profile)
     resolved_prompt, matched_alias = qa_memory.resolve_learned_alias(corrected_prompt, voice_profile)
 
-    # 3. Zero-LLM / TypeSafe Jev fast desktop dispatcher (~5-200ms).
-    try:
-        fast_res = qa_desktop.try_dispatch(resolved_prompt, allow_jev_network=True)
-    except Exception:
-        fast_res = {"handled": False}
+    img_path = str(getattr(args, "image", "") or "").strip()
+    has_img = bool(img_path and Path(img_path).is_file())
+
+    # 3. Zero-LLM / TypeSafe Jev fast desktop dispatcher (~5-200ms) when no image is attached.
+    fast_res = {"handled": False}
+    if not has_img:
+        try:
+            fast_res = qa_desktop.try_dispatch(resolved_prompt, allow_jev_network=True)
+        except Exception:
+            fast_res = {"handled": False}
     if fast_res.get("handled"):
         via = str(fast_res.get("via") or "desktop")
         label = "Desktop · Jev" if "jev" in via else "Desktop · Fast"
@@ -1450,8 +1514,9 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
         timeout_s=args.timeout,
         max_fallbacks=args.max_fallbacks,
         on_event=on_event,
-        auto_tier=auto_tier,
+        auto_tier="basic" if (has_img and auto_tier in ("", "basic", "standard")) else auto_tier,
         gemini_interaction_id=gemini_iid,
+        image_path=img_path if has_img else "",
     )
     if rc == 0:
         qa_memory.record_successful_interaction(
@@ -1509,6 +1574,8 @@ def main() -> int:
     parser.add_argument("--state-file", type=str, default="", help="Override persistent state.json path")
     parser.add_argument("--from-voice", action="store_true", help="Mark job as voice-triggered")
     parser.add_argument("--live-voice", action="store_true", help="Mark job as part of a continuous Live Voice conversation")
+    parser.add_argument("--capture-screen", action="store_true", help="Capture focused Hyprland monitor as JPEG and print JSON")
+    parser.add_argument("--image", type=str, default="", help="Optional image/screenshot path to attach to prompt")
     parser.add_argument("--prompt", type=str, default="", help="Instruction to send to the agent")
     parser.add_argument("--model", type=str, default="auto", help="Preferred model ID or 'auto'")
     parser.add_argument("--conversation", type=str, default="", help="Existing conversation ID to continue")
@@ -1521,6 +1588,9 @@ def main() -> int:
 
     if args.list_models:
         return cmd_list_models()
+    if args.capture_screen:
+        sys.stdout.write(json.dumps(capture_screen_snapshot(state_path), ensure_ascii=False) + "\n")
+        return 0
     if args.state_read:
         return cmd_state_read(state_path)
     if args.set_model:

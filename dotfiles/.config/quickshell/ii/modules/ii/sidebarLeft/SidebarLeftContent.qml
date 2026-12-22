@@ -345,52 +345,168 @@ Item {
             border.width: 1
             border.color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.65)
             clip: true
-            Loader {
-                id: pageLoader
-                readonly property bool animatePage: !Appearance.reduceMotion && root.panelActive && visible
-                onAnimatePageChanged: if (!animatePage && pageEnter.running) pageEnter.complete()
-                transform: Translate { y: Math.round((1 - pageLoader.opacity) * 8) }
-                objectName: "sidebarPageLoader"
+
+            ColumnLayout {
                 anchors.fill: parent
-                asynchronous: true
-                visible: !root.quickToolsOpen
-                sourceComponent: {
-                    if (root.currentSubpage === "practice") return practicePage;
-                    if (root.currentSubpage === "calculator") return calculatorPage;
-                    if (root.currentSubpage === "translator" && root.translatorEnabled) return translatorPage;
-                    if (root.currentSubpage === "kde-connect") return kdePage;
-                    if (root.currentSurface === "agent") return agentPage;
-                    if (root.currentSurface === "today") return todayPage;
-                    if (root.currentSurface === "tasks") return tasksPage;
-                    if (root.currentSurface === "news") return newsPage;
-                    return toolsPage;
+                spacing: 0
+
+                // Pinned Cross-Tab Live Voice & Transcript Strip when browsing other Left Sidebar tabs
+                Rectangle {
+                    objectName: "crossTabLiveVoiceStrip"
+                    visible: QuickAgent.liveVoiceActive && (root.currentSurface !== "agent" || root.currentSubpage !== "" || root.quickToolsOpen)
+                    Layout.fillWidth: true
+                    implicitHeight: 38
+                    color: Appearance.colors.colTertiaryContainer
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 8
+                        spacing: 6
+
+                        RippleButton {
+                            Layout.fillWidth: true
+                            implicitHeight: 30
+                            buttonRadius: 8
+                            colBackground: "transparent"
+                            colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colOnTertiaryContainer, 0.90)
+                            onClicked: {
+                                root.closeFinder(false);
+                                if (root.currentSubpage !== "") {
+                                    navigation.back();
+                                }
+                                root.selectSurface("agent");
+                            }
+
+                            contentItem: RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 4
+                                anchors.rightMargin: 4
+                                spacing: 6
+
+                                MaterialSymbol {
+                                    text: QuickAgent.liveMicMuted ? "mic_off" : "graphic_eq"
+                                    fill: 1
+                                    iconSize: 16
+                                    color: Appearance.colors.colOnTertiaryContainer
+                                }
+
+                                StyledText {
+                                    text: QuickAgent.liveCallDurationText
+                                    font.family: Appearance.font.family.monospace
+                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
+                                    font.weight: Font.Bold
+                                    color: Appearance.colors.colOnTertiaryContainer
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: QuickAgent.voicePartialText.length > 0
+                                        ? `${QuickAgent.voicePartialText}▍`
+                                        : (QuickAgent.speaking && QuickAgent.liveAssistantPreview.length > 0
+                                            ? QuickAgent.liveAssistantPreview
+                                            : (QuickAgent.lastTranscribedText.length > 0
+                                                ? `“${QuickAgent.lastTranscribedText}”`
+                                                : Translation.tr("Gemini 4 Live active · Tap to view")))
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: Font.Medium
+                                    color: Appearance.colors.colOnTertiaryContainer
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+
+                        RippleButton {
+                            implicitWidth: 26
+                            implicitHeight: 26
+                            buttonRadius: 13
+                            colBackground: ColorUtils.transparentize(Appearance.colors.colOnTertiaryContainer, 0.88)
+                            colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colOnTertiaryContainer, 0.78)
+                            onClicked: QuickAgent.toggleLiveMute()
+                            contentItem: MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: QuickAgent.liveMicMuted ? "mic_off" : "mic"
+                                iconSize: 15
+                                color: Appearance.colors.colOnTertiaryContainer
+                            }
+                            StyledToolTip {
+                                text: QuickAgent.liveMicMuted ? Translation.tr("Unmute Live Voice") : Translation.tr("Mute Live Voice")
+                            }
+                        }
+
+                        RippleButton {
+                            implicitWidth: 26
+                            implicitHeight: 26
+                            buttonRadius: 13
+                            colBackground: Appearance.colors.colErrorContainer
+                            colBackgroundHover: Appearance.colors.colErrorContainer
+                            onClicked: QuickAgent.stopLiveVoice()
+                            contentItem: MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: "call_end"
+                                fill: 1
+                                iconSize: 15
+                                color: Appearance.colors.colOnErrorContainer
+                            }
+                            StyledToolTip {
+                                text: Translation.tr("End Live Voice")
+                            }
+                        }
+                    }
                 }
-                onLoaded: {
-                    root.applyTaskView();
-                    if (animatePage) pageEnter.restart();
-                    const requestedRailFocus = root.railFocusIndex;
-                    root.railFocusIndex = -1;
-                    if (root.panelActive) Qt.callLater(() => {
-                        if (requestedRailFocus >= 0) destinations.itemAt(requestedRailFocus)?.forceActiveFocus(Qt.TabFocusReason);
-                        else root.focusActiveItem();
-                    });
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    Loader {
+                        id: pageLoader
+                        readonly property bool animatePage: !Appearance.reduceMotion && root.panelActive && visible
+                        onAnimatePageChanged: if (!animatePage && pageEnter.running) pageEnter.complete()
+                        transform: Translate { y: Math.round((1 - pageLoader.opacity) * 8) }
+                        objectName: "sidebarPageLoader"
+                        anchors.fill: parent
+                        asynchronous: true
+                        visible: !root.quickToolsOpen
+                        sourceComponent: {
+                            if (root.currentSubpage === "practice") return practicePage;
+                            if (root.currentSubpage === "calculator") return calculatorPage;
+                            if (root.currentSubpage === "translator" && root.translatorEnabled) return translatorPage;
+                            if (root.currentSubpage === "kde-connect") return kdePage;
+                            if (root.currentSurface === "agent") return agentPage;
+                            if (root.currentSurface === "today") return todayPage;
+                            if (root.currentSurface === "tasks") return tasksPage;
+                            if (root.currentSurface === "news") return newsPage;
+                            return toolsPage;
+                        }
+                        onLoaded: {
+                            root.applyTaskView();
+                            if (animatePage) pageEnter.restart();
+                            const requestedRailFocus = root.railFocusIndex;
+                            root.railFocusIndex = -1;
+                            if (root.panelActive) Qt.callLater(() => {
+                                if (requestedRailFocus >= 0) destinations.itemAt(requestedRailFocus)?.forceActiveFocus(Qt.TabFocusReason);
+                                else root.focusActiveItem();
+                            });
+                        }
+                        NumberAnimation {
+                            id: pageEnter
+                            target: pageLoader
+                            property: "opacity"
+                            from: 0.35
+                            to: 1
+                            duration: 145
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                    Loader {
+                        id: finder
+                        anchors.fill: parent
+                        active: root.quickToolsOpen
+                        sourceComponent: toolsPage
+                        onLoaded: item.focusSearch()
+                    }
                 }
-                NumberAnimation {
-                    id: pageEnter
-                    target: pageLoader
-                    property: "opacity"
-                    from: 0.35
-                    to: 1
-                    duration: 145
-                    easing.type: Easing.OutCubic
-                }
-            }
-            Loader {
-                id: finder
-                anchors.fill: parent
-                active: root.quickToolsOpen
-                sourceComponent: toolsPage
-                onLoaded: item.focusSearch()
             }
         }
     }
