@@ -52,6 +52,10 @@ def test_voice_control_phrases_vs_real_utterances():
         "read that": ("speak_last", ""),
         "open in terminal": ("open_terminal", ""),
         "stop listening": ("disable_wake", ""),
+        "live mode": ("live_on", ""),
+        "start the live conversation": ("live_on", ""),
+        "start a gemini live voice": ("live_on", ""),
+        "go live": ("live_on", ""),
         "switch to neon": ("switch_model", "neon"),
         "switch to helium low": ("switch_model", "helium low"),
         "use carbon high model": ("switch_model", "carbon high"),
@@ -257,6 +261,15 @@ def test_preprocess_audio_normalizes_quiet_speech_and_preserves_silence():
     silence = 0.001 * np.sin(2 * np.pi * 60 * t)
     out_sil = qa_voice.preprocess_audio(silence)
     assert float(np.max(np.abs(out_sil))) < 0.005
+
+    # Vosk streaming AGC should boost quiet headset speech (-34 dBFS) toward ~0.085 RMS without clipping.
+    quiet_chunk = (0.018 * np.sin(2 * np.pi * 240 * t[:1600])).astype(np.float32)
+    rms_in = float(np.sqrt(np.mean(quiet_chunk * quiet_chunk)))
+    pcm_out, next_gain = qa_voice.boost_chunk_for_vosk(quiet_chunk, rms_in, 1.0)
+    boosted_f32 = np.frombuffer(pcm_out, dtype=np.int16).astype(np.float32) / 32768.0
+    rms_out = float(np.sqrt(np.mean(boosted_f32 * boosted_f32)))
+    assert next_gain > 2.0
+    assert rms_out > rms_in * 2.0
 
 
 def test_resolve_whisper_model_path_requires_model_bin(tmp_path, monkeypatch):

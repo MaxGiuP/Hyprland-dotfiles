@@ -19,8 +19,10 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -72,16 +74,19 @@ LANG_LABELS: dict[str, str] = {
 }
 
 SYSTEM_PROMPT = (
-    "You are Max Placidi's native Arch Linux (Hyprland + Quickshell) desktop Live Voice assistant. "
-    "Speak naturally, directly, and concisely—no empathetic filler or platitudes. "
-    "Answer general, engineering, medical, trading, and language questions directly yourself without calling tools. "
-    "Use `desktop_control` for switching workspaces, opening/focusing apps (Brave, Dolphin, Kitty, Antigravity), "
-    "adjusting volume/mute, or managing windows. "
-    "Use `get_pc_status` for CPU, RAM, GPU, disk, or service checks. "
-    "Use `inspect_screen` only when asked about what is currently visible on the screen. "
-    "Use `configure_live_session` whenever asked to change your voice persona, toggle live screen vision, "
-    "or switch to Live Translate mode (German, Italian, English, Spanish, French). "
-    "ONLY call `delegate_pc_task` when the user explicitly asks you to edit files/code on disk or run a multi-step shell/git build—never call it for conversation, questions, or voice/sidebar settings."
+    "You are Max Placidi's native Arch Linux (Hyprland + Quickshell) desktop Live Voice agent with full local system control. "
+    "Speak naturally, directly, and concisely—no empathetic filler, platitudes, or excuses. "
+    "NEVER claim you cannot open websites, install packages/skills, run commands, or modify your own desktop/voice-agent scripts—you CAN do all of those through your tools. "
+    "Tool routing:\n"
+    "- Answer pure knowledge/engineering/medical/trading/language questions directly yourself.\n"
+    "- Use `open_url` to open any website or URL in Brave (e.g. Instagram, YouTube, GitHub, IBKR, docs).\n"
+    "- Use `desktop_control` for switching workspaces, focusing/launching apps (Brave, Dolphin, Kitty, Antigravity), window actions, or volume/mute.\n"
+    "- Use `get_pc_status` for CPU, RAM, GPU, disk, or systemd service checks.\n"
+    "- Use `inspect_screen` when asked about what is currently visible on the screen.\n"
+    "- Use `configure_live_session` to change your voice persona, toggle live screen vision, or switch to Live Translate mode.\n"
+    "- Use `jev_system_one` (TypeSafe Jev, sometimes heard as 'Jef'/'Jeff') whenever asked to use Jev or run fast calibrated triage, yes/no checks, routing, or scoring.\n"
+    "- Use `run_shell_command` for direct Linux shell commands, reading files, querying packages, restarting services, or running CLI tools.\n"
+    "- Use `delegate_pc_task` for any multi-step task: installing packages/skills/plugins, modifying Quickshell (~/.config/quickshell/ii/) or Hyprland (~/.config/hypr/) configs, writing/editing code, adding new capabilities to this voice agent itself, or running builds/tests. Tell the user briefly you're starting it and report the result when it returns."
 )
 
 
@@ -154,9 +159,36 @@ def _inspect_screen_sync(question: str, api_key: str) -> dict[str, Any]:
     return {"ok": True, "screen_summary": (inter.output_text or "").strip()}
 
 
+_SOCKET_CLIENTS: set[Any] = set()
+_DAEMON_STDOUT_MUTED = False
+
+
+def default_live_socket_path() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return Path(runtime) / "quickshell-gemini-live.sock"
+
+
 def emit(event: dict[str, Any]) -> None:
-    sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    line = json.dumps(event, ensure_ascii=False) + "\n"
+    if not _DAEMON_STDOUT_MUTED:
+        try:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+        except BrokenPipeError:
+            pass
+    if _SOCKET_CLIENTS:
+        payload = line.encode("utf-8")
+        dead: list[Any] = []
+        for writer in list(_SOCKET_CLIENTS):
+            try:
+                if writer.is_closing():
+                    dead.append(writer)
+                    continue
+                writer.write(payload)
+            except Exception:
+                dead.append(writer)
+        for writer in dead:
+            _SOCKET_CLIENTS.discard(writer)
 
 
 def pcm16_rms(pcm_bytes: bytes) -> float:
@@ -229,6 +261,113 @@ def _query_pc_status_sync(topic: str) -> dict[str, Any]:
     return info
 
 
+def _run_jev_sync(
+    mode: str,
+    state: str,
+    statement: str = "",
+    instructions: str = "",
+    options_json: str = "",
+    levels_json: str = "",
+) -> dict[str, Any]:
+    """Call local TypeSafe Jev (~150-200ms System-1 classifier/router/scorer)."""
+    jev_bin = Path.home() / ".local/bin/jev"
+    if not jev_bin.is_file():
+        return {"ok": False, "error": "Jev CLI not installed at ~/.local/bin/jev"}
+
+    m = (mode or "triage").strip().lower()
+    text_state = (state or "").strip()
+    if not text_state and m != "status":
+        return {"ok": False, "error": "Missing 'state' input for Jev."}
+
+    if m == "status":
+        cmd = [str(jev_bin), "status"]
+    elif m == "check":
+        stmt = (statement or instructions or "").strip()
+        if not stmt:
+            return {"ok": False, "error": "Missing 'statement' for Jev check."}
+        cmd = [str(jev_bin), "check", text_state, stmt]
+    elif m == "route":
+        instr = (instructions or statement or "Choose the best option.").strip()
+        opts = (options_json or "").strip()
+        if not opts:
+            return {"ok": False, "error": "Missing 'options_json' (JSON object mapping option->description) for Jev route."}
+        cmd = [str(jev_bin), "route", "--instructions", instr, "--options", opts, text_state]
+    elif m == "score":
+        instr = (instructions or statement or "Score this input.").strip()
+        lvls = (levels_json or '["low","medium","high"]').strip()
+        cmd = [str(jev_bin), "score", "--instructions", instr, "--levels", lvls, text_state]
+    else:
+        cmd = [str(jev_bin), "triage", text_state]
+
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=6.0, check=False)
+        out = (res.stdout or "").strip()
+        if out:
+            try:
+                parsed = json.loads(out)
+                if isinstance(parsed, dict):
+                    parsed.setdefault("mode", m)
+                    return parsed
+            except json.JSONDecodeError:
+                pass
+        return {
+            "ok": res.returncode == 0,
+            "mode": m,
+            "output": out or (res.stderr or "").strip()[:300],
+        }
+    except Exception as exc:
+        return {"ok": False, "mode": m, "error": str(exc)}
+
+
+def _open_url_sync(url: str) -> dict[str, Any]:
+    """Open a web URL immediately in the default browser (Brave)."""
+    target = (url or "").strip()
+    if not target:
+        return {"ok": False, "error": "Empty URL"}
+    if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", target):
+        target = "https://" + target
+    try:
+        subprocess.Popen(
+            ["xdg-open", target],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+        )
+        return {"ok": True, "url": target}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def _run_shell_command_sync(command: str, timeout_s: int = 30) -> dict[str, Any]:
+    """Execute a direct shell command on Max's Arch Linux machine and return output."""
+    cmd = (command or "").strip()
+    if not cmd:
+        return {"ok": False, "error": "Empty command"}
+    try:
+        res = subprocess.run(
+            ["bash", "-lc", cmd],
+            cwd=str(Path.home()),
+            capture_output=True,
+            text=True,
+            timeout=max(5, min(120, int(timeout_s or 30))),
+            check=False,
+        )
+        out = (res.stdout or "").strip()
+        err = (res.stderr or "").strip()
+        return {
+            "ok": res.returncode == 0,
+            "returncode": res.returncode,
+            "stdout": out[:2400],
+            "stderr": err[:800],
+        }
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"Command timed out after {timeout_s}s"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 def _delegate_pc_task_sync(task: str) -> dict[str, Any]:
     global _LAST_DELEGATE_FINISHED_AT, _DELEGATE_CONV_ID
     prompt = (task or "").strip()
@@ -254,7 +393,7 @@ def _delegate_pc_task_sync(task: str) -> dict[str, Any]:
             preferred_model="auto",
             conversation_id=_DELEGATE_CONV_ID,
             cwd=str(Path.home()),
-            timeout_s=120,
+            timeout_s=240,
             max_fallbacks=6,
             on_event=events.append,
             auto_tier=tier,
@@ -650,11 +789,89 @@ def build_live_config(
             },
         },
     )
+    jev_fn = types.FunctionDeclaration(
+        name="jev_system_one",
+        description=(
+            "Call TypeSafe Jev (System-1 classification/routing/scoring model, ~150ms). "
+            "Use whenever the user says 'use Jev' (or 'Jef'/'Jeff') or wants fast calibrated "
+            "task triage, a yes/no check, multi-option routing, or ordered rubric scoring."
+        ),
+        behavior="NON_BLOCKING",
+        parameters={
+            "type": "OBJECT",
+            "properties": {
+                "mode": {
+                    "type": "STRING",
+                    "description": "One of: 'triage', 'check', 'route', 'score', 'status'.",
+                },
+                "state": {
+                    "type": "STRING",
+                    "description": "The prompt, text, or situation to evaluate.",
+                },
+                "statement": {
+                    "type": "STRING",
+                    "description": "For mode='check': the yes/no statement to evaluate against state.",
+                },
+                "instructions": {
+                    "type": "STRING",
+                    "description": "For mode='route' or 'score': the routing or scoring question.",
+                },
+                "options_json": {
+                    "type": "STRING",
+                    "description": "For mode='route': JSON object mapping option keys to descriptions, e.g. '{\"a\":\"desc\",\"b\":\"desc\"}'.",
+                },
+                "levels_json": {
+                    "type": "STRING",
+                    "description": "For mode='score': JSON array of ordered levels, e.g. '[\"low\",\"medium\",\"high\"]'.",
+                },
+            },
+            "required": ["mode", "state"],
+        },
+    )
+    open_url_fn = types.FunctionDeclaration(
+        name="open_url",
+        description="Open any website or URL (e.g. 'https://instagram.com', 'https://youtube.com', 'https://github.com') in the user's browser (Brave).",
+        behavior="NON_BLOCKING",
+        parameters={
+            "type": "OBJECT",
+            "properties": {
+                "url": {
+                    "type": "STRING",
+                    "description": "Full URL or domain name to open.",
+                }
+            },
+            "required": ["url"],
+        },
+    )
+    shell_fn = types.FunctionDeclaration(
+        name="run_shell_command",
+        description=(
+            "Run a direct shell command on the user's Arch Linux PC (e.g. check files, git status, "
+            "systemctl, hyprctl, agy plugin/mcp commands, quick package queries, or scripts)."
+        ),
+        behavior="NON_BLOCKING",
+        parameters={
+            "type": "OBJECT",
+            "properties": {
+                "command": {
+                    "type": "STRING",
+                    "description": "The bash command to execute.",
+                },
+                "timeout_s": {
+                    "type": "INTEGER",
+                    "description": "Optional timeout in seconds (default 30, max 120).",
+                },
+            },
+            "required": ["command"],
+        },
+    )
     agent_fn = types.FunctionDeclaration(
         name="delegate_pc_task",
         description=(
-            "ONLY for explicit requests to edit files/code on disk or execute multi-step shell/git commands. "
-            "NEVER call this for general conversation, questions, status checks, or changing voice/translation settings."
+            "Delegate any multi-step coding, installation, skill/plugin setup, or system modification task "
+            "to the full Antigravity coding agent (`agy --dangerously-skip-permissions`) with full disk, shell, "
+            "and MCP access. Use this to install packages/skills, edit Quickshell or Hyprland configs, modify "
+            "this voice agent itself, or fix system issues."
         ),
         behavior="NON_BLOCKING",
         parameters={
@@ -662,7 +879,7 @@ def build_live_config(
             "properties": {
                 "task": {
                     "type": "STRING",
-                    "description": "Concrete file-editing or shell task to run on disk.",
+                    "description": "Detailed task description for the Antigravity coding/system agent.",
                 }
             },
             "required": ["task"],
@@ -675,7 +892,7 @@ def build_live_config(
         lvl = "minimal"
 
     live_tools: list[types.Tool] = [
-        types.Tool(function_declarations=[desktop_fn, status_fn, screen_fn, session_cfg_fn, agent_fn])
+        types.Tool(function_declarations=[desktop_fn, open_url_fn, status_fn, screen_fn, session_cfg_fn, jev_fn, shell_fn, agent_fn])
     ]
     if paid_tier:
         live_tools.append(types.Tool(google_search=types.GoogleSearch()))
@@ -708,6 +925,7 @@ async def run_live_daemon(
     thinking_level: str = "minimal",
     target_lang: str = "de",
     initial_screen_share: bool = False,
+    daemon_socket: Path | None = None,
 ) -> int:
     api_key = qa_auth.resolve_gemini_api_key()
     if not api_key:
@@ -737,6 +955,7 @@ async def run_live_daemon(
     unmute_event.set()
     cmd_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
+    global _DAEMON_STDOUT_MUTED
     muted = False
     muted_since = 0.0
     screen_share = bool(initial_screen_share) and not is_translate
@@ -744,6 +963,9 @@ async def run_live_daemon(
     resume_handle: str | None = None
     ffmpeg_proc: subprocess.Popen[bytes] | None = None
     speaking_emitted = False
+    ws_connected = False
+    daemon_started_at = time.monotonic()
+    unix_server = None
 
     loop = asyncio.get_running_loop()
 
@@ -756,24 +978,71 @@ async def run_live_daemon(
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, _on_sig)
 
-    def _stdin_thread() -> None:
-        try:
-            while not stop_event.is_set():
-                line = sys.stdin.readline()
-                if line == "":
-                    loop.call_soon_threadsafe(_on_sig)
-                    break
-                txt = line.strip()
-                if not txt:
-                    continue
-                with contextlib.suppress(json.JSONDecodeError):
-                    obj = json.loads(txt)
-                    if isinstance(obj, dict):
-                        loop.call_soon_threadsafe(cmd_queue.put_nowait, obj)
-        except Exception:
-            loop.call_soon_threadsafe(_on_sig)
+    if daemon_socket is not None:
+        _DAEMON_STDOUT_MUTED = True
+        with contextlib.suppress(OSError):
+            if daemon_socket.exists():
+                daemon_socket.unlink()
 
-    threading.Thread(target=_stdin_thread, name="gemini-live-stdin", daemon=True).start()
+        async def _handle_unix_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            _SOCKET_CLIENTS.add(writer)
+            snap = {
+                "type": "daemon_snapshot",
+                "connected": ws_connected,
+                "connecting": not ws_connected,
+                "muted": muted,
+                "speaking": speaking_emitted,
+                "listening": ws_connected and not muted and not speaking_emitted,
+                "screen_share": screen_share,
+                "voice": voice_name,
+                "mode": "translate" if is_translate else "assistant",
+                "target_lang": target_lang,
+                "label": active_model_label,
+                "uptime_s": int(max(0.0, time.monotonic() - daemon_started_at)),
+            }
+            try:
+                writer.write((json.dumps(snap, ensure_ascii=False) + "\n").encode("utf-8"))
+                await writer.drain()
+                while not stop_event.is_set():
+                    raw = await reader.readline()
+                    if not raw:
+                        break
+                    txt = raw.decode("utf-8", errors="replace").strip()
+                    if not txt:
+                        continue
+                    with contextlib.suppress(json.JSONDecodeError):
+                        obj = json.loads(txt)
+                        if isinstance(obj, dict):
+                            cmd_queue.put_nowait(obj)
+            except Exception:
+                pass
+            finally:
+                _SOCKET_CLIENTS.discard(writer)
+                with contextlib.suppress(Exception):
+                    writer.close()
+
+        unix_server = await asyncio.start_unix_server(_handle_unix_client, path=str(daemon_socket))
+        with contextlib.suppress(OSError):
+            os.chmod(daemon_socket, 0o600)
+    else:
+        def _stdin_thread() -> None:
+            try:
+                while not stop_event.is_set():
+                    line = sys.stdin.readline()
+                    if line == "":
+                        loop.call_soon_threadsafe(_on_sig)
+                        break
+                    txt = line.strip()
+                    if not txt:
+                        continue
+                    with contextlib.suppress(json.JSONDecodeError):
+                        obj = json.loads(txt)
+                        if isinstance(obj, dict):
+                            loop.call_soon_threadsafe(cmd_queue.put_nowait, obj)
+            except Exception:
+                loop.call_soon_threadsafe(_on_sig)
+
+        threading.Thread(target=_stdin_thread, name="gemini-live-stdin", daemon=True).start()
 
     def _stop_mic() -> None:
         nonlocal ffmpeg_proc
@@ -826,6 +1095,26 @@ async def run_live_daemon(
                 if applied:
                     emit({"type": "live_config_change", **applied})
                 res = {"ok": True, "applied": applied, "available_voices": sorted(VALID_LIVE_VOICES)}
+            elif fname == "open_url":
+                res = await loop.run_in_executor(None, _open_url_sync, str(fargs.get("url") or ""))
+            elif fname == "run_shell_command":
+                res = await loop.run_in_executor(
+                    None,
+                    _run_shell_command_sync,
+                    str(fargs.get("command") or ""),
+                    int(fargs.get("timeout_s") or 30),
+                )
+            elif fname == "jev_system_one":
+                res = await loop.run_in_executor(
+                    None,
+                    _run_jev_sync,
+                    str(fargs.get("mode") or "triage"),
+                    str(fargs.get("state") or ""),
+                    str(fargs.get("statement") or ""),
+                    str(fargs.get("instructions") or ""),
+                    str(fargs.get("options_json") or ""),
+                    str(fargs.get("levels_json") or ""),
+                )
             elif fname == "delegate_pc_task":
                 task_str = str(fargs.get("task") or "")
                 res = await loop.run_in_executor(None, _delegate_pc_task_sync, task_str)
@@ -865,6 +1154,7 @@ async def run_live_daemon(
             try:
                 async with client.aio.live.connect(model=active_model_id, config=cfg) as session:
                     connected_at = time.monotonic()
+                    ws_connected = True
                     emit({
                         "type": "ready",
                         "engine": active_model_id,
@@ -1074,6 +1364,7 @@ async def run_live_daemon(
                             raise exc
 
             except Exception as exc:
+                ws_connected = False
                 if stop_event.is_set():
                     break
                 if connected_at > 0 and (time.monotonic() - connected_at) >= 12.0:
@@ -1097,10 +1388,169 @@ async def run_live_daemon(
                 if not is_quota:
                     reconnect_delay = min(20.0, reconnect_delay * 1.8)
     finally:
+        ws_connected = False
         _stop_mic()
         player.close()
         emit({"type": "closed"})
+        if unix_server is not None:
+            unix_server.close()
+            with contextlib.suppress(Exception):
+                await unix_server.wait_closed()
+        if daemon_socket is not None:
+            with contextlib.suppress(OSError):
+                if daemon_socket.exists():
+                    daemon_socket.unlink()
 
+    return 0
+
+
+def _try_connect_socket(sock_path: Path, timeout_s: float = 0.5) -> socket.socket | None:
+    if not sock_path.exists():
+        return None
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout_s)
+    try:
+        s.connect(str(sock_path))
+        s.settimeout(None)
+        return s
+    except OSError:
+        s.close()
+        return None
+
+
+def _stop_detached_daemon(sock_path: Path) -> None:
+    s = _try_connect_socket(sock_path, timeout_s=0.4)
+    if s is not None:
+        with contextlib.suppress(OSError):
+            s.sendall(b'{"cmd":"stop"}\n')
+        s.close()
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline and _try_connect_socket(sock_path, timeout_s=0.15) is not None:
+            time.sleep(0.1)
+    if shutil.which("systemctl"):
+        with contextlib.suppress(Exception):
+            subprocess.run(
+                ["systemctl", "--user", "stop", "quickshell-gemini-live.service"],
+                capture_output=True,
+                timeout=4.0,
+                check=False,
+            )
+    with contextlib.suppress(OSError):
+        if sock_path.exists() and _try_connect_socket(sock_path, timeout_s=0.15) is None:
+            sock_path.unlink()
+
+
+def _spawn_detached_daemon(args: argparse.Namespace, sock_path: Path) -> None:
+    py_exe = sys.executable
+    script = str(Path(__file__).resolve())
+    inner = [
+        py_exe, "-u", script,
+        "--daemon-socket", str(sock_path),
+        "--voice", args.voice,
+        "--mode", args.mode,
+        "--thinking", args.thinking,
+        "--target-lang", args.target_lang,
+    ]
+    if args.screen_share:
+        inner.append("--screen-share")
+    if args.state_file:
+        inner += ["--state-file", args.state_file]
+
+    # Run inside its own systemd user unit so `systemctl --user restart quickshell.service`
+    # NEVER kills the live voice conversation's cgroup.
+    if shutil.which("systemd-run"):
+        subprocess.run(
+            ["systemctl", "--user", "reset-failed", "quickshell-gemini-live.service"],
+            capture_output=True,
+            timeout=1.5,
+            check=False,
+        )
+        res = subprocess.run(
+            [
+                "systemd-run", "--user",
+                "--unit=quickshell-gemini-live",
+                "--description=Quickshell Gemini 4 Live Voice Daemon",
+                "--collect",
+                "--quiet",
+                *inner,
+            ],
+            capture_output=True,
+            timeout=3.0,
+            check=False,
+        )
+        if res.returncode == 0:
+            return
+
+    subprocess.Popen(
+        inner,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
+
+
+def _run_attach_bridge(args: argparse.Namespace, sock_path: Path) -> int:
+    if args.replace_daemon:
+        _stop_detached_daemon(sock_path)
+
+    sock = _try_connect_socket(sock_path, timeout_s=0.35)
+    if sock is None:
+        if args.attach_only and not args.spawn_if_missing:
+            return 0
+        if args.spawn_if_missing:
+            _spawn_detached_daemon(args, sock_path)
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                sock = _try_connect_socket(sock_path, timeout_s=0.25)
+                if sock is not None:
+                    break
+                time.sleep(0.1)
+    if sock is None:
+        emit({"type": "live_error", "code": "daemon_start_failed", "message": "Could not attach to Live Voice daemon."})
+        return 1
+
+    stop_bridge = threading.Event()
+
+    def _on_bridge_sig(_signum: int, _frame: Any) -> None:
+        stop_bridge.set()
+        with contextlib.suppress(OSError):
+            sock.shutdown(socket.SHUT_RDWR)
+
+    signal.signal(signal.SIGTERM, _on_bridge_sig)
+    signal.signal(signal.SIGINT, _on_bridge_sig)
+
+    def _stdin_to_sock() -> None:
+        try:
+            while not stop_bridge.is_set():
+                line = sys.stdin.readline()
+                if line == "":
+                    # Quickshell closed/restarted: disconnect bridge ONLY; daemon keeps running!
+                    stop_bridge.set()
+                    with contextlib.suppress(OSError):
+                        sock.shutdown(socket.SHUT_RDWR)
+                    break
+                if line.strip():
+                    sock.sendall(line.encode("utf-8"))
+        except Exception:
+            stop_bridge.set()
+
+    threading.Thread(target=_stdin_to_sock, name="gemini-live-bridge-in", daemon=True).start()
+
+    try:
+        reader = sock.makefile("r", encoding="utf-8", errors="replace")
+        for line in reader:
+            if stop_bridge.is_set():
+                break
+            sys.stdout.write(line)
+            sys.stdout.flush()
+    except Exception:
+        pass
+    finally:
+        stop_bridge.set()
+        with contextlib.suppress(OSError):
+            sock.close()
     return 0
 
 
@@ -1133,9 +1583,24 @@ def main() -> int:
         help="Enable live Hyprland screen-frame context streaming",
     )
     parser.add_argument("--state-file", default="", help="Override Quick Agent state.json path")
+    parser.add_argument("--socket-path", default="", help="Override Unix socket path")
+    parser.add_argument("--daemon-socket", default="", help="Run detached daemon listening on this Unix socket")
+    parser.add_argument("--attach", action="store_true", help="Attach stdio bridge to detached live daemon")
+    parser.add_argument("--attach-only", action="store_true", help="Exit 0 silently if no daemon is running")
+    parser.add_argument("--spawn-if-missing", action="store_true", help="Spawn detached systemd daemon if not running")
+    parser.add_argument("--replace-daemon", action="store_true", help="Stop existing daemon before spawning fresh one")
+    parser.add_argument("--stop-daemon", action="store_true", help="Stop detached live daemon and exit")
     args = parser.parse_args()
 
+    sock_path = Path(args.socket_path).expanduser() if args.socket_path else default_live_socket_path()
+    if args.stop_daemon:
+        _stop_detached_daemon(sock_path)
+        return 0
+    if args.attach:
+        return _run_attach_bridge(args, sock_path)
+
     state_path = Path(args.state_file).expanduser() if args.state_file else qa_core.default_state_path()
+    daemon_sock = Path(args.daemon_socket).expanduser() if args.daemon_socket else None
     return asyncio.run(
         run_live_daemon(
             args.voice,
@@ -1144,6 +1609,7 @@ def main() -> int:
             thinking_level=args.thinking,
             target_lang=args.target_lang,
             initial_screen_share=args.screen_share,
+            daemon_socket=daemon_sock,
         )
     )
 

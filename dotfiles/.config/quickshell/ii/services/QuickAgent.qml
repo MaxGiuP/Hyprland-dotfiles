@@ -132,6 +132,7 @@ Singleton {
         refreshGeminiKeyStatus();
         refreshModels();
         refreshProfileStats();
+        reattachLiveVoiceIfRunning();
         if (Persistent.ready) {
             root._ensureVoiceDaemonStartup();
         }
@@ -401,18 +402,35 @@ Singleton {
         }
     }
 
-    function _buildGeminiLiveCommand() {
+    function _buildGeminiLiveCommand(replaceDaemon = false) {
         const cmd = [
             "python3", "-u", root.geminiLiveScriptPath,
+            "--attach",
+            "--spawn-if-missing",
             "--voice", root.liveVoiceName || "Aoede",
             "--mode", root.liveSessionMode || "assistant",
             "--thinking", root.liveThinkingLevel || "minimal",
             "--target-lang", root.liveTranslateLang || "de"
         ];
+        if (replaceDaemon) {
+            cmd.push("--replace-daemon");
+        }
         if (root.liveScreenShare && root.liveSessionMode !== "translate") {
             cmd.push("--screen-share");
         }
         return cmd;
+    }
+
+    function reattachLiveVoiceIfRunning() {
+        if (geminiLiveProc.running || root.liveVoiceActive)
+            return;
+        geminiLiveProc.command = [
+            "python3", "-u", root.geminiLiveScriptPath,
+            "--attach",
+            "--attach-only"
+        ];
+        geminiLiveProc.stdinEnabled = true;
+        geminiLiveProc.running = true;
     }
 
     function _hotRestartGeminiLive(noticeText) {
@@ -424,7 +442,7 @@ Singleton {
         root.geminiLiveSpeaking = false;
         root.geminiLiveConnected = false;
         root.geminiLiveConnecting = true;
-        geminiLiveProc.command = root._buildGeminiLiveCommand();
+        geminiLiveProc.command = root._buildGeminiLiveCommand(true);
         if (geminiLiveProc.running) {
             root._sendGeminiLiveCmd({ cmd: "stop" });
             geminiLiveProc.running = false;
@@ -642,6 +660,8 @@ Singleton {
         if (geminiLiveProc.running) {
             root._sendGeminiLiveCmd({ cmd: "stop" });
             geminiLiveKillTimer.restart();
+        } else {
+            Quickshell.execDetached(["python3", root.geminiLiveScriptPath, "--stop-daemon"]);
         }
         if (voiceDaemonProc.running) {
             root._sendVoiceCmd({ cmd: "set_live", enabled: false });
@@ -1079,7 +1099,26 @@ Singleton {
                 if (!ev || !ev.type)
                     return;
 
-                if (ev.type === "connecting") {
+                if (ev.type === "daemon_snapshot") {
+                    // Re-attached to a detached live voice daemon that survived a Quickshell restart!
+                    root.liveVoiceActive = true;
+                    root.liveEngine = "gemini-4-live";
+                    root.geminiLiveConnected = Boolean(ev.connected);
+                    root.geminiLiveConnecting = Boolean(ev.connecting);
+                    root.liveMicMuted = Boolean(ev.muted);
+                    root.geminiLiveSpeaking = Boolean(ev.speaking);
+                    root.voiceListening = Boolean(ev.listening) && !root.liveMicMuted;
+                    root.voiceListeningSource = "live";
+                    root.liveScreenShare = Boolean(ev.screen_share);
+                    root.liveCallSeconds = Math.max(root.liveCallSeconds, Number(ev.uptime_s || 0));
+                    if (ev.label)
+                        root.activeModelLabel = String(ev.label);
+                    if (voiceDaemonProc.running) {
+                        root._sendVoiceCmd({ cmd: "set_live", enabled: false });
+                        root._sendVoiceCmd({ cmd: "mute_wake", muted: true });
+                    }
+                    root.syncState();
+                } else if (ev.type === "connecting") {
                     root.geminiLiveConnecting = true;
                     root.activeModelLabel = ev.label || "Gemini 4 Live";
                 } else if (ev.type === "ready") {
@@ -1156,6 +1195,18 @@ Singleton {
                     root.running = false;
                     root.statusText = "";
                     root.syncState();
+                } else if (ev.type === "closed") {
+                    if (root.liveVoiceActive) {
+                        root.liveVoiceActive = false;
+                        root.geminiLiveConnecting = false;
+                        root.geminiLiveConnected = false;
+                        root.geminiLiveSpeaking = false;
+                        root.voiceListening = false;
+                        if (voiceDaemonProc.running) {
+                            root._sendVoiceCmd({ cmd: "set_live", enabled: false });
+                            root._sendVoiceCmd({ cmd: "mute_wake", muted: false });
+                        }
+                    }
                 } else if (ev.type === "live_error") {
                     if (ev.code === "no_api_key") {
                         // Graceful fallback to local Faster-Whisper + Kokoro loop if no Gemini API key is set.
@@ -1300,13 +1351,25 @@ Singleton {
                     console.warn("[QuickAgent] Failed to flush voice command:", e);
                 }
             }
-            if (root.liveVoiceActive && queued.length === 0) {
+            if (root.liveVoiceActive && root.liveEngine === "gemini-4-live") {
+                try {
+                    voiceDaemonProc.write(JSON.stringify({ cmd: "set_live", enabled: false }) + "\n");
+                    voiceDaemonProc.write(JSON.stringify({ cmd: "mute_wake", muted: true }) + "\n");
+                } catch (e) {
+                }
+            } else if (root.liveVoiceActive && root.liveEngine === "local" && queued.length === 0) {
                 try {
                     voiceDaemonProc.write(JSON.stringify({ cmd: "set_live", enabled: true }) + "\n");
                     voiceDaemonProc.write(JSON.stringify({ cmd: "set_live_mute", muted: root.liveMicMuted }) + "\n");
                     if (!root.liveMicMuted && !root.running && !root.speaking) {
                         voiceDaemonProc.write(JSON.stringify({ cmd: "listen", source: "live" }) + "\n");
                     }
+                } catch (e) {
+                }
+            } else if (!root.liveVoiceActive) {
+                try {
+                    voiceDaemonProc.write(JSON.stringify({ cmd: "set_wake", enabled: root.wakeWordEnabled }) + "\n");
+                    voiceDaemonProc.write(JSON.stringify({ cmd: "mute_wake", muted: false }) + "\n");
                 } catch (e) {
                 }
             }

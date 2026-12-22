@@ -48,15 +48,24 @@ loud = struct.pack("<320h", *([16000] * 320))
 assert gl.pcm16_rms(silence) == 0.0
 assert 0.45 <= gl.pcm16_rms(loud) <= 0.52
 
-# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + 5 NON_BLOCKING tools + thinking
+# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + 8 NON_BLOCKING tools + thinking
 cfg = gl.build_live_config("Aoede", "resume-tok-123", mode="assistant", thinking_level="low")
 assert cfg.input_audio_transcription is not None
 assert cfg.output_audio_transcription is not None
 assert cfg.session_resumption.handle == "resume-tok-123"
 assert str(cfg.thinking_config.thinking_level).upper().endswith("LOW")
 decls = cfg.tools[0].function_declarations
-assert len(decls) == 5
-assert {{d.name for d in decls}} == {{"desktop_control", "get_pc_status", "inspect_screen", "configure_live_session", "delegate_pc_task"}}
+assert len(decls) == 8
+assert {{d.name for d in decls}} == {{
+    "desktop_control",
+    "open_url",
+    "get_pc_status",
+    "inspect_screen",
+    "configure_live_session",
+    "jev_system_one",
+    "run_shell_command",
+    "delegate_pc_task",
+}}
 assert all(str(d.behavior).endswith("NON_BLOCKING") for d in decls)
 assert len(cfg.tools) == 1
 

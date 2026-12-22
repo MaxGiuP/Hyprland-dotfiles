@@ -117,11 +117,21 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "turn off voice activation",
     },
     "live_on": {
+        "live",
+        "go live",
         "live mode",
+        "live voice",
+        "start live",
         "start live mode",
+        "start live voice",
         "enable live mode",
         "start conversation",
+        "start the conversation",
+        "start live conversation",
+        "start the live conversation",
+        "start a live conversation",
         "conversation mode",
+        "hands free",
         "hands free mode",
     },
     "live_off": {
@@ -138,6 +148,10 @@ EXACT_CONTROLS: dict[str, set[str]] = {
 SWITCH_MODEL_RE = re.compile(
     r"^(?:switch|change|set)\s+(?:model\s+)?to\s+((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)$"
     r"|^use\s+((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)(?:\s+model)?$"
+)
+LIVE_MODE_INTENT_RE = re.compile(
+    r"^(?:please\s+)?(?:start|open|launch|begin|enter|turn\s+on|enable|switch\s+to)\s+"
+    r"(?:a\s+|the\s+)?(?:gemini\s+)?(?:live\s+(?:voice|chat|mode|conversation|call|session)|voice\s+conversation|hands[-\s]?free\s+mode)$"
 )
 
 NON_WORD_RE = re.compile(r"[^\w\s]")
@@ -242,6 +256,8 @@ def classify_voice_action(text: str) -> dict[str, str]:
     for action, phrases in EXACT_CONTROLS.items():
         if norm in phrases:
             return {"kind": "control", "action": action, "arg": ""}
+    if LIVE_MODE_INTENT_RE.match(norm):
+        return {"kind": "control", "action": "live_on", "arg": ""}
     match = SWITCH_MODEL_RE.match(norm)
     if match:
         target = match.group(1) or match.group(2) or ""
@@ -762,6 +778,19 @@ def stop_ffmpeg(proc: subprocess.Popen[bytes] | None) -> None:
         pass
 
 
+def boost_chunk_for_vosk(samples_f32: Any, rms: float, prev_gain: float) -> tuple[bytes, float]:
+    """Smoothly boost quiet headset speech toward -21 dBFS (0.085 RMS) for Kaldi/Vosk."""
+    import numpy as np
+
+    if rms >= 0.0014:
+        target = min(7.0, max(1.0, 0.085 / max(rms, 1e-4)))
+        gain = 0.55 * prev_gain + 0.45 * target
+    else:
+        gain = max(1.0, prev_gain * 0.92)
+    boosted = np.clip(samples_f32 * gain, -0.98, 0.98)
+    return (boosted * 32767.0).astype(np.int16).tobytes(), gain
+
+
 def start_ffmpeg(source: str) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
         [
@@ -772,6 +801,8 @@ def start_ffmpeg(source: str) -> subprocess.Popen[bytes]:
             "error",
             "-f",
             "pulse",
+            "-channels",
+            "1",
             "-i",
             source,
             "-af",
@@ -855,6 +886,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     whisper_model = None
     whisper_device = "cpu"
     whisper_model_name = ""
+    whisper_lock = threading.Lock()
 
     def load_vosk() -> bool:
         nonlocal vosk_model, vosk_rec
@@ -875,40 +907,41 @@ def run_daemon(initial_wake_enabled: bool) -> int:
 
     def load_whisper() -> bool:
         nonlocal whisper_model, whisper_device, whisper_model_name
-        if whisper_model is not None:
-            return True
-        model_path = resolve_whisper_model_path()
-        if model_path is None:
-            return False
-        whisper_model_name = model_path.name
-        try:
-            preload_cuda_libs()
-            import ctranslate2
-            from faster_whisper import WhisperModel
+        with whisper_lock:
+            if whisper_model is not None:
+                return True
+            model_path = resolve_whisper_model_path()
+            if model_path is None:
+                return False
+            whisper_model_name = model_path.name
+            try:
+                preload_cuda_libs()
+                import ctranslate2
+                from faster_whisper import WhisperModel
 
-            if ctranslate2.get_cuda_device_count() > 0:
-                try:
-                    whisper_model = WhisperModel(
-                        str(model_path),
-                        device="cuda",
-                        compute_type="int8_float16",
-                    )
-                    whisper_device = "cuda"
-                    return True
-                except Exception:
-                    pass
+                if ctranslate2.get_cuda_device_count() > 0:
+                    try:
+                        whisper_model = WhisperModel(
+                            str(model_path),
+                            device="cuda",
+                            compute_type="int8_float16",
+                        )
+                        whisper_device = "cuda"
+                        return True
+                    except Exception:
+                        pass
 
-            whisper_model = WhisperModel(
-                str(model_path),
-                device="cpu",
-                compute_type="int8",
-                cpu_threads=min(8, os.cpu_count() or 4),
-            )
-            whisper_device = "cpu"
-            return True
-        except Exception as exc:
-            emit({"type": "voice_error", "message": f"Failed to load Whisper: {exc}"})
-            return False
+                whisper_model = WhisperModel(
+                    str(model_path),
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=min(8, os.cpu_count() or 4),
+                )
+                whisper_device = "cpu"
+                return True
+            except Exception as exc:
+                emit({"type": "voice_error", "message": f"Failed to load Whisper: {exc}"})
+                return False
 
     def reset_vosk() -> None:
         if vosk_rec is not None:
@@ -917,8 +950,14 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             except Exception:
                 pass
 
+    # Load Vosk immediately (~0.25s) so "Hey Agent" wake-word capture starts right away;
+    # warm up heavy Faster-Whisper (large-v3-turbo CUDA) asynchronously in the background.
     vosk_ready = load_vosk()
-    whisper_ready = load_whisper()
+    whisper_path_preview = resolve_whisper_model_path()
+    whisper_ready = whisper_path_preview is not None
+    if whisper_path_preview is not None:
+        whisper_model_name = whisper_path_preview.name
+        threading.Thread(target=load_whisper, name="qa-whisper-warmup", daemon=True).start()
 
     profile_path = qa_memory.default_profile_path()
     voice_profile = qa_memory.load_profile(profile_path)
@@ -963,6 +1002,8 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     noise_floor = 0.004
     post_wake_chunks = 0
     idle_hangover = 0
+    vosk_agc_gain = 1.0
+    vosk_has_Pending = False
     peak_rms = 0.0
     last_partial = ""
     finish_requested = False
@@ -1097,6 +1138,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         if raw_audio and len(raw_audio) >= CHUNK_BYTES * 2:
             pcm_int16 = np.frombuffer(raw_audio, dtype=np.int16)
             audio_f32 = preprocess_audio(pcm_int16.astype(np.float32) / 32768.0)
+            load_whisper()
             if whisper_model is not None:
                 beam = 5 if whisper_device == "cuda" else 3
                 try:
@@ -1419,27 +1461,76 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     if vosk_rec is None:
                         continue
 
-                    if rms > 0.0035:
-                        idle_hangover = 12
+                    # Adaptive low-threshold gate (0.0014 handles quiet boomless headset mics like WH-1000XM6)
+                    # followed by 18 chunks (1.8s) of real trailing silence fed into Kaldi so right-context
+                    # lookahead decodes the end of "Agent", then FinalResult() + Reset() so stale background
+                    # words can NEVER corrupt the next wake phrase!
+                    if rms >= 0.0014:
+                        idle_hangover = 18
+                        vosk_has_Pending = True
+                        vosk_chunk, vosk_agc_gain = boost_chunk_for_vosk(samples, rms, vosk_agc_gain)
                     elif idle_hangover > 0:
                         idle_hangover -= 1
+                        vosk_agc_gain = max(1.0, vosk_agc_gain * 0.92)
+                        vosk_chunk = b"\x00\x00" * CHUNK_SAMPLES
                     else:
+                        if vosk_has_Pending:
+                            vosk_has_Pending = False
+                            vosk_agc_gain = 1.0
+                            try:
+                                f_obj = json.loads(vosk_rec.FinalResult() or "{}")
+                                f_txt = str(f_obj.get("text") or "").strip()
+                            except Exception:
+                                f_txt = ""
+                            reset_vosk()
+                            if f_txt and detect_wake_phrase(f_txt) and not is_antigravity_in_use():
+                                remainder = strip_wake_phrase(f_txt)
+                                mode = "recording"
+                                record_source = "wake"
+                                record_chunks = list(preroll) if remainder else list(preroll)[-6:]
+                                speech_detected = bool(remainder)
+                                speech_onset_chunks = 0
+                                noise_floor = max(0.002, min(0.025, rms * 0.8))
+                                post_wake_chunks = 0
+                                silence_chunks = 0
+                                peak_rms = rms if remainder else 0.0
+                                last_partial = remainder
+                                finish_requested = False
+                                emit({"type": "listening", "source": "wake"})
+                                if remainder:
+                                    emit({"type": "partial", "text": remainder})
                         continue
 
-                    accepted = vosk_rec.AcceptWaveform(chunk)
+                    accepted = vosk_rec.AcceptWaveform(vosk_chunk)
                     if accepted:
                         obj = json.loads(vosk_rec.Result() or "{}")
                         txt = str(obj.get("text") or "").strip()
+                        if idle_hangover == 0:
+                            vosk_has_Pending = False
+                            reset_vosk()
                     else:
                         obj = json.loads(vosk_rec.PartialResult() or "{}")
                         txt = str(obj.get("partial") or "").strip()
+                        if idle_hangover == 0 and vosk_has_Pending:
+                            vosk_has_Pending = False
+                            try:
+                                f_obj = json.loads(vosk_rec.FinalResult() or "{}")
+                                f_txt = str(f_obj.get("text") or "").strip()
+                                if f_txt:
+                                    txt = f_txt
+                            except Exception:
+                                pass
+                            reset_vosk()
 
                     if txt and detect_wake_phrase(txt):
                         if is_antigravity_in_use():
+                            vosk_has_Pending = False
                             reset_vosk()
                             preroll.clear()
                             continue
                         remainder = strip_wake_phrase(txt)
+                        vosk_has_Pending = False
+                        vosk_agc_gain = 1.0
                         reset_vosk()
                         mode = "recording"
                         record_source = "wake"
@@ -1471,7 +1562,8 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     emit({"type": "level", "rms": round(min(1.0, rms * 14.0), 3)})
 
                     if vosk_rec is not None:
-                        accepted = vosk_rec.AcceptWaveform(chunk)
+                        rec_chunk, vosk_agc_gain = boost_chunk_for_vosk(samples, rms, vosk_agc_gain)
+                        accepted = vosk_rec.AcceptWaveform(rec_chunk)
                         if accepted:
                             obj = json.loads(vosk_rec.Result() or "{}")
                             p_txt = str(obj.get("text") or "").strip()
