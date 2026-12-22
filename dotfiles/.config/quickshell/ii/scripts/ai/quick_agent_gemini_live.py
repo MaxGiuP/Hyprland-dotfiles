@@ -761,10 +761,10 @@ def build_live_config(
     session_cfg_fn = types.FunctionDeclaration(
         name="configure_live_session",
         description=(
-            "Instantly configure this Live Voice session without spawning any external agent: "
+            "Instantly configure or end this Live Voice session without spawning any external agent: "
             "change spoken voice persona (female voices: Aoede, Kore, Leda, Zephyr; male voices: Puck, Fenrir, Charon, Orus), "
             "switch mode between 'assistant' and real-time speech 'translate' (de, it, en, es, fr), "
-            "or toggle live 'screen_share' vision."
+            "toggle live 'screen_share' vision, or set 'end_session'=true when the user says 'end call', 'stop live', or 'hang up'."
         ),
         behavior="NON_BLOCKING",
         parameters={
@@ -785,6 +785,10 @@ def build_live_config(
                 "screen_share": {
                     "type": "BOOLEAN",
                     "description": "Optional boolean to enable or disable live screen vision.",
+                },
+                "end_session": {
+                    "type": "BOOLEAN",
+                    "description": "Optional boolean: set true to end/hang up the live voice call and return to wake-word standby.",
                 },
             },
         },
@@ -1092,6 +1096,8 @@ async def run_live_daemon(
                 if "screen_share" in fargs and fargs.get("screen_share") is not None:
                     screen_share = bool(fargs.get("screen_share")) and not is_translate
                     applied["screen_share"] = screen_share
+                if fargs.get("end_session") is True:
+                    applied["end_session"] = True
                 if applied:
                     emit({"type": "live_config_change", **applied})
                 res = {"ok": True, "applied": applied, "available_voices": sorted(VALID_LIVE_VOICES)}
@@ -1152,6 +1158,10 @@ async def run_live_daemon(
             connected_at = 0.0
 
             try:
+                if not muted:
+                    # Pre-open mic pipe BEFORE WebSocket TLS handshake so words spoken immediately after
+                    # "Hey Agent" buffer cleanly in the pipe and stream with zero lost syllables!
+                    _start_mic()
                 async with client.aio.live.connect(model=active_model_id, config=cfg) as session:
                     connected_at = time.monotonic()
                     ws_connected = True

@@ -65,6 +65,8 @@ Singleton {
     property int _creditClaimPollRemaining: 0
     property bool liveScreenShare: false
     property bool _pendingLiveConfigRestart: false
+    property bool _pendingLiveEnd: false
+    property string _pendingWakeRemainder: ""
     property string attachedImagePath: ""
     property bool capturingScreen: false
     property bool voiceDaemonReady: false
@@ -644,6 +646,9 @@ Singleton {
             return;
         liveTurnResumeTimer.stop();
         root.liveVoiceActive = false;
+        root._pendingLiveEnd = false;
+        root._pendingLiveConfigRestart = false;
+        root._pendingWakeRemainder = "";
         root.liveMicMuted = false;
         root.geminiLiveConnecting = false;
         root.geminiLiveConnected = false;
@@ -1125,6 +1130,13 @@ Singleton {
                     root.geminiLiveConnecting = false;
                     root.geminiLiveConnected = true;
                     root.activeModelLabel = ev.label || "Gemini 4 Live";
+                    if (root._pendingWakeRemainder.length > 0) {
+                        const rem = root._pendingWakeRemainder;
+                        root._pendingWakeRemainder = "";
+                        if (root.liveSessionMode !== "translate") {
+                            root._sendGeminiLiveCmd({ cmd: "send_text", text: rem });
+                        }
+                    }
                 } else if (ev.type === "listening") {
                     root.geminiLiveConnecting = false;
                     root.geminiLiveSpeaking = false;
@@ -1162,11 +1174,17 @@ Singleton {
                     root.running = false;
                     root.statusText = "";
                     root.syncState();
-                    if (root._pendingLiveConfigRestart) {
+                    if (root._pendingLiveEnd) {
+                        root._pendingLiveEnd = false;
+                        root.stopLiveVoice();
+                    } else if (root._pendingLiveConfigRestart) {
                         root._pendingLiveConfigRestart = false;
                         root._hotRestartGeminiLive("");
                     }
                 } else if (ev.type === "live_config_change") {
+                    if (ev.end_session) {
+                        root._pendingLiveEnd = true;
+                    }
                     let needRestart = false;
                     if (ev.voice && Persistent.ready && Persistent.states.ai.quickAgentLiveVoice !== String(ev.voice)) {
                         Persistent.states.ai.quickAgentLiveVoice = String(ev.voice);
@@ -1390,6 +1408,10 @@ Singleton {
 
                 if (ev.type === "ready") {
                     root.voiceDaemonReady = true;
+                } else if (ev.type === "wake_live") {
+                    const rem = String(ev.remainder || "").trim();
+                    root._pendingWakeRemainder = rem;
+                    root.startLiveVoice();
                 } else if (ev.type === "barge_in") {
                     root._bargeInActive = true;
                     root.stopSpeaking();

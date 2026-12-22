@@ -1485,20 +1485,11 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                             reset_vosk()
                             if f_txt and detect_wake_phrase(f_txt) and not is_antigravity_in_use():
                                 remainder = strip_wake_phrase(f_txt)
-                                mode = "recording"
-                                record_source = "wake"
-                                record_chunks = list(preroll) if remainder else list(preroll)[-6:]
-                                speech_detected = bool(remainder)
-                                speech_onset_chunks = 0
-                                noise_floor = max(0.002, min(0.025, rms * 0.8))
-                                post_wake_chunks = 0
-                                silence_chunks = 0
-                                peak_rms = rms if remainder else 0.0
-                                last_partial = remainder
-                                finish_requested = False
-                                emit({"type": "listening", "source": "wake"})
-                                if remainder:
-                                    emit({"type": "partial", "text": remainder})
+                                idle_hangover = 0
+                                preroll.clear()
+                                wake_muted = True
+                                ensure_audio_state()
+                                emit({"type": "wake_live", "wake_text": f_txt, "remainder": remainder})
                         continue
 
                     accepted = vosk_rec.AcceptWaveform(vosk_chunk)
@@ -1531,21 +1522,13 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                         remainder = strip_wake_phrase(txt)
                         vosk_has_Pending = False
                         vosk_agc_gain = 1.0
+                        idle_hangover = 0
                         reset_vosk()
-                        mode = "recording"
-                        record_source = "wake"
-                        record_chunks = list(preroll) if remainder else list(preroll)[-6:]
-                        speech_detected = bool(remainder)
-                        speech_onset_chunks = 0
-                        noise_floor = max(0.004, min(0.025, rms * 0.65))
-                        post_wake_chunks = 0
-                        silence_chunks = 0
-                        peak_rms = rms if remainder else 0.0
-                        last_partial = remainder
-                        finish_requested = False
-                        emit({"type": "listening", "source": "wake"})
-                        if remainder:
-                            emit({"type": "partial", "text": remainder})
+                        preroll.clear()
+                        wake_muted = True
+                        ensure_audio_state()
+                        emit({"type": "wake_live", "wake_text": txt, "remainder": remainder})
+                        break
                 else:
                     preroll.append(chunk)
                     is_live_turn = live_mode or record_source == "live"
