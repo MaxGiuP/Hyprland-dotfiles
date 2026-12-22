@@ -21,11 +21,13 @@ qa_desktop = _load_module("quick_agent_desktop", DESKTOP_PATH)
 
 def test_wake_phrase_detection_and_stripping():
     assert qa_voice.detect_wake_phrase("Hey agent")
+    assert qa_voice.detect_wake_phrase("Hey Gemini")
     assert qa_voice.detect_wake_phrase("uh okay antigravity, check my CPU")
     assert qa_voice.detect_wake_phrase("Quick agent open terminal")
     assert not qa_voice.detect_wake_phrase("check my disk space please")
 
     assert qa_voice.strip_wake_phrase("Hey agent") == ""
+    assert qa_voice.strip_wake_phrase("Hey Gemini, open terminal") == "open terminal"
     assert qa_voice.strip_wake_phrase("okay antigravity, check cpu") == "check cpu"
     assert qa_voice.strip_wake_phrase("uh hey agent: what time is it?") == "what time is it?"
     assert qa_voice.strip_wake_phrase("check disk usage") == "check disk usage"
@@ -163,6 +165,32 @@ def test_bluetooth_source_never_used_for_background_wake(monkeypatch):
 
     monkeypatch.setattr(qa_voice.subprocess, "run", fake_run)
     assert qa_voice.resolve_mic_source(allow_bluetooth=False) == ""
+
+    # Classic Bluetooth A2DP card MUST still return "" during idle wake-word listening (prevents HFP drop)
+    def fake_run_classic_bt(cmd, **kwargs):
+        if cmd[:2] == ["pactl", "get-default-source"]:
+            return FakeRes("bluez_input.80_99_E7_F0_7D_6F.0\n")
+        if cmd[:4] == ["pactl", "list", "short", "sources"]:
+            return FakeRes("789\tbluez_input.80_99_E7_F0_7D_6F.0\tPipeWire\ts16le 1ch 16000Hz\tSUSPENDED\n")
+        if cmd[:4] == ["pactl", "-f", "json", "list"]:
+            return FakeRes('[{"name":"bluez_card.80_99_E7_F0_7D_6F","active_profile":"a2dp-sink"}]')
+        return FakeRes("")
+
+    monkeypatch.setattr(qa_voice.subprocess, "run", fake_run_classic_bt)
+    assert qa_voice.resolve_mic_source(allow_bluetooth=False) == ""
+
+    # Active LE Audio bap-duplex card SHOULD be used for wake-word listening (48 kHz stereo + 32 kHz mic simultaneously)
+    def fake_run_le_bap_duplex(cmd, **kwargs):
+        if cmd[:2] == ["pactl", "get-default-source"]:
+            return FakeRes("bluez_input.80_99_E7_F0_7D_6F.0\n")
+        if cmd[:4] == ["pactl", "list", "short", "sources"]:
+            return FakeRes("789\tbluez_input.80_99_E7_F0_7D_6F.0\tPipeWire\ts24-32le 1ch 32000Hz\tSUSPENDED\n")
+        if cmd[:4] == ["pactl", "-f", "json", "list"]:
+            return FakeRes('[{"name":"bluez_card.80_99_E7_F0_7D_6F","active_profile":"bap-duplex"}]')
+        return FakeRes("")
+
+    monkeypatch.setattr(qa_voice.subprocess, "run", fake_run_le_bap_duplex)
+    assert qa_voice.resolve_mic_source(allow_bluetooth=False) == "bluez_input.80_99_E7_F0_7D_6F.0"
 
 
 def test_activate_bap_duplex_source_zero_profile_switch_when_already_active(monkeypatch):

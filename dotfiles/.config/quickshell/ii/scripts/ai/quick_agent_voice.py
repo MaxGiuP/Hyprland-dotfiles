@@ -32,11 +32,11 @@ CHUNK_SAMPLES = 1600  # 100ms at 16kHz
 CHUNK_BYTES = CHUNK_SAMPLES * 2  # s16le mono
 
 WAKE_REGEX = re.compile(
-    r"^\s*(?:please\s+)?(?:(?:hey|hi|okay|ok|yo)\s+(?:quick\s+)?(?:agent|antigravity|anti\s+gravity|assistant)|quick\s+agent)\b[\s,.:;!?-]*",
+    r"^\s*(?:please\s+)?(?:(?:hey|hi|okay|ok|yo)\s+(?:quick\s+)?(?:agent|aged|ages|gemini|antigravity|anti\s+gravity|assistant)|quick\s+agent)\b[\s,.:;!?-]*",
     re.IGNORECASE,
 )
 WAKE_ANYWHERE_REGEX = re.compile(
-    r"\b(?:(?:hey|hi|okay|ok|yo)\s+(?:quick\s+)?(?:agent|antigravity|anti\s+gravity|assistant)|quick\s+agent)\b",
+    r"\b(?:(?:hey|hi|okay|ok|yo)\s+(?:quick\s+)?(?:agent|aged|ages|gemini|antigravity|anti\s+gravity|assistant)|quick\s+agent)\b",
     re.IGNORECASE,
 )
 
@@ -308,20 +308,11 @@ def has_active_antigravity_mic_stream(pactl_output: str) -> bool:
 
 
 def is_antigravity_in_use() -> bool:
-    """Check whether the user is actively focused on or talking to Antigravity."""
-    try:
-        res = subprocess.run(
-            ["hyprctl", "activewindow", "-j"],
-            capture_output=True,
-            text=True,
-            timeout=0.4,
-            check=False,
-        )
-        if res.returncode == 0 and is_antigravity_window_focused(res.stdout):
-            return True
-    except Exception:
-        pass
+    """Return True only when Antigravity actively holds an uncorked microphone stream.
 
+    Focusing an Antigravity IDE or `agy` terminal window without active mic capture
+    must never suppress hands-free "Hey Agent" wake-word activation.
+    """
     try:
         res = subprocess.run(
             ["pactl", "list", "source-outputs"],
@@ -629,6 +620,41 @@ def restore_bap_sink_if_supported(source_name: str) -> None:
         pass
 
 
+def find_active_le_audio_source(bt_sources: list[str]) -> str:
+    """Return an active LE Audio (bap-duplex / bap-source) bluez_input source without switching profiles.
+
+    Unlike Classic Bluetooth (which drops A2DP -> 16 kHz HFP when bluez_input opens),
+    an already-active BAP LE Audio duplex profile streams 48 kHz stereo + 32 kHz mic
+    simultaneously with zero compression and zero profile transitions.
+    """
+    if not bt_sources:
+        return ""
+    try:
+        cards_res = subprocess.run(
+            ["pactl", "-f", "json", "list", "cards"],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        if cards_res.returncode != 0 or not cards_res.stdout.strip():
+            return ""
+        for card in json.loads(cards_res.stdout):
+            cname = str(card.get("name") or "")
+            if not cname.startswith("bluez_card."):
+                continue
+            active_prof = str(card.get("active_profile") or "").strip().lower()
+            if not active_prof.startswith("bap"):
+                continue
+            mac = cname[len("bluez_card."):].replace(":", "_").lower()
+            for src in bt_sources:
+                if mac in src.replace(":", "_").lower():
+                    return src
+    except Exception:
+        pass
+    return ""
+
+
 def resolve_mic_source(allow_bluetooth: bool = True) -> str:
     """Resolve input source. Never pick a Bluetooth headset mic when allow_bluetooth=False,
     because opening bluez_input forces Bluetooth headphones out of A2DP stereo into compressed
@@ -698,9 +724,10 @@ def resolve_mic_source(allow_bluetooth: bool = True) -> str:
             pass
 
     if not allow_bluetooth:
-        # Keep Bluetooth headsets in 48kHz 250kbps Hi-Fi bap-sink / A2DP during idle
-        # rather than locking them into 32kHz 128kbps conversational bap-duplex 24/7.
-        return ""
+        # Never grab Classic Bluetooth mics during idle wake-word listening (which would force
+        # A2DP -> 16 kHz mono HFP). However, if an LE Audio card is already in Hi-Fi bap-duplex,
+        # its bluez_input runs simultaneously alongside 48 kHz stereo output with zero compression.
+        return find_active_le_audio_source(bt_sources)
 
     bap_src = activate_bap_duplex_source()
     if bap_src:
@@ -1061,8 +1088,8 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         last_partial = ""
         finish_requested = False
 
-        # Release the microphone immediately BEFORE Whisper runs so Bluetooth headsets
-        # switch back from compressed HFP to A2DP stereo right away instead of staying stuck.
+        preroll.clear()
+        reset_vosk()
         ensure_audio_state()
 
         transcript = ""
@@ -1416,13 +1443,13 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                         reset_vosk()
                         mode = "recording"
                         record_source = "wake"
-                        record_chunks = list(preroll)
+                        record_chunks = list(preroll) if remainder else list(preroll)[-6:]
                         speech_detected = bool(remainder)
                         speech_onset_chunks = 0
-                        noise_floor = 0.004
+                        noise_floor = max(0.004, min(0.025, rms * 0.65))
                         post_wake_chunks = 0
                         silence_chunks = 0
-                        peak_rms = rms
+                        peak_rms = rms if remainder else 0.0
                         last_partial = remainder
                         finish_requested = False
                         emit({"type": "listening", "source": "wake"})
@@ -1462,8 +1489,10 @@ def run_daemon(initial_wake_enabled: bool) -> int:
 
                     if record_source == "wake":
                         post_wake_chunks += 1
+                        if last_partial:
+                            speech_detected = True
                     mic_tuning = qa_memory.get_mic_tuning(mic_source, voice_profile)
-                    if record_source in ("manual", "live") or post_wake_chunks >= 4:
+                    if record_source in ("manual", "live") or post_wake_chunks >= 6:
                         speech_thresh = max(mic_tuning["onset_threshold"], min(0.035, noise_floor * 2.4))
                         if rms >= speech_thresh:
                             speech_onset_chunks += 1
@@ -1490,12 +1519,13 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                         break
 
                     max_chunks = 340 if is_live_turn else 220
-                    silence_limit = max(7, int(mic_tuning["silence_chunks"]))
+                    base_silence = max(7, int(mic_tuning["silence_chunks"]))
+                    silence_limit = max(11, base_silence) if record_source == "wake" else base_silence
                     if finish_requested or (speech_detected and silence_chunks >= silence_limit) or (speech_detected and len(record_chunks) >= max_chunks) or (not is_live_turn and len(record_chunks) >= max_chunks):
                         finalize_recording()
                         break
 
-                    if not is_live_turn and not speech_detected and len(record_chunks) >= 65:
+                    if not is_live_turn and not speech_detected and len(record_chunks) >= 75:
                         mode = "idle"
                         record_chunks = []
                         speech_onset_chunks = 0

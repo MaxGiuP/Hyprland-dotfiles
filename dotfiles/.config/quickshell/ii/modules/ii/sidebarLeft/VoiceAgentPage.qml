@@ -877,18 +877,26 @@ FocusScope {
                         width: 34
                         height: 34
                         radius: 17
-                        color: QuickAgent.liveSessionMode === "translate"
-                            ? Appearance.colors.colTertiaryContainer
-                            : Appearance.colors.colPrimaryContainer
+                        color: (QuickAgent.voiceListening || QuickAgent.voiceTranscribing)
+                            ? Appearance.colors.colTertiary
+                            : (QuickAgent.liveSessionMode === "translate"
+                                ? Appearance.colors.colTertiaryContainer
+                                : Appearance.colors.colPrimaryContainer)
 
                         MaterialSymbol {
                             anchors.centerIn: parent
-                            text: QuickAgent.liveSessionMode === "translate" ? "translate" : "graphic_eq"
+                            text: QuickAgent.voiceTranscribing
+                                ? "subtitles"
+                                : (QuickAgent.voiceListening
+                                    ? "mic"
+                                    : (QuickAgent.liveSessionMode === "translate" ? "translate" : "graphic_eq"))
                             fill: 1
                             iconSize: 18
-                            color: QuickAgent.liveSessionMode === "translate"
-                                ? Appearance.colors.colOnTertiaryContainer
-                                : Appearance.colors.colOnPrimaryContainer
+                            color: (QuickAgent.voiceListening || QuickAgent.voiceTranscribing)
+                                ? Appearance.colors.colOnTertiary
+                                : (QuickAgent.liveSessionMode === "translate"
+                                    ? Appearance.colors.colOnTertiaryContainer
+                                    : Appearance.colors.colOnPrimaryContainer)
                         }
                     }
 
@@ -900,21 +908,29 @@ FocusScope {
                         StyledText {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: QuickAgent.liveSessionMode === "translate"
-                                ? Translation.tr("Live Translate · %1").arg(QuickAgent.liveTranslateLang.toUpperCase())
-                                : Translation.tr("Gemini 4 Live")
+                            text: QuickAgent.voiceTranscribing
+                                ? Translation.tr("Transcribing…")
+                                : (QuickAgent.voiceListening
+                                    ? Translation.tr("Listening… Speak now")
+                                    : (QuickAgent.liveSessionMode === "translate"
+                                        ? Translation.tr("Live Translate · %1").arg(QuickAgent.liveTranslateLang.toUpperCase())
+                                        : Translation.tr("Gemini 4 Live")))
                             font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: Font.DemiBold
-                            color: Appearance.colors.colOnLayer1
+                            color: (QuickAgent.voiceListening || QuickAgent.voiceTranscribing)
+                                ? Appearance.colors.colTertiary
+                                : Appearance.colors.colOnLayer1
                             elide: Text.ElideRight
                         }
 
                         StyledText {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: QuickAgent.liveSessionMode === "translate"
-                                ? Translation.tr("Real-time speech interpreter")
-                                : `${QuickAgent.liveVoiceName} · ${Translation.tr("Hands-free voice")}`
+                            text: QuickAgent.voiceListening
+                                ? Translation.tr('Wake word active · Say command or "live mode"')
+                                : (QuickAgent.liveSessionMode === "translate"
+                                    ? Translation.tr("Real-time speech interpreter")
+                                    : `${QuickAgent.liveVoiceName} · ${Translation.tr('Say "Hey Agent" or tap Live')}`)
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext
                             elide: Text.ElideRight
