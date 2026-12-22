@@ -734,30 +734,59 @@ FocusScope {
                     color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.6)
                 }
 
-                // Gemini API Key Status & Keyring Editor
+                // Gemini API Key Status, Ultra Credit Activation & Keyring Editor
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     spacing: 6
 
                     MaterialSymbol {
-                        text: QuickAgent.geminiApiConfigured ? "verified" : "key"
+                        text: QuickAgent.geminiApiTier === "paid"
+                            ? "workspace_premium"
+                            : (QuickAgent.geminiApiConfigured ? "verified" : "key")
                         fill: QuickAgent.geminiApiConfigured ? 1 : 0
                         iconSize: 15
-                        color: QuickAgent.geminiApiConfigured
-                            ? Appearance.colors.colPrimary
-                            : Appearance.colors.colError
+                        color: QuickAgent.geminiApiTier === "paid"
+                            ? Appearance.colors.colTertiary
+                            : (QuickAgent.geminiApiConfigured
+                                ? Appearance.colors.colPrimary
+                                : Appearance.colors.colError)
                     }
 
                     StyledText {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: QuickAgent.geminiApiConfigured
-                            ? `API · ${QuickAgent.geminiApiMaskedKey}`
-                            : Translation.tr("Gemini API key missing")
+                        text: !QuickAgent.geminiApiConfigured
+                            ? Translation.tr("Gemini API key missing")
+                            : (QuickAgent.geminiApiTier === "paid"
+                                ? `Ultra Paid · ${QuickAgent.geminiApiMaskedKey}`
+                                : `Free Tier · ${QuickAgent.geminiApiMaskedKey}`)
                         font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.weight: QuickAgent.geminiApiTier === "paid" ? Font.DemiBold : Font.Normal
                         color: Appearance.colors.colOnLayer1
                         elide: Text.ElideRight
+                    }
+
+                    RippleButton {
+                        visible: QuickAgent.geminiApiConfigured
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        buttonRadius: 12
+                        enabled: !QuickAgent.geminiApiProbing
+                        colBackground: Appearance.colors.colLayer1
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.refreshGeminiKeyStatus(true)
+                        contentItem: MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: "refresh"
+                            iconSize: 14
+                            color: QuickAgent.geminiApiProbing
+                                ? Appearance.colors.colPrimary
+                                : Appearance.colors.colSubtext
+                        }
+                        StyledToolTip {
+                            text: Translation.tr("Re-check Paid / Ultra API credit tier")
+                        }
                     }
 
                     RippleButton {
@@ -783,6 +812,80 @@ FocusScope {
                             font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
                             font.weight: Font.Medium
                             color: Appearance.colors.colOnLayer1
+                        }
+                    }
+                }
+
+                // 1-Click Google AI Ultra Credit Redemption + Clipboard Key Paste (hidden once Paid Tier is active)
+                RowLayout {
+                    visible: QuickAgent.geminiApiTier !== "paid"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 6
+
+                    RippleButton {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        implicitHeight: 28
+                        buttonRadius: 14
+                        colBackground: Appearance.colors.colTertiaryContainer
+                        colBackgroundHover: Appearance.colors.colTertiaryContainer
+                        onClicked: QuickAgent.openAiStudioClaimCredits()
+
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                MaterialSymbol {
+                                    text: "redeem"
+                                    iconSize: 14
+                                    color: Appearance.colors.colOnTertiaryContainer
+                                }
+
+                                StyledText {
+                                    text: Translation.tr("Claim Ultra Credits")
+                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                    font.weight: Font.DemiBold
+                                    color: Appearance.colors.colOnTertiaryContainer
+                                }
+                            }
+                        }
+                        StyledToolTip {
+                            text: Translation.tr("Open AI Studio Billing & API Keys to redeem your included $40–$100/mo Ultra credits")
+                        }
+                    }
+
+                    RippleButton {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        implicitHeight: 28
+                        buttonRadius: 14
+                        colBackground: Appearance.colors.colLayer1
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.pasteGeminiApiKeyFromClipboard()
+
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                MaterialSymbol {
+                                    text: "content_paste"
+                                    iconSize: 14
+                                    color: Appearance.colors.colOnLayer1
+                                }
+
+                                StyledText {
+                                    text: Translation.tr("Paste Copied Key")
+                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                    font.weight: Font.Medium
+                                    color: Appearance.colors.colOnLayer1
+                                }
+                            }
+                        }
+                        StyledToolTip {
+                            text: Translation.tr("Paste & save an AIza… paid key directly from your clipboard")
                         }
                     }
                 }

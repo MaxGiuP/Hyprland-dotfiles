@@ -58,6 +58,12 @@ decls = cfg.tools[0].function_declarations
 assert len(decls) == 5
 assert {{d.name for d in decls}} == {{"desktop_control", "get_pc_status", "inspect_screen", "configure_live_session", "delegate_pc_task"}}
 assert all(str(d.behavior).endswith("NON_BLOCKING") for d in decls)
+assert len(cfg.tools) == 1
+
+# 2a. Verify Paid/Ultra tier automatically unlocks GoogleSearch live grounding alongside NON_BLOCKING tools
+paid_cfg = gl.build_live_config("Aoede", None, mode="assistant", paid_tier=True)
+assert len(paid_cfg.tools) == 2
+assert paid_cfg.tools[1].google_search is not None
 
 # 2b. Verify gemini-4-live-translate config omits tools & thinking_config and sets target_language_code
 tr_cfg = gl.build_live_config("Puck", None, mode="translate", target_lang="de")

@@ -543,6 +543,7 @@ def build_live_config(
     mode: str = "assistant",
     thinking_level: str = "minimal",
     target_lang: str = "de",
+    paid_tier: bool = False,
 ) -> types.LiveConnectConfig:
     if mode == "translate":
         lang_code = (target_lang or "de").strip().lower()
@@ -673,6 +674,12 @@ def build_live_config(
     if lvl not in ("minimal", "low", "medium", "high"):
         lvl = "minimal"
 
+    live_tools: list[types.Tool] = [
+        types.Tool(function_declarations=[desktop_fn, status_fn, screen_fn, session_cfg_fn, agent_fn])
+    ]
+    if paid_tier:
+        live_tools.append(types.Tool(google_search=types.GoogleSearch()))
+
     live_kwargs: dict[str, Any] = {
         "response_modalities": [types.Modality.AUDIO],
         "speech_config": types.SpeechConfig(
@@ -687,7 +694,7 @@ def build_live_config(
             sliding_window=types.SlidingWindow()
         ),
         "system_instruction": SYSTEM_PROMPT,
-        "tools": [types.Tool(function_declarations=[desktop_fn, status_fn, screen_fn, session_cfg_fn, agent_fn])],
+        "tools": live_tools,
     }
     if lvl in ("low", "medium", "high"):
         live_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=lvl)
@@ -844,12 +851,14 @@ async def run_live_daemon(
                     break
 
             reconnect_event.clear()
+            is_paid = qa_auth.get_cached_gemini_api_tier() == "paid"
             cfg = build_live_config(
                 voice_name,
                 resume_handle,
                 mode="translate" if is_translate else "assistant",
                 thinking_level=thinking_level,
                 target_lang=target_lang,
+                paid_tier=is_paid,
             )
             connected_at = 0.0
 

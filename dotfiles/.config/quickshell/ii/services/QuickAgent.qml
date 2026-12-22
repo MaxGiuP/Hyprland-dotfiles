@@ -59,7 +59,10 @@ Singleton {
     property bool geminiApiConfigured: false
     property string geminiApiMaskedKey: ""
     property string geminiApiKeySource: ""
+    property string geminiApiTier: "unknown"
+    property bool geminiApiProbing: false
     property bool geminiApiSaving: false
+    property int _creditClaimPollRemaining: 0
     property bool liveScreenShare: false
     property bool _pendingLiveConfigRestart: false
     property string attachedImagePath: ""
@@ -215,6 +218,17 @@ Singleton {
             if (root.liveVoiceActive && root.liveEngine === "local" && !root.liveMicMuted && !root.running && !root.speaking && !root.voiceListening && !root.voiceTranscribing) {
                 root._sendVoiceCmd({ cmd: "listen", source: "live" });
             }
+        }
+    }
+
+    Timer {
+        id: creditClaimWatchTimer
+        interval: 12000
+        repeat: true
+        running: root._creditClaimPollRemaining > 0 && root.geminiApiTier !== "paid"
+        onTriggered: {
+            root._creditClaimPollRemaining = Math.max(0, root._creditClaimPollRemaining - 1);
+            root.refreshGeminiKeyStatus(true);
         }
     }
 
@@ -482,11 +496,33 @@ Singleton {
         root.setLiveScreenShare(!root.liveScreenShare);
     }
 
-    function refreshGeminiKeyStatus() {
+    function refreshGeminiKeyStatus(probeTier = false) {
         if (geminiKeyStatusProc.running)
             return;
+        if (probeTier)
+            root.geminiApiProbing = true;
         geminiKeyStatusProc.buffer = "";
-        geminiKeyStatusProc.exec(["python3", root.geminiAuthScriptPath, "--status"]);
+        const cmd = ["python3", root.geminiAuthScriptPath, "--status"];
+        if (probeTier)
+            cmd.push("--probe-tier");
+        geminiKeyStatusProc.exec(cmd);
+    }
+
+    function openAiStudioClaimCredits() {
+        Quickshell.execDetached(["xdg-open", "https://aistudio.google.com/billing"]);
+        Quickshell.execDetached(["xdg-open", "https://aistudio.google.com/apikey"]);
+        root._creditClaimPollRemaining = 15;
+        root._showVoiceNotice("Opened AI Studio Billing & API Keys — watching for Ultra credits…");
+    }
+
+    function pasteGeminiApiKeyFromClipboard() {
+        const clip = String(Quickshell.clipboardText ?? "").trim();
+        const match = clip.match(/AIza[0-9A-Za-z_-]{30,}/);
+        if (!match) {
+            root._showVoiceNotice("Copy an AIza… API key from AI Studio first.");
+            return;
+        }
+        root.saveGeminiApiKey(match[0]);
     }
 
     function saveGeminiApiKey(rawKey) {
@@ -1164,13 +1200,23 @@ Singleton {
             onRead: line => { geminiKeyStatusProc.buffer += line; }
         }
         onExited: exitCode => {
+            root.geminiApiProbing = false;
             if (exitCode !== 0 || !geminiKeyStatusProc.buffer.trim())
                 return;
             try {
                 const st = JSON.parse(geminiKeyStatusProc.buffer);
+                const prevTier = root.geminiApiTier;
                 root.geminiApiConfigured = Boolean(st.configured);
                 root.geminiApiMaskedKey = String(st.masked || "");
                 root.geminiApiKeySource = String(st.source || "");
+                root.geminiApiTier = String(st.tier || (st.configured ? "unknown" : "unconfigured"));
+                if (root.geminiApiTier === "paid" && prevTier !== "paid") {
+                    root._creditClaimPollRemaining = 0;
+                    if (prevTier === "free") {
+                        root._showVoiceNotice("Ultra Paid Gemini API active — high rate limits unlocked!");
+                        root.refreshModels();
+                    }
+                }
             } catch (e) {
             }
         }
@@ -1200,7 +1246,10 @@ Singleton {
                         root.geminiApiConfigured = true;
                         root.geminiApiMaskedKey = String(out.masked || "");
                         root.geminiApiKeySource = String(out.source || "keyring");
-                        root._showVoiceNotice("Gemini API key saved to keyring.");
+                        root.geminiApiTier = String(out.tier || "unknown");
+                        root._showVoiceNotice(root.geminiApiTier === "paid"
+                            ? "Ultra Paid Gemini API key saved to keyring!"
+                            : "Gemini API key saved to keyring.");
                         root.refreshModels();
                         if (root.liveVoiceActive && root.liveEngine === "local") {
                             root.stopLiveVoice();
