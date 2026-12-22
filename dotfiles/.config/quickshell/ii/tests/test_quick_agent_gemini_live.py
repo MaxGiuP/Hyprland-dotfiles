@@ -48,15 +48,15 @@ loud = struct.pack("<320h", *([16000] * 320))
 assert gl.pcm16_rms(silence) == 0.0
 assert 0.45 <= gl.pcm16_rms(loud) <= 0.52
 
-# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + 4 NON_BLOCKING tools + thinking
+# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + 5 NON_BLOCKING tools + thinking
 cfg = gl.build_live_config("Aoede", "resume-tok-123", mode="assistant", thinking_level="low")
 assert cfg.input_audio_transcription is not None
 assert cfg.output_audio_transcription is not None
 assert cfg.session_resumption.handle == "resume-tok-123"
 assert str(cfg.thinking_config.thinking_level).upper().endswith("LOW")
 decls = cfg.tools[0].function_declarations
-assert len(decls) == 4
-assert {{d.name for d in decls}} == {{"desktop_control", "get_pc_status", "inspect_screen", "delegate_pc_task"}}
+assert len(decls) == 5
+assert {{d.name for d in decls}} == {{"desktop_control", "get_pc_status", "inspect_screen", "configure_live_session", "delegate_pc_task"}}
 assert all(str(d.behavior).endswith("NON_BLOCKING") for d in decls)
 
 # 2b. Verify gemini-4-live-translate config omits tools & thinking_config and sets target_language_code
@@ -71,6 +71,9 @@ assert tr_cfg.output_audio_transcription is not None
 w = gl.StateTranscriptWriter(Path({str(state_file)!r}))
 w.update_user_transcript("Check my", finalize=False)
 w.update_user_transcript("GPU status", finalize=True)
+# Repeated finalize=True calls (e.g. on every model_turn audio chunk) must NOT duplicate the user message!
+w.update_user_transcript("", finalize=True)
+w.update_user_transcript("", finalize=True)
 w.update_assistant_transcript("Your RTX GPU is ", finalize=False)
 w.update_assistant_transcript("running at 42 degrees.", finalize=True)
 
@@ -84,6 +87,26 @@ assert saved["messages"][1]["role"] == "assistant"
 assert saved["messages"][1]["text"] == "Your RTX GPU is running at 42 degrees."
 assert saved["messages"][1]["modelLabel"] == "Gemini 4 Live"
 assert saved["messages"][1]["streaming"] is False
+
+# 4. Regression test: hitting MAX_PERSISTED_MESSAGES (60) truncation mid-utterance must NEVER duplicate user bubbles!
+import quick_agent as qa_core
+seed = qa_core.load_state(Path({str(state_file)!r}))
+seed["messages"] = [
+    {{"id": f"seed-{{i}}", "role": "user" if i % 2 == 0 else "assistant", "text": f"turn {{i}}"}}
+    for i in range(qa_core.MAX_PERSISTED_MESSAGES)
+]
+qa_core.save_state(Path({str(state_file)!r}), seed)
+
+w2 = gl.StateTranscriptWriter(Path({str(state_file)!r}))
+for chunk in ["Okay,", " is", " it", " applied", "?"]:
+    w2.update_user_transcript(chunk, finalize=False)
+for _ in range(15):
+    w2.update_user_transcript("", finalize=True)
+w2.update_assistant_transcript("Yes, applied cleanly.", finalize=True)
+
+after_cap = json.loads(Path({str(state_file)!r}).read_text())["messages"]
+applied_bubbles = [m for m in after_cap if m.get("text") == "Okay, is it applied?"]
+assert len(applied_bubbles) == 1, f"Expected exactly 1 bubble, got {{len(applied_bubbles)}}"
 print("GEMINI_LIVE_UNIT_OK")
 """
     res = subprocess.run(

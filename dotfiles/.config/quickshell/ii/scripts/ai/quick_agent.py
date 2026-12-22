@@ -271,30 +271,7 @@ def route_auto_tier(prompt: str, allow_jev_network: bool = True, timeout_s: floa
             except Exception:
                 pass
 
-        # Fallback to native Google Gemini Decision 2 (`gemini-decision-2` on v1beta) when google-genai is loaded.
-        api_key = qa_auth.resolve_gemini_api_key()
-        if api_key:
-            try:
-                from google import genai
-
-                gclient = genai.Client(
-                    api_key=api_key,
-                    http_options={"api_version": "v1beta", "timeout": 2500, "retry_options": {"attempts": 1}},
-                )
-                clipped = (prompt or "").strip()[:1200]
-                dec = gclient.decisions.create(
-                    model="gemini-decision-2",
-                    input=clipped,
-                    questions=JEV_MODEL_TIER_QUESTIONS,
-                )
-                ans = dec.answers["tier"]
-                choice = str(getattr(ans, "choice", "") or "").strip().lower()
-                conf = float(getattr(ans, "confidence", 0.0) or 0.0)
-                if choice in TIER_MODEL_CHAINS and conf >= 0.55:
-                    return choice, "gemini-decision-2"
-            except Exception:
-                pass
-
+        # Do not burn free-tier Gemini API RPM on router classification; TypeSafe Jev + instant offline heuristic cover 100% of routing.
     return classify_task_tier_heuristic(prompt), "heuristic"
 
 MODEL_RETRY_PATTERNS = re.compile(
@@ -324,10 +301,35 @@ TOOL_LABELS: dict[str, str] = {
     "invoke_subagent": "Running subagent…",
 }
 
-MAX_PERSISTED_MESSAGES = 40
+MAX_PERSISTED_MESSAGES = 60
+GEMINI_API_COOLDOWN_S = 65.0
 _active_child: subprocess.Popen[str] | None = None
 _active_state_path: Path | None = None
 _active_job_id: str = ""
+
+
+def _gemini_cooldown_file() -> Path:
+    return default_state_path().parent / ".gemini_api_cooldown"
+
+
+def is_gemini_api_in_cooldown() -> bool:
+    p = _gemini_cooldown_file()
+    try:
+        if p.is_file():
+            until = float(p.read_text(encoding="utf-8").strip() or "0")
+            return time.time() < until
+    except Exception:
+        pass
+    return False
+
+
+def mark_gemini_api_cooldown(seconds: float = GEMINI_API_COOLDOWN_S) -> None:
+    p = _gemini_cooldown_file()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"{time.time() + seconds:.2f}\n", encoding="utf-8")
+    except Exception:
+        pass
 
 
 def default_state_path() -> Path:
@@ -980,10 +982,13 @@ def run_gemini_api_attempt(
             elif et == "interaction.completed" and getattr(ev, "interaction", None):
                 new_interaction_id = getattr(ev.interaction, "id", "") or new_interaction_id
     except Exception as exc:
-        # If stored previous_interaction_id expired, retry once without it.
-        if previous_interaction_id and not chunks:
+        err_s = str(exc)
+        if any(k in err_s.lower() for k in ("429", "quota", "resource_exhausted", "rate")):
+            mark_gemini_api_cooldown()
+        # If stored previous_interaction_id expired, retry once without it (unless rate-limited).
+        elif previous_interaction_id and not chunks:
             return run_gemini_api_attempt(model, prompt, "", on_event=on_event, timeout_s=timeout_s, image_path=image_path)
-        return False, {"error": str(exc), "returncode": 1}
+        return False, {"error": err_s, "returncode": 1}
 
     text = "".join(chunks).strip()
     if not text:
@@ -1013,7 +1018,7 @@ def execute_prompt_pipeline(
     image_path: str = "",
 ) -> int:
     agy_bin = find_agy_binary()
-    has_gemini_api = bool(qa_auth.resolve_gemini_api_key())
+    has_gemini_api = bool(qa_auth.resolve_gemini_api_key()) and not is_gemini_api_in_cooldown()
     discovered_agy, discovered_ollama = discover_models_cached(agy_bin, force_refresh=False)
     chain = build_fallback_chain(
         preferred_model,

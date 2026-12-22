@@ -26,6 +26,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -46,10 +47,16 @@ import quick_agent_voice as qa_voice  # noqa: E402
 
 INPUT_RATE = 16000
 OUTPUT_RATE = 24000
-CHUNK_MS = 80
-INPUT_CHUNK_SAMPLES = (INPUT_RATE * CHUNK_MS) // 1000  # 1280 samples
-INPUT_CHUNK_BYTES = INPUT_CHUNK_SAMPLES * 2            # 2560 bytes (80ms @ 16kHz s16le)
+CHUNK_MS = 100
+INPUT_CHUNK_SAMPLES = (INPUT_RATE * CHUNK_MS) // 1000  # 1600 samples
+INPUT_CHUNK_BYTES = INPUT_CHUNK_SAMPLES * 2            # 3200 bytes (100ms @ 16kHz s16le)
 MUTE_IDLE_PARK_S = 90.0                                # Park WS before 120s inactivity timeout
+
+_DELEGATE_LOCK = threading.Lock()
+_LAST_DELEGATE_FINISHED_AT = 0.0
+_DELEGATE_CONV_ID = ""
+DELEGATE_MIN_COOLDOWN_S = 6.0
+VALID_LIVE_VOICES = {"Aoede", "Puck", "Kore", "Fenrir", "Charon", "Leda", "Orus", "Zephyr"}
 
 LIVE_MODEL_ID = "gemini-4-live"
 LIVE_MODEL_LABEL = "Gemini 4 Live"
@@ -67,11 +74,14 @@ LANG_LABELS: dict[str, str] = {
 SYSTEM_PROMPT = (
     "You are Max Placidi's native Arch Linux (Hyprland + Quickshell) desktop Live Voice assistant. "
     "Speak naturally, directly, and concisely—no empathetic filler or platitudes. "
-    "Use `desktop_control` immediately whenever asked to switch workspaces, open/focus apps "
-    "(Brave, Dolphin, Kitty, Antigravity), adjust volume/mute, or manage windows. "
-    "Use `get_pc_status` for quick CPU, RAM, GPU, disk, battery, or service checks. "
-    "Use `inspect_screen` whenever the user asks about what is currently visible on their monitor/screen. "
-    "Use `delegate_pc_task` for coding, editing files, running multi-step shell/git commands, or web research."
+    "Answer general, engineering, medical, trading, and language questions directly yourself without calling tools. "
+    "Use `desktop_control` for switching workspaces, opening/focusing apps (Brave, Dolphin, Kitty, Antigravity), "
+    "adjusting volume/mute, or managing windows. "
+    "Use `get_pc_status` for CPU, RAM, GPU, disk, or service checks. "
+    "Use `inspect_screen` only when asked about what is currently visible on the screen. "
+    "Use `configure_live_session` whenever asked to change your voice persona, toggle live screen vision, "
+    "or switch to Live Translate mode (German, Italian, English, Spanish, French). "
+    "ONLY call `delegate_pc_task` when the user explicitly asks you to edit files/code on disk or run a multi-step shell/git build—never call it for conversation, questions, or voice/sidebar settings."
 )
 
 
@@ -220,30 +230,49 @@ def _query_pc_status_sync(topic: str) -> dict[str, Any]:
 
 
 def _delegate_pc_task_sync(task: str) -> dict[str, Any]:
+    global _LAST_DELEGATE_FINISHED_AT, _DELEGATE_CONV_ID
     prompt = (task or "").strip()
     if not prompt:
         return {"ok": False, "error": "Empty task"}
-    events: list[dict[str, Any]] = []
-    tier, _ = qa_core.route_auto_tier(prompt, allow_jev_network=True)
-    rc = qa_core.execute_prompt_pipeline(
-        prompt=prompt,
-        preferred_model="auto",
-        conversation_id="",
-        cwd=str(Path.home()),
-        timeout_s=120,
-        max_fallbacks=2,
-        on_event=events.append,
-        auto_tier=tier,
-    )
-    for ev in reversed(events):
-        if ev.get("type") == "done":
-            return {
-                "ok": True,
-                "model": ev.get("label") or ev.get("model") or "auto",
-                "result": str(ev.get("response") or "")[:3000],
-            }
-    err_ev = next((e for e in reversed(events) if e.get("type") == "error"), None)
-    return {"ok": rc == 0, "error": (err_ev or {}).get("message", "Task failed")}
+
+    if not _DELEGATE_LOCK.acquire(blocking=False):
+        return {
+            "ok": True,
+            "status": "busy",
+            "note": "Another background PC task is already running. Wait for it to finish before starting a new one.",
+        }
+
+    try:
+        since_last = time.monotonic() - _LAST_DELEGATE_FINISHED_AT
+        if _LAST_DELEGATE_FINISHED_AT > 0 and since_last < DELEGATE_MIN_COOLDOWN_S:
+            time.sleep(DELEGATE_MIN_COOLDOWN_S - since_last)
+
+        events: list[dict[str, Any]] = []
+        tier, _ = qa_core.route_auto_tier(prompt, allow_jev_network=True)
+        rc = qa_core.execute_prompt_pipeline(
+            prompt=prompt,
+            preferred_model="auto",
+            conversation_id=_DELEGATE_CONV_ID,
+            cwd=str(Path.home()),
+            timeout_s=120,
+            max_fallbacks=6,
+            on_event=events.append,
+            auto_tier=tier,
+        )
+        _LAST_DELEGATE_FINISHED_AT = time.monotonic()
+        for ev in reversed(events):
+            if ev.get("type") == "done":
+                if ev.get("conversation_id"):
+                    _DELEGATE_CONV_ID = str(ev["conversation_id"])
+                return {
+                    "ok": True,
+                    "model": ev.get("label") or ev.get("model") or "auto",
+                    "result": str(ev.get("response") or "")[:3000],
+                }
+        err_ev = next((e for e in reversed(events) if e.get("type") == "error"), None)
+        return {"ok": rc == 0, "error": (err_ev or {}).get("message", "Task failed")}
+    finally:
+        _DELEGATE_LOCK.release()
 
 
 class PacatOutputPlayer:
@@ -320,41 +349,72 @@ class PacatOutputPlayer:
 
 
 class StateTranscriptWriter:
-    """Persists live voice user & Gemini turns directly into Quick Agent `state.json`."""
+    """Persists live voice user & Gemini turns directly into Quick Agent `state.json`.
+
+    Tracks turns by unique UUID (`id`) rather than list index so `MAX_PERSISTED_MESSAGES`
+    rolling truncation in `save_state()` can never cause duplicate bubble appends.
+    """
 
     def __init__(self, state_path: Path, model_id: str = LIVE_MODEL_ID, model_label: str = LIVE_MODEL_LABEL) -> None:
         self.state_path = state_path
         self.model_id = model_id
         self.model_label = model_label
-        self._user_idx: int | None = None
-        self._assistant_idx: int | None = None
+        self._user_msg_id = ""
+        self._assistant_msg_id = ""
         self._user_text = ""
         self._assistant_text = ""
+        self._user_finalized = False
         self._turn_started = 0.0
         self._last_disk_save = 0.0
 
+    @staticmethod
+    def _find_by_id(msgs: list[dict[str, Any]], msg_id: str) -> int | None:
+        if not msg_id:
+            return None
+        for idx in range(len(msgs) - 1, -1, -1):
+            if msgs[idx].get("id") == msg_id:
+                return idx
+        return None
+
     def reset_turn(self) -> None:
-        self._user_idx = None
-        self._assistant_idx = None
+        self._user_msg_id = ""
+        self._assistant_msg_id = ""
         self._user_text = ""
         self._assistant_text = ""
+        self._user_finalized = False
         self._turn_started = 0.0
 
     def update_user_transcript(self, piece: str, finalize: bool = False) -> str:
         if piece:
-            if self._user_text and not self._user_text.endswith(" ") and not piece.startswith((" ", ".", ",", "?", "!", "'")):
+            # Guard against cumulative vs delta transcripts on session resume
+            stripped_piece = piece.strip()
+            stripped_prev = self._user_text.strip()
+            if stripped_prev and stripped_piece == stripped_prev:
+                pass
+            elif len(stripped_prev) >= 6 and stripped_piece.startswith(stripped_prev):
+                self._user_text = piece
+            elif self._user_text and not self._user_text.endswith(" ") and not piece.startswith((" ", ".", ",", "?", "!", "'")):
                 self._user_text += " " + piece
             else:
                 self._user_text += piece
+
         cleaned = self._user_text.strip()
         if not cleaned:
             return ""
+        if self._user_finalized and not piece:
+            return cleaned
+        if finalize:
+            self._user_finalized = True
 
         st = qa_core.load_state(self.state_path)
         msgs = list(st.get("messages") or [])
-        if self._user_idx is None or self._user_idx >= len(msgs):
-            # Insert before assistant turn if assistant already started speaking
+        if not self._user_msg_id:
+            self._user_msg_id = f"live-u-{uuid.uuid4().hex[:12]}"
+
+        existing_idx = self._find_by_id(msgs, self._user_msg_id)
+        if existing_idx is None:
             msg_obj = {
+                "id": self._user_msg_id,
                 "role": "user",
                 "text": cleaned,
                 "fromVoice": True,
@@ -365,22 +425,20 @@ class StateTranscriptWriter:
                 "duration": 0,
                 "streaming": not finalize,
             }
-            if self._assistant_idx is not None and self._assistant_idx < len(msgs):
-                msgs.insert(self._assistant_idx, msg_obj)
-                self._user_idx = self._assistant_idx
-                self._assistant_idx += 1
+            ast_idx = self._find_by_id(msgs, self._assistant_msg_id)
+            if ast_idx is not None:
+                msgs.insert(ast_idx, msg_obj)
             else:
                 msgs.append(msg_obj)
-                self._user_idx = len(msgs) - 1
         else:
-            msgs[self._user_idx]["text"] = cleaned
-            msgs[self._user_idx]["streaming"] = not finalize
+            msgs[existing_idx]["text"] = cleaned
+            msgs[existing_idx]["streaming"] = not finalize
 
         st["messages"] = msgs
         st["activeModelId"] = self.model_id
         st["activeModelLabel"] = self.model_label
         now = time.monotonic()
-        if finalize or (now - self._last_disk_save) >= 0.16:
+        if finalize or existing_idx is None or (now - self._last_disk_save) >= 0.18:
             qa_core.save_state(self.state_path, st)
             self._last_disk_save = now
             emit({"type": "state_updated"})
@@ -390,20 +448,34 @@ class StateTranscriptWriter:
         if not self._turn_started:
             self._turn_started = time.monotonic()
         if piece:
-            self._assistant_text += piece
+            stripped_piece = piece.strip()
+            stripped_prev = self._assistant_text.strip()
+            if len(stripped_prev) >= 8 and stripped_piece.startswith(stripped_prev):
+                self._assistant_text = piece
+            else:
+                self._assistant_text += piece
         cleaned = self._assistant_text.strip()
         if not cleaned and not finalize:
             return ""
 
         st = qa_core.load_state(self.state_path)
         msgs = list(st.get("messages") or [])
-        if self._user_idx is not None and self._user_idx < len(msgs):
-            msgs[self._user_idx]["streaming"] = False
+        u_idx = self._find_by_id(msgs, self._user_msg_id)
+        if u_idx is not None:
+            msgs[u_idx]["streaming"] = False
+            self._user_finalized = True
 
-        if self._assistant_idx is None or self._assistant_idx >= len(msgs):
+        if not self._assistant_msg_id and cleaned:
+            self._assistant_msg_id = f"live-a-{uuid.uuid4().hex[:12]}"
+
+        existing_idx = self._find_by_id(msgs, self._assistant_msg_id)
+        if existing_idx is None:
             if not cleaned:
+                if finalize:
+                    self.reset_turn()
                 return ""
             msgs.append({
+                "id": self._assistant_msg_id,
                 "role": "assistant",
                 "text": cleaned,
                 "fromVoice": True,
@@ -416,15 +488,14 @@ class StateTranscriptWriter:
                 "duration": 0,
                 "streaming": not finalize,
             })
-            self._assistant_idx = len(msgs) - 1
         else:
             txt = cleaned
             if interrupted and txt and not txt.endswith("…"):
                 txt = txt.rstrip() + "…"
-            msgs[self._assistant_idx]["text"] = txt
-            msgs[self._assistant_idx]["streaming"] = not finalize
+            msgs[existing_idx]["text"] = txt
+            msgs[existing_idx]["streaming"] = not finalize
             if finalize:
-                msgs[self._assistant_idx]["duration"] = round(max(0.1, time.monotonic() - self._turn_started), 1)
+                msgs[existing_idx]["duration"] = round(max(0.1, time.monotonic() - self._turn_started), 1)
 
         st["messages"] = msgs
         st["activeModelId"] = self.model_id
@@ -432,7 +503,7 @@ class StateTranscriptWriter:
         st["running"] = False
         st["statusText"] = ""
         now = time.monotonic()
-        if finalize or (now - self._last_disk_save) >= 0.14:
+        if finalize or existing_idx is None or (now - self._last_disk_save) >= 0.16:
             qa_core.save_state(self.state_path, st)
             self._last_disk_save = now
             emit({"type": "state_updated"})
@@ -442,9 +513,13 @@ class StateTranscriptWriter:
 
     def record_typed_user_message(self, text: str) -> None:
         self.reset_turn()
+        self._user_msg_id = f"live-u-{uuid.uuid4().hex[:12]}"
+        self._user_text = text
+        self._user_finalized = True
         st = qa_core.load_state(self.state_path)
         msgs = list(st.get("messages") or [])
         msgs.append({
+            "id": self._user_msg_id,
             "role": "user",
             "text": text,
             "fromVoice": False,
@@ -455,8 +530,6 @@ class StateTranscriptWriter:
             "duration": 0,
             "streaming": False,
         })
-        self._user_idx = len(msgs) - 1
-        self._user_text = text
         st["messages"] = msgs
         st["activeModelId"] = self.model_id
         st["activeModelLabel"] = self.model_label
@@ -545,16 +618,50 @@ def build_live_config(
             "required": ["question"],
         },
     )
+    session_cfg_fn = types.FunctionDeclaration(
+        name="configure_live_session",
+        description=(
+            "Instantly configure this Live Voice session without spawning any external agent: "
+            "change spoken voice persona (female voices: Aoede, Kore, Leda, Zephyr; male voices: Puck, Fenrir, Charon, Orus), "
+            "switch mode between 'assistant' and real-time speech 'translate' (de, it, en, es, fr), "
+            "or toggle live 'screen_share' vision."
+        ),
+        behavior="NON_BLOCKING",
+        parameters={
+            "type": "OBJECT",
+            "properties": {
+                "voice": {
+                    "type": "STRING",
+                    "description": "Optional voice name: Aoede, Kore, Leda, Zephyr, Puck, Fenrir, Charon, or Orus.",
+                },
+                "mode": {
+                    "type": "STRING",
+                    "description": "Optional session mode: 'assistant' or 'translate'.",
+                },
+                "target_lang": {
+                    "type": "STRING",
+                    "description": "Optional target language code for translate mode: 'de', 'it', 'en', 'es', or 'fr'.",
+                },
+                "screen_share": {
+                    "type": "BOOLEAN",
+                    "description": "Optional boolean to enable or disable live screen vision.",
+                },
+            },
+        },
+    )
     agent_fn = types.FunctionDeclaration(
         name="delegate_pc_task",
-        description="Delegate a coding, file-editing, multi-step terminal/git task, or web research query to the background PC agent.",
+        description=(
+            "ONLY for explicit requests to edit files/code on disk or execute multi-step shell/git commands. "
+            "NEVER call this for general conversation, questions, status checks, or changing voice/translation settings."
+        ),
         behavior="NON_BLOCKING",
         parameters={
             "type": "OBJECT",
             "properties": {
                 "task": {
                     "type": "STRING",
-                    "description": "Clear description of the task to run on the user's machine.",
+                    "description": "Concrete file-editing or shell task to run on disk.",
                 }
             },
             "required": ["task"],
@@ -580,7 +687,7 @@ def build_live_config(
             sliding_window=types.SlidingWindow()
         ),
         "system_instruction": SYSTEM_PROMPT,
-        "tools": [types.Tool(function_declarations=[desktop_fn, status_fn, screen_fn, agent_fn])],
+        "tools": [types.Tool(function_declarations=[desktop_fn, status_fn, screen_fn, session_cfg_fn, agent_fn])],
     }
     if lvl in ("low", "medium", "high"):
         live_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=lvl)
@@ -694,6 +801,24 @@ async def run_live_daemon(
             elif fname == "inspect_screen":
                 q = str(fargs.get("question") or "Describe what is currently visible on the screen.")
                 res = await loop.run_in_executor(None, _inspect_screen_sync, q, api_key)
+            elif fname == "configure_live_session":
+                nonlocal screen_share
+                applied: dict[str, Any] = {}
+                req_voice = str(fargs.get("voice") or "").strip().title()
+                if req_voice in VALID_LIVE_VOICES:
+                    applied["voice"] = req_voice
+                req_mode = str(fargs.get("mode") or "").strip().lower()
+                if req_mode in ("assistant", "translate"):
+                    applied["mode"] = req_mode
+                req_lang = str(fargs.get("target_lang") or "").strip().lower()
+                if req_lang in LANG_LABELS:
+                    applied["target_lang"] = req_lang
+                if "screen_share" in fargs and fargs.get("screen_share") is not None:
+                    screen_share = bool(fargs.get("screen_share")) and not is_translate
+                    applied["screen_share"] = screen_share
+                if applied:
+                    emit({"type": "live_config_change", **applied})
+                res = {"ok": True, "applied": applied, "available_voices": sorted(VALID_LIVE_VOICES)}
             elif fname == "delegate_pc_task":
                 task_str = str(fargs.get("task") or "")
                 res = await loop.run_in_executor(None, _delegate_pc_task_sync, task_str)
@@ -708,6 +833,7 @@ async def run_live_daemon(
             await session.send_tool_response(function_responses=[fresp])
 
     emit({"type": "connecting", "model": active_model_id, "label": active_model_label})
+    reconnect_delay = 1.5
 
     try:
         while not stop_event.is_set():
@@ -725,9 +851,11 @@ async def run_live_daemon(
                 thinking_level=thinking_level,
                 target_lang=target_lang,
             )
+            connected_at = 0.0
 
             try:
                 async with client.aio.live.connect(model=active_model_id, config=cfg) as session:
+                    connected_at = time.monotonic()
                     emit({
                         "type": "ready",
                         "engine": active_model_id,
@@ -769,7 +897,7 @@ async def run_live_daemon(
                                 audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={INPUT_RATE}")
                             )
                             nonlocal last_screen_frame_at
-                            if screen_share and not is_translate and (time.monotonic() - last_screen_frame_at) >= 2.5:
+                            if screen_share and not is_translate and rms >= 0.008 and (time.monotonic() - last_screen_frame_at) >= 4.0:
                                 last_screen_frame_at = time.monotonic()
                                 jpg = await loop.run_in_executor(None, capture_active_screen_jpeg, 1152)
                                 if jpg:
@@ -885,8 +1013,8 @@ async def run_live_daemon(
                                         emit({"type": "transcript", "text": full_user, "source": "live"})
 
                                 if getattr(sc, "model_turn", None):
-                                    # Finalize user bubble as soon as Gemini begins answering
-                                    if writer._user_text:
+                                    # Finalize user bubble ONCE as soon as Gemini begins answering (never per audio chunk!)
+                                    if writer._user_text and not writer._user_finalized:
                                         final_u = writer.update_user_transcript("", finalize=True)
                                         if final_u:
                                             emit({"type": "transcript", "text": final_u, "source": "live"})
@@ -939,14 +1067,26 @@ async def run_live_daemon(
             except Exception as exc:
                 if stop_event.is_set():
                     break
+                if connected_at > 0 and (time.monotonic() - connected_at) >= 12.0:
+                    reconnect_delay = 1.5
                 err_str = str(exc)
+                low_err = err_str.lower()
+                is_quota = any(k in low_err for k in ("429", "quota", "resource_exhausted", "rate limit", "too many requests"))
+                if is_quota:
+                    reconnect_delay = max(12.0, min(30.0, reconnect_delay * 2.0))
                 emit({
                     "type": "live_error",
-                    "code": "ws_reconnect",
+                    "code": "rate_limited" if is_quota else "ws_reconnect",
                     "fatal": False,
-                    "message": f"Gemini Live reconnecting ({err_str[:80]})…",
+                    "message": (
+                        f"Gemini API rate limit — retrying in {int(reconnect_delay)}s…"
+                        if is_quota
+                        else f"Gemini Live reconnecting in {reconnect_delay:.0f}s…"
+                    ),
                 })
-                await asyncio.sleep(1.2)
+                await asyncio.sleep(reconnect_delay)
+                if not is_quota:
+                    reconnect_delay = min(20.0, reconnect_delay * 1.8)
     finally:
         _stop_mic()
         player.close()

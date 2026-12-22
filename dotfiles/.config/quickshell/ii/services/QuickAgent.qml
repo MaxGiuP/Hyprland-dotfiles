@@ -61,6 +61,7 @@ Singleton {
     property string geminiApiKeySource: ""
     property bool geminiApiSaving: false
     property bool liveScreenShare: false
+    property bool _pendingLiveConfigRestart: false
     property string attachedImagePath: ""
     property bool capturingScreen: false
     property bool voiceDaemonReady: false
@@ -1086,6 +1087,31 @@ Singleton {
                     root.running = false;
                     root.statusText = "";
                     root.syncState();
+                    if (root._pendingLiveConfigRestart) {
+                        root._pendingLiveConfigRestart = false;
+                        root._hotRestartGeminiLive("");
+                    }
+                } else if (ev.type === "live_config_change") {
+                    let needRestart = false;
+                    if (ev.voice && Persistent.ready && Persistent.states.ai.quickAgentLiveVoice !== String(ev.voice)) {
+                        Persistent.states.ai.quickAgentLiveVoice = String(ev.voice);
+                        needRestart = true;
+                    }
+                    if (ev.target_lang && Persistent.ready && Persistent.states.ai.quickAgentTranslateLang !== String(ev.target_lang)) {
+                        Persistent.states.ai.quickAgentTranslateLang = String(ev.target_lang);
+                        if (root.liveSessionMode === "translate" || ev.mode === "translate")
+                            needRestart = true;
+                    }
+                    if (ev.mode && Persistent.ready && Persistent.states.ai.quickAgentLiveMode !== String(ev.mode)) {
+                        Persistent.states.ai.quickAgentLiveMode = String(ev.mode);
+                        needRestart = true;
+                    }
+                    if (ev.screen_share !== undefined) {
+                        root.liveScreenShare = Boolean(ev.screen_share);
+                    }
+                    if (needRestart) {
+                        root._pendingLiveConfigRestart = true;
+                    }
                 } else if (ev.type === "tool_active") {
                     root.running = true;
                     const tname = String(ev.name || "tool").replace(/_/g, " ");
