@@ -31,7 +31,13 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import quick_agent_desktop as qa_desktop
+import quick_agent_gemini_auth as qa_auth
 import quick_agent_memory as qa_memory
+
+GEMINI_API_MODELS: list[tuple[str, str]] = [
+    ("gemini-api:gemini-3.5-flash-lite", "Gemini API · 3.5 Flash-Lite"),
+    ("gemini-api:gemini-3.1-flash-lite", "Gemini API · 3.1 Flash-Lite"),
+]
 
 DEFAULT_PRIORITY_MODELS: list[tuple[str, str]] = [
     ("gemini-helium-low", "Gemini Helium (Low)"),
@@ -265,6 +271,30 @@ def route_auto_tier(prompt: str, allow_jev_network: bool = True, timeout_s: floa
             except Exception:
                 pass
 
+        # Fallback to native Google Gemini Decision 2 (`gemini-decision-2` on v1beta) when google-genai is loaded.
+        api_key = qa_auth.resolve_gemini_api_key()
+        if api_key:
+            try:
+                from google import genai
+
+                gclient = genai.Client(
+                    api_key=api_key,
+                    http_options={"api_version": "v1beta", "timeout": 2500, "retry_options": {"attempts": 1}},
+                )
+                clipped = (prompt or "").strip()[:1200]
+                dec = gclient.decisions.create(
+                    model="gemini-decision-2",
+                    input=clipped,
+                    questions=JEV_MODEL_TIER_QUESTIONS,
+                )
+                ans = dec.answers["tier"]
+                choice = str(getattr(ans, "choice", "") or "").strip().lower()
+                conf = float(getattr(ans, "confidence", 0.0) or 0.0)
+                if choice in TIER_MODEL_CHAINS and conf >= 0.55:
+                    return choice, "gemini-decision-2"
+            except Exception:
+                pass
+
     return classify_task_tier_heuristic(prompt), "heuristic"
 
 MODEL_RETRY_PATTERNS = re.compile(
@@ -312,6 +342,7 @@ def empty_state() -> dict[str, Any]:
         "activeModelId": "",
         "activeModelLabel": "Auto",
         "conversationId": "",
+        "geminiInteractionId": "",
         "running": False,
         "activeJobId": "",
         "activePid": 0,
@@ -546,14 +577,19 @@ def build_fallback_chain(
     discovered_agy: list[dict[str, str]],
     discovered_ollama: list[dict[str, str]],
     auto_tier: str = "",
+    has_gemini_api: bool = False,
 ) -> list[dict[str, str]]:
     """Build an ordered, deduplicated list of models to try.
 
     When `preferred` is `'auto'`, orders the tier-specific optimal model chain first
-    (e.g. `gemini-helium-low` for `'basic'`, `gemini-4-neon-low` for `'standard'`,
+    (using direct `gemini-api:gemini-3.5-flash-lite` + `gemini-helium-low` for `'basic'`
+    when a Gemini API key is present, `gemini-4-neon-low` for `'standard'`,
     `gemini-4-neon-medium` for `'coding'`, `gemini-4-neon-high`/`carbon-high` for `'deep'`).
     """
-    label_map: dict[str, str] = {mid: lbl for mid, lbl in DEFAULT_PRIORITY_MODELS}
+    label_map: dict[str, str] = {
+        **{mid: lbl for mid, lbl in GEMINI_API_MODELS},
+        **{mid: lbl for mid, lbl in DEFAULT_PRIORITY_MODELS},
+    }
     for m in discovered_agy:
         label_map[m["id"]] = m["label"]
     for m in discovered_ollama:
@@ -566,7 +602,15 @@ def build_fallback_chain(
     def add_model(mid: str, provider: str | None = None) -> None:
         if not mid or mid in seen:
             return
-        prov = provider or ("ollama" if mid.startswith("ollama:") else "agy")
+        if provider is None:
+            if mid.startswith("gemini-api:"):
+                prov = "gemini-api"
+            elif mid.startswith("ollama:"):
+                prov = "ollama"
+            else:
+                prov = "agy"
+        else:
+            prov = provider
         seen.add(mid)
         chain.append({
             "id": mid,
@@ -579,9 +623,13 @@ def build_fallback_chain(
         add_model(pref)
     else:
         tier_key = auto_tier if auto_tier in TIER_MODEL_CHAINS else "coding"
+        if tier_key == "basic" and has_gemini_api:
+            add_model("gemini-api:gemini-3.5-flash-lite", "gemini-api")
         for mid in TIER_MODEL_CHAINS[tier_key]:
             if not discovered_agy_ids or mid in discovered_agy_ids:
                 add_model(mid, "agy")
+        if tier_key == "basic" and has_gemini_api:
+            add_model("gemini-api:gemini-3.1-flash-lite", "gemini-api")
 
     # General safety fallbacks if every model in the primary tier hits quota/rate-limit:
     fallback_order = (
@@ -827,6 +875,83 @@ def run_ollama_attempt(model: dict[str, str], prompt: str, on_event: Any, timeou
     }
 
 
+def run_gemini_api_attempt(
+    model: dict[str, str],
+    prompt: str,
+    previous_interaction_id: str,
+    on_event: Any,
+    timeout_s: int = 60,
+) -> tuple[bool, dict[str, Any]]:
+    """Stream directly via Google GenAI Interactions API (`gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`)."""
+    api_key = qa_auth.resolve_gemini_api_key()
+    if not api_key:
+        return False, {"error": "No Gemini API key configured", "returncode": 1}
+
+    try:
+        from google import genai
+    except Exception as exc:
+        return False, {"error": f"google-genai SDK unavailable: {exc}", "returncode": 1}
+
+    raw_model = model["id"].removeprefix("gemini-api:")
+    on_event({
+        "type": "model_active",
+        "model": model["id"],
+        "label": model["label"],
+        "provider": "gemini-api",
+    })
+
+    started = time.monotonic()
+    chunks: list[str] = []
+    new_interaction_id = ""
+    try:
+        client = genai.Client(
+            api_key=api_key,
+            http_options={"timeout": max(5, int(timeout_s)) * 1000, "retry_options": {"attempts": 1}},
+        )
+        kwargs: dict[str, Any] = {
+            "model": raw_model,
+            "input": prompt,
+            "system_instruction": "Answer directly and concisely without filler.",
+            "stream": True,
+        }
+        if "flash-lite" in raw_model:
+            kwargs["generation_config"] = {"thinking_level": "minimal"}
+        if previous_interaction_id:
+            kwargs["previous_interaction_id"] = previous_interaction_id
+
+        for ev in client.interactions.create(**kwargs):
+            et = getattr(ev, "event_type", "")
+            if et == "interaction.created" and getattr(ev, "interaction", None):
+                new_interaction_id = getattr(ev.interaction, "id", "") or new_interaction_id
+            elif et == "step.delta" and getattr(ev, "delta", None):
+                if getattr(ev.delta, "type", "") == "text":
+                    piece = getattr(ev.delta, "text", "") or ""
+                    if piece:
+                        chunks.append(piece)
+                        on_event({"type": "delta", "text": piece})
+            elif et == "interaction.completed" and getattr(ev, "interaction", None):
+                new_interaction_id = getattr(ev.interaction, "id", "") or new_interaction_id
+    except Exception as exc:
+        # If stored previous_interaction_id expired, retry once without it.
+        if previous_interaction_id and not chunks:
+            return run_gemini_api_attempt(model, prompt, "", on_event=on_event, timeout_s=timeout_s)
+        return False, {"error": str(exc), "returncode": 1}
+
+    text = "".join(chunks).strip()
+    if not text:
+        return False, {"error": "Empty response from Gemini API", "returncode": 1}
+
+    return True, {
+        "response": text,
+        "conversation_id": "",
+        "gemini_interaction_id": new_interaction_id,
+        "model": model["id"],
+        "label": model["label"],
+        "provider": "gemini-api",
+        "duration": round(time.monotonic() - started, 2),
+    }
+
+
 def execute_prompt_pipeline(
     prompt: str,
     preferred_model: str,
@@ -836,10 +961,18 @@ def execute_prompt_pipeline(
     max_fallbacks: int,
     on_event: Any,
     auto_tier: str = "",
+    gemini_interaction_id: str = "",
 ) -> int:
     agy_bin = find_agy_binary()
+    has_gemini_api = bool(qa_auth.resolve_gemini_api_key())
     discovered_agy, discovered_ollama = discover_models_cached(agy_bin, force_refresh=False)
-    chain = build_fallback_chain(preferred_model, discovered_agy, discovered_ollama, auto_tier=auto_tier)
+    chain = build_fallback_chain(
+        preferred_model,
+        discovered_agy,
+        discovered_ollama,
+        auto_tier=auto_tier,
+        has_gemini_api=has_gemini_api,
+    )
 
     if not chain:
         on_event({
@@ -871,7 +1004,15 @@ def execute_prompt_pipeline(
                 "reason": reason,
             })
 
-        if candidate["provider"] == "ollama":
+        if candidate["provider"] == "gemini-api":
+            ok, info = run_gemini_api_attempt(
+                candidate,
+                prompt,
+                previous_interaction_id=gemini_interaction_id,
+                on_event=on_event,
+                timeout_s=timeout_s,
+            )
+        elif candidate["provider"] == "ollama":
             ok, info = run_ollama_attempt(candidate, prompt, on_event=on_event, timeout_s=timeout_s)
         else:
             if not agy_bin:
@@ -892,7 +1033,8 @@ def execute_prompt_pipeline(
             on_event({
                 "type": "done",
                 "response": info["response"],
-                "conversation_id": info.get("conversation_id", ""),
+                "conversation_id": info.get("conversation_id", conversation_id),
+                "gemini_interaction_id": info.get("gemini_interaction_id", gemini_interaction_id),
                 "model": info["model"],
                 "label": info["label"],
                 "provider": info["provider"],
@@ -920,9 +1062,16 @@ def cmd_list_models() -> int:
     agy_models, ollama_models = discover_models_cached(agy_bin, force_refresh=True)
     if not agy_models and agy_bin:
         agy_models = [{"id": m, "label": l, "provider": "agy"} for m, l in DEFAULT_PRIORITY_MODELS]
+    gemini_direct = (
+        [{"id": mid, "label": lbl, "provider": "gemini-api"} for mid, lbl in GEMINI_API_MODELS]
+        if qa_auth.resolve_gemini_api_key()
+        else []
+    )
     payload = {
         "agyAvailable": bool(agy_bin),
+        "geminiApiAvailable": bool(gemini_direct),
         "models": [{"id": "auto", "label": "Auto (Smart Router)", "provider": "auto"}]
+        + gemini_direct
         + agy_models
         + ollama_models,
     }
@@ -984,6 +1133,7 @@ def cmd_new_chat(state_path: Path) -> int:
     st = stop_active_job(state_path)
     st["messages"] = []
     st["conversationId"] = ""
+    st["geminiInteractionId"] = ""
     st["statusText"] = ""
     st["lastSwitchNotice"] = ""
     st["lastCompletedJobId"] = ""
@@ -1045,8 +1195,13 @@ def cmd_start_job(args: argparse.Namespace, state_path: Path) -> int:
     st["messages"] = msgs
     save_state(state_path, st)
 
+    worker_py = (
+        str(qa_auth.II_LANG_PYTHON)
+        if qa_auth.II_LANG_PYTHON.is_file() and os.access(qa_auth.II_LANG_PYTHON, os.X_OK)
+        else sys.executable
+    )
     cmd = [
-        sys.executable,
+        worker_py,
         str(Path(__file__).resolve()),
         "--run-job",
         "--job-id", job_id,
@@ -1091,6 +1246,7 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
     save_state(state_path, st)
 
     conv_id = str(st.get("conversationId") or "").strip()
+    gemini_iid = str(st.get("geminiInteractionId") or "").strip()
     cwd = os.path.expanduser(args.cwd or "~")
     if not os.path.isdir(cwd):
         cwd = os.path.expanduser("~")
@@ -1156,6 +1312,8 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
             def _apply(cur: dict[str, Any]) -> None:
                 if ev.get("conversation_id"):
                     cur["conversationId"] = ev["conversation_id"]
+                if ev.get("gemini_interaction_id"):
+                    cur["geminiInteractionId"] = ev["gemini_interaction_id"]
                 cur["activeModelId"] = ev.get("model") or cur.get("activeModelId", "")
                 cur["activeModelLabel"] = ev.get("label") or cur.get("activeModelLabel", "Auto")
                 switch_text = cur.get("lastSwitchNotice", "")
@@ -1293,6 +1451,7 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
         max_fallbacks=args.max_fallbacks,
         on_event=on_event,
         auto_tier=auto_tier,
+        gemini_interaction_id=gemini_iid,
     )
     if rc == 0:
         qa_memory.record_successful_interaction(

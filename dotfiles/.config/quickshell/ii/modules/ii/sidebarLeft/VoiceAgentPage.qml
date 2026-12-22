@@ -69,6 +69,8 @@ FocusScope {
 
     readonly property string livePhaseTitle: {
         switch (QuickAgent.livePhase) {
+        case "connecting":
+            return Translation.tr("Connecting to Gemini 4 Live…");
         case "speaking":
             return Translation.tr("Speaking · Speak or tap orb to interrupt");
         case "transcribing":
@@ -80,7 +82,7 @@ FocusScope {
         case "listening":
             return Translation.tr("Listening… Speak naturally");
         default:
-            return Translation.tr("Live Voice ready");
+            return Translation.tr("Gemini 4 Live ready");
         }
     }
 
@@ -413,7 +415,9 @@ FocusScope {
                         MaterialSymbol {
                             text: modelData.provider === "auto"
                                 ? "auto_awesome"
-                                : (modelData.provider === "ollama" ? "memory" : "smart_toy")
+                                : (modelData.provider === "gemini-api"
+                                    ? "bolt"
+                                    : (modelData.provider === "ollama" ? "memory" : "smart_toy"))
                             iconSize: 15
                             color: isSelected
                                 ? Appearance.colors.colOnSecondaryContainer
@@ -495,6 +499,23 @@ FocusScope {
                         font.weight: Font.DemiBold
                         color: Appearance.colors.colOnLayer1
                         elide: Text.ElideRight
+                    }
+
+                    Rectangle {
+                        visible: QuickAgent.liveEngine === "gemini-4-live"
+                        implicitHeight: 18
+                        implicitWidth: liveEngineBadge.implicitWidth + 10
+                        radius: 9
+                        color: Appearance.colors.colPrimaryContainer
+
+                        StyledText {
+                            id: liveEngineBadge
+                            anchors.centerIn: parent
+                            text: "Gemini 4 Live"
+                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
+                            font.weight: Font.DemiBold
+                            color: Appearance.colors.colOnPrimaryContainer
+                        }
                     }
 
                     RippleButton {

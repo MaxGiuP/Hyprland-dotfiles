@@ -138,8 +138,11 @@ def test_smart_4_tier_auto_model_routing_and_chains():
     ):
         tier, _ = quick_agent.route_auto_tier(basic_q, allow_jev_network=False)
         assert tier == "basic", f"Expected basic tier for {basic_q!r}, got {tier}"
-        chain = quick_agent.build_fallback_chain("auto", all_agy, [], auto_tier=tier)
-        assert chain[0]["id"] == "gemini-helium-low"
+        chain_no_api = quick_agent.build_fallback_chain("auto", all_agy, [], auto_tier=tier, has_gemini_api=False)
+        assert chain_no_api[0]["id"] == "gemini-helium-low"
+        chain_with_api = quick_agent.build_fallback_chain("auto", all_agy, [], auto_tier=tier, has_gemini_api=True)
+        assert chain_with_api[0]["id"] == "gemini-api:gemini-3.5-flash-lite"
+        assert chain_with_api[1]["id"] == "gemini-helium-low"
 
     # 2. Routine local/system checks -> Neon Low
     tier_std, _ = quick_agent.route_auto_tier("Check my CPU, RAM, and disk space usage", allow_jev_network=False)

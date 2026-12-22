@@ -13,6 +13,7 @@ Singleton {
 
     readonly property string scriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent.py`
     readonly property string voiceScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_voice.py`
+    readonly property string geminiLiveScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_gemini_live.py`
     readonly property string ttsScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_tts.py`
     readonly property string memoryScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_memory.py`
     readonly property string homeDir: Quickshell.env("HOME") || "/home/linmax"
@@ -46,6 +47,10 @@ Singleton {
     property string voiceStatusNotice: ""
     property bool liveVoiceActive: false
     property bool liveMicMuted: false
+    property string liveEngine: "gemini-4-live"
+    property bool geminiLiveConnecting: false
+    property bool geminiLiveConnected: false
+    property bool geminiLiveSpeaking: false
     property int liveCallSeconds: 0
     readonly property string liveCallDurationText: {
         const mins = Math.floor(root.liveCallSeconds / 60);
@@ -57,6 +62,8 @@ Singleton {
     readonly property string livePhase: {
         if (!root.liveVoiceActive)
             return "idle";
+        if (root.geminiLiveConnecting)
+            return "connecting";
         if (root.speaking)
             return "speaking";
         if (root.voiceTranscribing)
@@ -85,7 +92,7 @@ Singleton {
     property int learnedVoiceSamples: 0
     property int learnedCorrections: 0
     property int learnedAliases: 0
-    readonly property bool speaking: ttsProc.running
+    readonly property bool speaking: ttsProc.running || root.geminiLiveSpeaking
     property bool _bargeInActive: false
     property var _pendingVoiceCmds: []
     property bool _voiceDaemonStartedOnce: false
@@ -176,7 +183,7 @@ Singleton {
         interval: 220
         repeat: false
         onTriggered: {
-            if (root.liveVoiceActive && !root.liveMicMuted && !root.running && !root.speaking && !root.voiceListening && !root.voiceTranscribing) {
+            if (root.liveVoiceActive && root.liveEngine === "local" && !root.liveMicMuted && !root.running && !root.speaking && !root.voiceListening && !root.voiceTranscribing) {
                 root._sendVoiceCmd({ cmd: "listen", source: "live" });
             }
         }
@@ -339,7 +346,29 @@ Singleton {
         root._showVoiceNotice(next ? "Spoken replies enabled." : "Spoken replies muted.");
     }
 
+    function _sendGeminiLiveCmd(obj) {
+        if (!obj || !geminiLiveProc.running)
+            return false;
+        try {
+            geminiLiveProc.write(JSON.stringify(obj) + "\n");
+            return true;
+        } catch (e) {
+            console.warn("[QuickAgent] Failed to send Gemini Live command:", e);
+            return false;
+        }
+    }
+
     function triggerVoiceCommand() {
+        if (root.liveVoiceActive && root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
+            if (root.liveMicMuted) {
+                root.setLiveMute(false);
+            } else if (root.speaking) {
+                root.interruptLiveVoice();
+            } else {
+                root._sendGeminiLiveCmd({ cmd: "flush_turn" });
+            }
+            return;
+        }
         if (root.voiceListening) {
             root._sendVoiceCmd({ cmd: "finish" });
             return;
@@ -355,6 +384,10 @@ Singleton {
     }
 
     function cancelVoiceCommand() {
+        if (root.liveVoiceActive && root.liveEngine === "gemini-4-live") {
+            root.interruptLiveVoice();
+            return;
+        }
         root._sendVoiceCmd({ cmd: "cancel" });
         root.voiceListening = false;
         root.voiceTranscribing = false;
@@ -367,23 +400,32 @@ Singleton {
             root.openHomeSurface();
             if (root.liveMicMuted) {
                 root.setLiveMute(false);
-            } else if (!root.voiceListening && !root.running && !root.speaking) {
+            } else if (root.liveEngine === "local" && !root.voiceListening && !root.running && !root.speaking) {
                 root._sendVoiceCmd({ cmd: "listen", source: "live" });
             }
             return;
         }
         root.liveVoiceActive = true;
         root.liveMicMuted = false;
+        root.liveEngine = "gemini-4-live";
+        root.geminiLiveConnecting = true;
+        root.geminiLiveConnected = false;
+        root.geminiLiveSpeaking = false;
         root.liveCallSeconds = 0;
         root.voicePartialText = "";
         root.voiceStatusNotice = "";
         root.openHomeSurface();
-        root.stopSpeaking();
-        root._sendVoiceCmd({ cmd: "set_live", enabled: true });
-        root._sendVoiceCmd({ cmd: "set_live_mute", muted: false });
-        if (!root.running) {
-            root._sendVoiceCmd({ cmd: "listen", source: "live" });
+        if (ttsProc.running) {
+            ttsProc.running = false;
         }
+        // Release local wake-word mic capture so Gemini 4 Live WebSocket owns the audio stream cleanly.
+        if (voiceDaemonProc.running) {
+            root._sendVoiceCmd({ cmd: "set_live", enabled: false });
+            root._sendVoiceCmd({ cmd: "mute_wake", muted: true });
+        }
+        geminiLiveProc.command = ["python3", "-u", root.geminiLiveScriptPath];
+        geminiLiveProc.stdinEnabled = true;
+        geminiLiveProc.running = true;
     }
 
     function stopLiveVoice() {
@@ -392,12 +434,27 @@ Singleton {
         liveTurnResumeTimer.stop();
         root.liveVoiceActive = false;
         root.liveMicMuted = false;
+        root.geminiLiveConnecting = false;
+        root.geminiLiveConnected = false;
+        root.geminiLiveSpeaking = false;
         root.voiceListening = false;
         root.voiceTranscribing = false;
         root.voiceLevel = 0;
         root.voicePartialText = "";
-        root.stopSpeaking();
-        root._sendVoiceCmd({ cmd: "set_live", enabled: false });
+        root.running = false;
+        root.statusText = "";
+        if (ttsProc.running) {
+            ttsProc.running = false;
+        }
+        if (geminiLiveProc.running) {
+            root._sendGeminiLiveCmd({ cmd: "stop" });
+            geminiLiveKillTimer.restart();
+        }
+        if (voiceDaemonProc.running) {
+            root._sendVoiceCmd({ cmd: "set_live", enabled: false });
+            root._sendVoiceCmd({ cmd: "mute_wake", muted: false });
+        }
+        root.syncState();
         root._showVoiceNotice("Live voice conversation ended.");
     }
 
@@ -414,6 +471,15 @@ Singleton {
             return;
         const next = Boolean(muted);
         root.liveMicMuted = next;
+        if (root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
+            root._sendGeminiLiveCmd({ cmd: "set_mute", muted: next });
+            if (next) {
+                root.voiceListening = false;
+                root.voiceLevel = 0;
+                root.voicePartialText = "";
+            }
+            return;
+        }
         root._sendVoiceCmd({ cmd: "set_live_mute", muted: next });
         if (next) {
             liveTurnResumeTimer.stop();
@@ -430,6 +496,14 @@ Singleton {
     }
 
     function interruptLiveVoice() {
+        if (root.liveVoiceActive && root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
+            root.geminiLiveSpeaking = false;
+            if (root.liveMicMuted) {
+                root.setLiveMute(false);
+            }
+            root._sendGeminiLiveCmd({ cmd: "interrupt" });
+            return;
+        }
         if (root.speaking) {
             root.stopSpeaking();
         }
@@ -480,6 +554,10 @@ Singleton {
     }
 
     function stopSpeaking() {
+        if (root.liveVoiceActive && root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
+            root.geminiLiveSpeaking = false;
+            root._sendGeminiLiveCmd({ cmd: "interrupt" });
+        }
         if (ttsProc.running) {
             ttsProc.running = false;
         }
@@ -624,7 +702,13 @@ Singleton {
 
     function sendPrompt(rawText, fromVoice = false, isLive = false) {
         const text = String(rawText ?? "").trim();
-        if (!text || root.running)
+        if (!text)
+            return;
+        if (root.liveVoiceActive && root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
+            root._sendGeminiLiveCmd({ cmd: "send_text", text: text });
+            return;
+        }
+        if (root.running)
             return;
 
         root.stopSpeaking();
@@ -662,9 +746,12 @@ Singleton {
         root.unreadDone = false;
         root.lastTranscribedText = "";
         root.voicePartialText = "";
+        if (geminiLiveProc.running) {
+            root._sendGeminiLiveCmd({ cmd: "new_chat" });
+        }
         stateActionProc.buffer = "";
         stateActionProc.exec(["python3", root.scriptPath, "--new-chat"]);
-        if (root.liveVoiceActive && !root.liveMicMuted) {
+        if (root.liveVoiceActive && root.liveEngine === "local" && !root.liveMicMuted) {
             liveTurnResumeTimer.restart();
         }
     }
@@ -758,6 +845,121 @@ Singleton {
                 root._applyPersistedState(parsed, false);
             } catch (e) {
                 root.syncState();
+            }
+        }
+    }
+
+    Timer {
+        id: geminiLiveKillTimer
+        interval: 250
+        repeat: false
+        onTriggered: {
+            if (!root.liveVoiceActive && geminiLiveProc.running) {
+                geminiLiveProc.running = false;
+            }
+        }
+    }
+
+    Process {
+        id: geminiLiveProc
+        stdinEnabled: true
+        stdout: SplitParser {
+            onRead: line => {
+                const trimmed = String(line ?? "").trim();
+                if (!trimmed)
+                    return;
+                let ev = null;
+                try {
+                    ev = JSON.parse(trimmed);
+                } catch (e) {
+                    return;
+                }
+                if (!ev || !ev.type)
+                    return;
+
+                if (ev.type === "connecting") {
+                    root.geminiLiveConnecting = true;
+                    root.activeModelLabel = ev.label || "Gemini 4 Live";
+                } else if (ev.type === "ready") {
+                    root.geminiLiveConnecting = false;
+                    root.geminiLiveConnected = true;
+                    root.activeModelLabel = ev.label || "Gemini 4 Live";
+                } else if (ev.type === "listening") {
+                    root.geminiLiveConnecting = false;
+                    root.geminiLiveSpeaking = false;
+                    root.voiceListening = !root.liveMicMuted;
+                    root.voiceListeningSource = "live";
+                } else if (ev.type === "listening_stopped") {
+                    root.voiceListening = false;
+                    root.voiceLevel = 0;
+                    root.voicePartialText = "";
+                } else if (ev.type === "speaking") {
+                    root.geminiLiveSpeaking = Boolean(ev.active);
+                    if (root.geminiLiveSpeaking) {
+                        root.voiceListening = false;
+                        root.voicePartialText = "";
+                    } else {
+                        root.voiceLevel = 0;
+                    }
+                } else if (ev.type === "interrupted") {
+                    root.geminiLiveSpeaking = false;
+                    root.voiceListening = !root.liveMicMuted;
+                    root.voiceLevel = 0;
+                } else if (ev.type === "level") {
+                    root.voiceLevel = Number(ev.rms || 0);
+                } else if (ev.type === "partial") {
+                    root.voicePartialText = String(ev.text || "");
+                } else if (ev.type === "transcript") {
+                    const heard = String(ev.text || "").trim();
+                    if (heard.length > 0) {
+                        root.lastTranscribedText = heard;
+                    }
+                } else if (ev.type === "assistant_delta" || ev.type === "state_updated") {
+                    root.syncState();
+                } else if (ev.type === "turn_complete") {
+                    root.voicePartialText = "";
+                    root.running = false;
+                    root.statusText = "";
+                    root.syncState();
+                } else if (ev.type === "tool_active") {
+                    root.running = true;
+                    const tname = String(ev.name || "tool").replace(/_/g, " ");
+                    root.statusText = `Running ${tname}…`;
+                } else if (ev.type === "tool_done") {
+                    root.running = false;
+                    root.statusText = "";
+                    root.syncState();
+                } else if (ev.type === "live_error") {
+                    if (ev.code === "no_api_key") {
+                        // Graceful fallback to local Faster-Whisper + Kokoro loop if no Gemini API key is set.
+                        root.liveEngine = "local";
+                        root.geminiLiveConnecting = false;
+                        root.geminiLiveConnected = false;
+                        geminiLiveProc.running = false;
+                        root._sendVoiceCmd({ cmd: "mute_wake", muted: false });
+                        root._sendVoiceCmd({ cmd: "set_live", enabled: true });
+                        root._sendVoiceCmd({ cmd: "set_live_mute", muted: root.liveMicMuted });
+                        if (!root.liveMicMuted) {
+                            root._sendVoiceCmd({ cmd: "listen", source: "live" });
+                        }
+                    } else {
+                        root._showVoiceNotice(ev.message || "Gemini Live reconnecting…");
+                    }
+                }
+            }
+        }
+        onExited: () => {
+            root.geminiLiveConnecting = false;
+            root.geminiLiveConnected = false;
+            root.geminiLiveSpeaking = false;
+            if (root.liveVoiceActive && root.liveEngine === "gemini-4-live") {
+                // Unexpected exit while call still active -> auto-respawn WebSocket daemon
+                Qt.callLater(() => {
+                    if (root.liveVoiceActive && root.liveEngine === "gemini-4-live" && !geminiLiveProc.running) {
+                        root.geminiLiveConnecting = true;
+                        geminiLiveProc.running = true;
+                    }
+                });
             }
         }
     }
