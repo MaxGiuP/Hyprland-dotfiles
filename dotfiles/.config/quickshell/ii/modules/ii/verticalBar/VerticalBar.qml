@@ -28,13 +28,39 @@ Scope {
             id: barLoader
             active: GlobalStates.barOpen
             required property ShellScreen modelData
-            component: PanelWindow { // Bar window
+            component: Scope {
+                PanelWindow { // Exclusive-zone carrier; intentionally not visible or interactive.
+                    id: barReservation
+                    screen: barLoader.modelData
+                    visible: barRoot.reservationActive
+                    exclusiveZone: barRoot.desiredExclusiveZone
+                    implicitWidth: barRoot.implicitWidth
+                    WlrLayershell.namespace: "quickshell:verticalBar-reservation"
+                    WlrLayershell.layer: WlrLayer.Bottom
+                    color: "transparent"
+
+                    anchors {
+                        left: !Config.options.bar.bottom
+                        right: Config.options.bar.bottom
+                        top: true
+                        bottom: true
+                    }
+
+                    mask: Region {}
+                }
+
+                PanelWindow { // Bar window
                 id: barRoot
                 screen: barLoader.modelData
                 property HyprlandMonitor monitor: Hyprland.monitorFor(barLoader.modelData)
-                readonly property bool fullscreenOnMonitor: HyprlandData.activeWorkspaceHasFullscreenForMonitor(monitor?.name)
-                readonly property bool suppressForFullscreen: HyprlandData.monitorShouldSuppressShell(monitor?.name)
-                visible: !Config.options.bar.hideWhenFullscreen || !suppressForFullscreen
+                readonly property string screenName: barLoader.modelData?.name ?? monitor?.name ?? ""
+                readonly property bool tvOutput: screenName === "HDMI-A-2"
+                readonly property bool fullscreenOnMonitor: HyprlandData.activeWorkspaceHasFullscreenForMonitor(screenName)
+                readonly property bool suppressForFullscreen: HyprlandData.monitorShouldSuppressShell(screenName)
+                readonly property bool tvSpecialVisible: tvOutput && HyprlandData.monitorShowsTvSpecialWorkspace(screenName)
+                readonly property bool hideWhenFullscreen: Config.options.bar.hideWhenFullscreen ?? false
+                readonly property bool reservationActive: !tvSpecialVisible && (!hideWhenFullscreen || !fullscreenOnMonitor)
+                visible: !tvSpecialVisible && (!hideWhenFullscreen || !suppressForFullscreen)
 
                 property var brightnessMonitor: Brightness.getMonitorForScreen(barLoader.modelData)
                 
@@ -60,9 +86,9 @@ Scope {
                 property bool superShow: false
                 readonly property bool launchpadOnThisScreen: GlobalStates.drawerOpen && barLoader.modelData.name === GlobalStates.drawerScreen
                 property bool mustShow: (hoverRegion.containsMouse || superShow) && !launchpadOnThisScreen
-                exclusionMode: ExclusionMode.Ignore
-                exclusiveZone: ((!visible) || launchpadOnThisScreen || (Config?.options.bar.autoHide.enable && (!mustShow || !Config?.options.bar.autoHide.pushWindows))) ? 0 :
+                readonly property int desiredExclusiveZone: ((!reservationActive) || launchpadOnThisScreen || (Config?.options.bar.autoHide.enable && (!mustShow || !Config?.options.bar.autoHide.pushWindows))) ? 0 :
                     Appearance.sizes.baseVerticalBarWidth + (Config.options.bar.cornerStyle === 1 ? Appearance.sizes.hyprlandGapsOut : 0)
+                exclusionMode: ExclusionMode.Ignore
                 WlrLayershell.namespace: "quickshell:verticalBar"
                 // WlrLayershell.layer: WlrLayer.Overlay // TODO enable this when bar can hide when fullscreen
                 implicitWidth: Appearance.sizes.verticalBarWidth + Appearance.rounding.screenRounding
@@ -210,6 +236,7 @@ Scope {
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -70,5 +70,17 @@ class DesktopInteraction(unittest.TestCase):
         source = read('modules/ii/bar/BarContent.qml')
         self.assertLess(source.index('if (Appearance.reduceTransparency)'), source.index('if (!Config.options.bar.showBackground)'))
 
+    def test_bar_reservation_precedes_pinned_sidebars(self):
+        for path in ['modules/ii/bar/Bar.qml', 'modules/ii/verticalBar/VerticalBar.qml']:
+            source = read(path)
+            self.assertIn('id: barReservation', source, path)
+            reservation = source[source.index('id: barReservation'):source.index('id: barRoot')]
+            self.assertIn('visible: barRoot.reservationActive', reservation, path)
+            self.assertIn('WlrLayershell.layer: WlrLayer.Bottom', reservation, path)
+            self.assertIn('mask: Region {}', reservation, path)
+        sidebar = read('modules/ii/sidebarLeft/SidebarLeft.qml')
+        self.assertIn('WlrLayershell.layer: WlrLayer.Top', sidebar)
+        self.assertIn('exclusionMode: ExclusionMode.Normal', sidebar)
+
 if __name__ == '__main__':
     unittest.main()

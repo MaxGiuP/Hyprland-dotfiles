@@ -34,10 +34,11 @@ Scope {
                 PanelWindow { // Exclusive-zone carrier; intentionally not visible or interactive.
                     id: barReservation
                     screen: screenScope.modelData
-                    visible: barRoot.visible
+                    visible: barRoot.reservationActive
                     exclusiveZone: barRoot.desiredExclusiveZone
                     implicitHeight: barRoot.implicitHeight
                     WlrLayershell.namespace: "quickshell:bar-reservation"
+                    WlrLayershell.layer: WlrLayer.Bottom
                     color: "transparent"
 
                     anchors {
@@ -59,6 +60,7 @@ Scope {
                 readonly property bool suppressForFullscreen: HyprlandData.monitorShouldSuppressShell(screenName)
                 readonly property bool tvSpecialVisible: tvOutput && HyprlandData.monitorShowsTvSpecialWorkspace(screenName)
                 readonly property bool hideWhenFullscreen: Config.options.bar.hideWhenFullscreen ?? false
+                readonly property bool reservationActive: !tvSpecialVisible && (!hideWhenFullscreen || !fullscreenOnMonitor)
                 visible: !tvSpecialVisible && (!hideWhenFullscreen || !suppressForFullscreen)
                 readonly property bool topBarVisible: !Config.options.bar.bottom
                     && visible
@@ -92,7 +94,7 @@ Scope {
                 property bool superShow: false
                 readonly property bool launchpadOnThisScreen: GlobalStates.drawerOpen && screenScope.modelData.name === GlobalStates.drawerScreen
                 property bool mustShow: (hoverRegion.containsMouse || superShow) && !launchpadOnThisScreen
-                readonly property int desiredExclusiveZone: ((!visible) || launchpadOnThisScreen || (hideWhenFullscreen && fullscreenOnMonitor) || (Config?.options.bar.autoHide.enable && (!mustShow || !Config?.options.bar.autoHide.pushWindows))) ? 0 :
+                readonly property int desiredExclusiveZone: ((!reservationActive) || launchpadOnThisScreen || (Config?.options.bar.autoHide.enable && (!mustShow || !Config?.options.bar.autoHide.pushWindows))) ? 0 :
                     Appearance.sizes.baseBarHeight + (Config.options.bar.cornerStyle === 1 ? Appearance.sizes.hyprlandGapsOut : 0)
                 // Keep the bar fixed to the monitor edges while side panels
                 // add or remove their own exclusive zones.
