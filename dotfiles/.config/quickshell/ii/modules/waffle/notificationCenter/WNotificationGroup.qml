@@ -23,7 +23,8 @@ MouseArea {
     onClicked: mouse => {
         if (mouse.button === Qt.LeftButton && root.latest) {
             const wasPopup = root.latest.popup ?? false;
-            if (Notifications.activateNotification(root.latest.notificationId, root) && wasPopup)
+            const deferDismiss = Notifications.defersPopupDismissalOnActivate(root.latest.notificationId, false);
+            if (Notifications.activateNotification(root.latest.notificationId, root) && wasPopup && !deferDismiss)
                 Notifications.timeoutNotification(root.latest.notificationId);
         }
     }

@@ -12,6 +12,10 @@ LazyLoader {
     property Item hoverTarget
     default property Item contentItem
     property real popupBackgroundMargin: 0
+    property real contentPadding: 10
+    property real surfaceRadius: Appearance.rounding.small
+    property color surfaceColor: Appearance.m3colors.m3surfaceContainer
+    property color surfaceBorderColor: Appearance.colors.colLayer0Border
     property real horizontalOffset: 0
     property bool alignLeftToHoverTarget: false
     // Align the popup's right edge to the bar's screen edge.
@@ -65,6 +69,7 @@ LazyLoader {
 
     component: PanelWindow {
         id: popupWindow
+        screen: root.QsWindow?.window?.screen ?? Quickshell.screens[0] ?? null
         color: "transparent"
 
         anchors.left: !Config.options.bar.vertical || (Config.options.bar.vertical && !Config.options.bar.bottom)
@@ -125,7 +130,7 @@ LazyLoader {
 
         Rectangle {
             id: popupBackground
-            readonly property real margin: 10
+            readonly property real margin: root.contentPadding
             anchors {
                 fill: parent
                 leftMargin: Appearance.sizes.elevationMargin + root.popupBackgroundMargin * (!popupWindow.anchors.left)
@@ -135,12 +140,12 @@ LazyLoader {
             }
             implicitWidth: root.contentItem.implicitWidth + margin * 2
             implicitHeight: root.contentItem.implicitHeight + margin * 2
-            color: Appearance.m3colors.m3surfaceContainer
-            radius: Appearance.rounding.small
+            color: root.surfaceColor
+            radius: root.surfaceRadius
             children: [root.contentItem]
 
             border.width: 1
-            border.color: Appearance.colors.colLayer0Border
+            border.color: root.surfaceBorderColor
 
             HoverHandler {
                 enabled: root.keepOpenOnPopupHover

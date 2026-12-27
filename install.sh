@@ -30,6 +30,10 @@ SETTINGSD_DOC_DST="$HOME/.local/share/doc/ii-settingsd/README.md"
 RSYNC_EXCLUDES=(
     --exclude=__pycache__/
     --exclude=*.pyc
+    --exclude=.pytest_cache/
+    --exclude=codemap.json
+    --exclude=manifest.json
+    --exclude=credentials/
     --exclude='*.bak'
     --exclude='*.bak.*'
     --exclude='.claude/'
@@ -164,7 +168,7 @@ skipped=()
 
 # Overlay only the helpers used by the desktop and its optional timers.
 helpers=(
-    bin/ii-{brave-performance,nvme-health,recovery,shell-guard,storage-check,volume-backup}
+    bin/ii-{brave-performance,events,nvme-health,recovery,shell-guard,storage-check,volume-backup}
     share/applications/ii-brave-{performance,low-priority}.desktop
 )
 if [[ $DRY -eq 1 || $YES -eq 1 ]] || confirm "Install desktop helpers and Brave launchers into ~/.local?"; then

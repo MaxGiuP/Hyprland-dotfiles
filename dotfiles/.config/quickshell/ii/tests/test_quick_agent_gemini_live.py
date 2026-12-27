@@ -48,17 +48,18 @@ loud = struct.pack("<320h", *([16000] * 320))
 assert gl.pcm16_rms(silence) == 0.0
 assert 0.45 <= gl.pcm16_rms(loud) <= 0.52
 
-# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + 8 NON_BLOCKING tools + thinking
+# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + 9 NON_BLOCKING tools + thinking
 cfg = gl.build_live_config("Aoede", "resume-tok-123", mode="assistant", thinking_level="low")
 assert cfg.input_audio_transcription is not None
 assert cfg.output_audio_transcription is not None
 assert cfg.session_resumption.handle == "resume-tok-123"
 assert str(cfg.thinking_config.thinking_level).upper().endswith("LOW")
 decls = cfg.tools[0].function_declarations
-assert len(decls) == 8
+assert len(decls) == 9
 assert {{d.name for d in decls}} == {{
     "desktop_control",
     "open_url",
+    "browser_navigate",
     "get_pc_status",
     "inspect_screen",
     "configure_live_session",
@@ -67,6 +68,9 @@ assert {{d.name for d in decls}} == {{
     "delegate_pc_task",
 }}
 assert all(str(d.behavior).endswith("NON_BLOCKING") for d in decls)
+open_url_decl = next(d for d in decls if d.name == "open_url")
+assert "workspace" in open_url_decl.parameters.properties
+assert "new_window" in open_url_decl.parameters.properties
 assert len(cfg.tools) == 1
 
 # 2a. Verify Paid/Ultra tier automatically unlocks GoogleSearch live grounding alongside NON_BLOCKING tools
@@ -133,3 +137,87 @@ print("GEMINI_LIVE_UNIT_OK")
     )
     assert res.returncode == 0, res.stderr
     assert "GEMINI_LIVE_UNIT_OK" in res.stdout
+
+
+def test_delegate_pc_task_streams_progress_verbose_logs_and_supports_parallel_agents():
+    """Verify delegated Live Voice tasks stream live progress/verbose logs and allow concurrent agents."""
+    assert qa_auth.II_LANG_PYTHON.is_file()
+    code = f"""
+import sys, threading, time
+sys.path.insert(0, {str(AI_DIR)!r})
+import quick_agent_gemini_live as gl
+import quick_agent as qa_core
+
+emitted = []
+emit_lock = threading.Lock()
+def fake_emit(ev):
+    with emit_lock:
+        emitted.append(ev)
+
+gl.emit = fake_emit
+gl.DELEGATE_MIN_COOLDOWN_S = 0.0
+gl._notify_live_agent_finished = lambda *a, **kw: None
+qa_core.route_auto_tier = lambda prompt, allow_jev_network=True: ("coding", "fast")
+
+barrier = threading.Barrier(2, timeout=3.0)
+
+def fake_pipeline(prompt, preferred_model, conversation_id, cwd, timeout_s, max_fallbacks, on_event, auto_tier="", **kw):
+    on_event({{"type": "model_active", "model": "gemini-4-carbon-high", "label": "Gemini Carbon (High)", "provider": "agy"}})
+    on_event({{"type": "init", "conversation_id": f"conv-{{prompt[:6]}}", "model": "gemini-4-carbon-high", "label": "Gemini Carbon (High)"}})
+    barrier.wait()
+    on_event({{"type": "tool", "tool": "read_file", "label": "Reading VoiceAgentPage.qml…"}})
+    on_event({{"type": "tool", "tool": "edit_file", "label": "Editing VoiceAgentPage.qml…"}})
+    on_event({{"type": "delta", "text": "Patched sidebar progress bar and verified tests."}})
+    on_event({{
+        "type": "done",
+        "response": f"Completed {{prompt}}",
+        "conversation_id": f"conv-{{prompt[:6]}}",
+        "model": "gemini-4-carbon-high",
+        "label": "Gemini Carbon (High)",
+        "provider": "agy",
+        "duration": 1.2,
+    }})
+    return 0
+
+qa_core.execute_prompt_pipeline = fake_pipeline
+
+results = {{}}
+def worker(key, task_text):
+    results[key] = gl._delegate_pc_task_sync(task_text)
+
+t1 = threading.Thread(target=worker, args=("a", "Fix audio pipewire profile"))
+t2 = threading.Thread(target=worker, args=("b", "Fix hyprland workspace rule"))
+t1.start()
+t2.start()
+t1.join(timeout=5.0)
+t2.join(timeout=5.0)
+
+assert results["a"]["ok"] is True and results["a"].get("status") != "busy", results
+assert results["b"]["ok"] is True and results["b"].get("status") != "busy", results
+
+started = [e for e in emitted if e.get("type") == "agent_started"]
+progress = [e for e in emitted if e.get("type") == "agent_progress"]
+finished = [e for e in emitted if e.get("type") == "agent_finished"]
+assert len(started) == 2, started
+assert len(progress) >= 4, progress
+assert len(finished) == 2, finished
+
+sample_prog = progress[-1]["job"]
+assert sample_prog["progress"] > 0.1
+assert any("VoiceAgentPage.qml" in line for line in sample_prog["verboseLog"]), sample_prog["verboseLog"]
+
+snap = gl.get_delegated_agents_snapshot()
+assert len(snap) >= 2
+assert all(j["status"] == "done" for j in snap[:2])
+print("PARALLEL_DELEGATE_STREAM_OK")
+"""
+    res = subprocess.run(
+        [str(qa_auth.II_LANG_PYTHON), "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "PARALLEL_DELEGATE_STREAM_OK" in res.stdout
+

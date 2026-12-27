@@ -464,7 +464,7 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
                     StatusItem {
                         iconSource: "ollama-symbolic.svg"
                         statusText: Ai.ollamaRunning ? Translation.tr("Ollama up") : Translation.tr("Ollama down")
-                        description: Translation.tr("Local Ollama runtime status\\nAuto-refreshed every few seconds")
+                        description: Translation.tr("Local Ollama runtime status\nAuto-refreshed every few seconds")
                     }
                     StatusSeparator {}
                     StatusItem {

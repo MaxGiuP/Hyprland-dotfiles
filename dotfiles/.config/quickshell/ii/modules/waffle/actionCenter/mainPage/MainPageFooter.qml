@@ -43,7 +43,7 @@ FooterRectangle {
 
         onClicked: {
             GlobalStates.sidebarLeftOpen = false;
-            GlobalStates.openOverlayWidget("settingsMenu");
+            GlobalStates.openSettings(0);
         }
 
         contentItem: FluentIcon {

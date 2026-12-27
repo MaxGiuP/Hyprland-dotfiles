@@ -166,22 +166,108 @@ Pane {
             }
             SettingsPageLabel { color: Appearance.m3colors.m3onSurfaceVariant; text: Translation.tr("Best-effort privacy, not a security boundary. Exclusions use the foreground application at capture time, not the clipboard owner; focus changes can race. Pause/exclusions require the managed --capture watcher. Other clipboard managers, already-stored history and favourites are not cleared. Sensitive MIME hints are honoured when supplied by the watcher.") }
             SettingsPageLabel { color: Appearance.m3colors.m3error; visible: text.length > 0; text: ClipboardPrivacy.lastError; Accessible.role: Accessible.AlertMessage }
-            SettingsPageLabel { heading: true; text: Translation.tr("Private application exclusion globs") }
-            SettingsPageLabel { color: Appearance.m3colors.m3onSurfaceVariant; text: Translation.tr("One case-insensitive Hyprland application-class glob per line, e.g. *password* or org.keepassxc.*. Unknown foreground applications are excluded when this list is non-empty.") }
-            TextArea {
+            SettingsPageLabel { heading: true; text: Translation.tr("Excluded applications") }
+            SettingsPageLabel { color: Appearance.m3colors.m3onSurfaceVariant; text: Translation.tr("Clipboard items copied while these apps are focused are not saved. Unknown foreground apps are also excluded when this list is non-empty.") }
+            Item {
                 id: patterns
-                padding: 12
-                font.pixelSize: Math.round(14 * root.textScale)
-                background: FieldSurface {}
                 objectName: "exclusionPatterns"
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(96, contentHeight + 24)
-                text: (ClipboardPrivacy.preferences.excludedApps ?? []).join("\n")
-                placeholderText: "*password*\n*keepass*"
-                Accessible.name: Translation.tr("Excluded application globs")
-                wrapMode: TextEdit.Wrap
+                visible: false
+                width: 0
+                height: 0
+                property string text: (ClipboardPrivacy.preferences.excludedApps ?? []).join("\n")
+                property var items: text.split("\n").map(p => p.trim()).filter(p => p.length)
+                function addPattern(pattern) {
+                    const clean = pattern.trim()
+                    if (!clean.length) return
+                    const list = items.slice()
+                    if (list.indexOf(clean) < 0) list.push(clean)
+                    text = list.join("\n")
+                    ClipboardPrivacy.setPreference("excludedApps", list)
+                }
+                function removePattern(index) {
+                    const list = items.slice()
+                    list.splice(index, 1)
+                    text = list.join("\n")
+                    ClipboardPrivacy.setPreference("excludedApps", list)
+                }
             }
-            SettingsPageButton { highlighted: true; objectName: "saveExclusions"; text: Translation.tr("Save exclusions"); onClicked: ClipboardPrivacy.setPreference("excludedApps", patterns.text.split("\n").map(p => p.trim()).filter(p => p.length)) }
+            SettingsPageLabel {
+                visible: patterns.items.length === 0
+                color: Appearance.m3colors.m3onSurfaceVariant
+                text: Translation.tr("No excluded apps yet.")
+            }
+            Repeater {
+                model: patterns.items
+                delegate: Rectangle {
+                    id: exclRow
+                    required property string modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    implicitHeight: exclContent.implicitHeight + 12
+                    radius: 10
+                    color: Appearance.colors.colLayer2
+                    RowLayout {
+                        id: exclContent
+                        anchors { fill: parent; leftMargin: 12; rightMargin: 8; topMargin: 6; bottomMargin: 6 }
+                        spacing: 8
+                        SettingsPageLabel { Layout.fillWidth: true; text: exclRow.modelData }
+                        SettingsPageButton {
+                            text: Translation.tr("Remove")
+                            onClicked: patterns.removePattern(exclRow.index)
+                        }
+                    }
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                Repeater {
+                    model: [
+                        { label: "KeePassXC", pattern: "*keepass*" },
+                        { label: "Bitwarden", pattern: "*bitwarden*" },
+                        { label: "1Password", pattern: "*1password*" },
+                        { label: Translation.tr("Any password app"), pattern: "*password*" }
+                    ]
+                    delegate: SettingsPageButton {
+                        required property var modelData
+                        text: "+ " + modelData.label
+                        enabled: patterns.items.indexOf(modelData.pattern) < 0
+                        onClicked: patterns.addPattern(modelData.pattern)
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                TextField {
+                    id: newExclusionField
+                    Layout.fillWidth: true
+                    padding: 10
+                    font.pixelSize: Math.round(14 * root.textScale)
+                    background: FieldSurface {}
+                    placeholderText: Translation.tr("Add app name or pattern, e.g. *keepass*")
+                    Accessible.name: placeholderText
+                    onAccepted: {
+                        if (text.trim().length) {
+                            patterns.addPattern(text)
+                            text = ""
+                        }
+                    }
+                }
+                SettingsPageButton {
+                    highlighted: true
+                    objectName: "saveExclusions"
+                    text: newExclusionField.text.trim().length ? Translation.tr("Add") : Translation.tr("Save exclusions")
+                    onClicked: {
+                        if (newExclusionField.text.trim().length) {
+                            patterns.addPattern(newExclusionField.text)
+                            newExclusionField.text = ""
+                        } else {
+                            ClipboardPrivacy.setPreference("excludedApps", patterns.text.split("\n").map(p => p.trim()).filter(p => p.length))
+                        }
+                    }
+                }
+            }
             SettingsPageLabel { heading: true; text: Translation.tr("Retention (unpinned history only)") }
             SettingsPageLabel { color: Appearance.m3colors.m3onSurfaceVariant; text: Translation.tr("Zero disables a limit. Age applies only to entries captured by the managed watcher; entries of unknown age are retained. Limits run after capture or when applied below. Favourites are always preserved.") }
             GridLayout {

@@ -56,3 +56,31 @@ def test_address_and_movable_streams():
     assert g.movable_sink_input({"properties": {"application.name": "Brave", "media.name": "Playback"}})
     assert not g.movable_sink_input({"properties": {"media.name": "Combined Sound output"}})
     assert not g.movable_sink_input({"properties": {"node.dont-reconnect": "true"}})
+
+
+def test_preferred_bearer_switches_to_bredr_when_le_connect_fails(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, timeout=5.0):
+        calls.append(cmd)
+        import subprocess
+        # Device supports LE Audio UUID
+        if cmd[:3] == ["busctl", "get-property", "org.bluez"] and cmd[-1] == "UUIDs":
+            return subprocess.CompletedProcess(cmd, 0, stdout=f'as 1 "{g.BAP_ASCS_UUID}"\n', stderr="")
+        if cmd[:3] == ["busctl", "get-property", "org.bluez"] and cmd[-1] == "PreferredBearer":
+            return subprocess.CompletedProcess(cmd, 0, stdout='s "le"\n', stderr="")
+        # Simulate LE1.Connect failing authentication -> LE1.Connected stays false
+        if "org.bluez.Bearer.LE1" in cmd and cmd[-1] == "Connect":
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="Authentication failure")
+        if "org.bluez.Bearer.LE1" in cmd and cmd[-1] == "Connected":
+            return subprocess.CompletedProcess(cmd, 0, stdout="b false\n", stderr="")
+        if "org.bluez.Bearer.BREDR1" in cmd and cmd[-1] == "Connect":
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(g, "run", fake_run)
+    used_bearer = g.connect_best_bearer("/org/bluez/hci0/dev_80_99_E7_F0_7D_6F")
+    assert used_bearer == "bredr"
+    assert any("org.bluez.Bearer.BREDR1" in c and c[-1] == "Connect" for c in calls)
+    assert any(c[-3:] == ["PreferredBearer", "s", "bredr"] for c in calls)
+

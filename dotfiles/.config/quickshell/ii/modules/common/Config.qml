@@ -233,7 +233,7 @@ Singleton {
                 property string network: ""
                 property string manageUser: ""
                 property string networkEthernet: ""
-                property string taskManager: "kitty --class btop --title btop btop"
+                property string taskManager: "bash ~/.config/quickshell/ii/helpers/expansion_launcher_settings.sh ~/.config/quickshell/ii/settings.qml system-tools 0 \"\""
                 property string terminal: "kitty -1" // This is only for shell actions
                 property string update: "kitty -1 --hold=yes fish -i -c 'pkexec pacman -Syu'"
                 property string volumeMixer: `~/.config/hypr/hyprland/scripts/launch_first_available.sh "pavucontrol-qt" "pavucontrol"`
@@ -632,6 +632,7 @@ Singleton {
 
             property JsonObject sidebar: JsonObject {
                 property bool keepRightSidebarLoaded: false
+                property bool showAudioStream: true
                 property JsonObject translator: JsonObject {
                     property bool enable: false
                     property int delay: 300 // Delay before sending request. Reduces (potential) rate limits and lag.

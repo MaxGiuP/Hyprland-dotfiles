@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
 import qs
 import qs.services
 import qs.modules.common
@@ -11,6 +13,27 @@ ContentPage {
     baseWidth: 760
     property int currentSubTab: 0
     property var settingsHost: null
+
+    property var installedCursorThemes: ["Adwaita"]
+    readonly property var cursorThemeChoices: {
+        const list = root.installedCursorThemes.slice()
+        const cur = (Config.options.accessibility.cursorTheme ?? "").trim()
+        if (cur.length && list.indexOf(cur) < 0)
+            list.unshift(cur)
+        return list
+    }
+
+    Process {
+        id: cursorThemeScanner
+        running: true
+        command: ["bash", "-c", "for d in /usr/share/icons/*/cursors \"$HOME/.local/share/icons\"/*/cursors \"$HOME/.icons\"/*/cursors; do [ -d \"$d\" ] && basename \"$(dirname \"$d\")\"; done | sort -u"]
+        stdout: StdioCollector { id: cursorThemeOut }
+        onExited: {
+            const found = cursorThemeOut.text.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 0)
+            if (found.length > 0)
+                root.installedCursorThemes = found
+        }
+    }
 
     readonly property var tabs: [
         { name: Translation.tr("Vision"), icon: "visibility" },
@@ -117,20 +140,22 @@ ContentPage {
             onValueChanged: Config.options.accessibility.cursorSize = value
         }
 
-        MaterialTextField {
+        RowLayout {
             Layout.fillWidth: true
-            placeholderText: Translation.tr("XCursor theme")
-            text: Config.options.accessibility.cursorTheme
-            onEditingFinished: {
-                const nextTheme = text.trim()
-                if (nextTheme.length > 0)
-                    Config.options.accessibility.cursorTheme = nextTheme
+            spacing: 10
+            MaterialSymbol { text: "arrow_selector_tool"; iconSize: 19; color: Appearance.colors.colOnLayer1 }
+            StyledText { Layout.fillWidth: true; text: Translation.tr("Cursor theme"); color: Appearance.colors.colOnLayer1 }
+            StyledComboBox {
+                Layout.preferredWidth: 260
+                model: root.cursorThemeChoices
+                currentIndex: Math.max(0, root.cursorThemeChoices.indexOf((Config.options.accessibility.cursorTheme ?? "").trim()))
+                onActivated: index => Config.options.accessibility.cursorTheme = root.cursorThemeChoices[index]
             }
         }
 
         StyledText {
             Layout.fillWidth: true
-            text: Translation.tr("Cursor changes are sent directly to Hyprland and restored from config.json when the shell starts.")
+            text: Translation.tr("Cursor changes are sent directly to Hyprland and restored automatically when the shell starts.")
             color: Appearance.m3colors.m3onSurfaceVariant
             font.pixelSize: Appearance.font.pixelSize.small
             wrapMode: Text.Wrap

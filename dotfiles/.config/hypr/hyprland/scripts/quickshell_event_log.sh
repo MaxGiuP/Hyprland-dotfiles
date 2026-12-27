@@ -9,6 +9,61 @@ set -u
 # several helper processes, so keep the normal start/reload path effectively
 # free and enable tracing explicitly when investigating a restart loop.
 [ "${QS_EVENT_LOG_DISABLE:-0}" != 1 ] || exit 0
+
+event="${1:-unknown}"
+if [ "$#" -gt 0 ]; then
+  shift
+fi
+
+# Always-on <1ms structured JSONL breadcrumb for ii-events (catches LimitCORE=0 crashes).
+# Avoids ps/pgrep/systemctl calls on normal start/reload paths.
+BREADCRUMB_DIR="${II_EVENTS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ii-events}"
+BREADCRUMB_FILE="$BREADCRUMB_DIR/breadcrumbs.jsonl"
+BREADCRUMB_MAX_BYTES="${II_EVENTS_BREADCRUMB_MAX_BYTES:-262144}"
+
+json_esc() {
+  printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g' | cut -c 1-240
+}
+
+(
+  umask 077
+  [ -d "$BREADCRUMB_DIR" ] || mkdir -p -m 700 "$BREADCRUMB_DIR" 2>/dev/null || exit 0
+  if [ -f "$BREADCRUMB_FILE" ]; then
+    bc_size="$(wc -c <"$BREADCRUMB_FILE" 2>/dev/null || printf '0')"
+    case "$bc_size" in
+      *[!0-9]*|"") bc_size=0 ;;
+    esac
+    if [ "$bc_size" -gt "$BREADCRUMB_MAX_BYTES" ]; then
+      mv "$BREADCRUMB_FILE" "$BREADCRUMB_FILE.1" 2>/dev/null || true
+    fi
+  fi
+  printf '{"ts":"%s","event":"%s","args":"%s","service_result":"%s","exit_code":"%s","exit_status":"%s","invocation_id":"%s","qs_config":"%s","hypr_sig":"%s","pid":%s,"ppid":%s}\n' \
+    "$(date '+%Y-%m-%dT%H:%M:%S%z')" \
+    "$(json_esc "$event")" \
+    "$(json_esc "$*")" \
+    "$(json_esc "${SERVICE_RESULT:-}")" \
+    "$(json_esc "${EXIT_CODE:-}")" \
+    "$(json_esc "${EXIT_STATUS:-}")" \
+    "$(json_esc "${INVOCATION_ID:-}")" \
+    "$(json_esc "${QS_CONFIG:-}")" \
+    "$(json_esc "${HYPRLAND_INSTANCE_SIGNATURE:-}")" \
+    "$$" \
+    "${PPID:-0}" >>"$BREADCRUMB_FILE" 2>/dev/null || true
+) || true
+
+# On abnormal quickshell.service stop, immediately trigger a non-blocking snapshot
+# so pre-crash journal and Hyprland logs are captured before anything rotates.
+if [ "$event" = "service-stop-post" ]; then
+  if [ "${SERVICE_RESULT:-success}" != "success" ] \
+      || [ "${EXIT_CODE:-}" = "killed" ] \
+      || [ "${EXIT_CODE:-}" = "dumped" ]; then
+    systemctl --user start --no-block ii-events.service >/dev/null 2>&1 || true
+  fi
+fi
+
+# Detailed process/systemd snapshots are diagnostic-only. They fan out into
+# several helper processes, so keep the normal start/reload path effectively
+# free and enable tracing explicitly when investigating a restart loop.
 [ "${QS_TRACE_RESTARTS:-0}" = 1 ] || exit 0
 
 LOG_DIR="${QS_DEBUG_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/quickshell-debug}"
@@ -25,11 +80,6 @@ if [ -f "$LOG_FILE" ]; then
   if [ "$size" -gt "$MAX_BYTES" ]; then
     mv "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null || true
   fi
-fi
-
-event="${1:-unknown}"
-if [ "$#" -gt 0 ]; then
-  shift
 fi
 
 trim_lines() {

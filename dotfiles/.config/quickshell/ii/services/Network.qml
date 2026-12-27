@@ -90,6 +90,18 @@ Singleton {
         ]);
     }
 
+    function renewEthernetDevice(device): void {
+        if (!device || !device.available || ethernetActionProc.running)
+            return;
+
+        root.ethernetActionDevice = device.device;
+        if (device.connection && device.connection.length > 0) {
+            ethernetActionProc.exec(["nmcli", "connection", "up", device.connection]);
+        } else {
+            ethernetActionProc.exec(["nmcli", "device", "connect", device.device]);
+        }
+    }
+
     function rescanWifi(): void {
         if (rescanProcess.running)
             return;
@@ -241,8 +253,27 @@ Singleton {
         const wifiEnabled = general[0] === "enabled";
         const connectivity = general[1] || "none";
 
+        const ethDetailMap = new Map();
+        const ethRows = root.snapshotSection(
+            output, "__II_ETH__", "__II_WIFI__"
+        ).split("\n").filter(line => line.length > 0);
+        for (const row of ethRows) {
+            const cols = row.split("\t");
+            if (cols.length >= 2 && cols[0]) {
+                ethDetailMap.set(cols[0], {
+                    ip4: cols[1] || "",
+                    gateway: cols[2] || "",
+                    dns: cols[3] || "",
+                    mac: cols[4] || "",
+                    speed: parseInt(cols[5] || "0") || 0,
+                    duplex: cols[6] || "",
+                    carrier: cols[7] === "1"
+                });
+            }
+        }
+
         const deviceRows = root.snapshotSection(
-            output, "__II_DEVICES__", "__II_WIFI__"
+            output, "__II_DEVICES__", "__II_ETH__"
         ).split("\n").filter(line => line.length > 0).map(line => root.splitEscapedFields(line));
         let hasEthernet = false;
         let hasWifi = false;
@@ -257,15 +288,25 @@ Singleton {
             const state = fields[2] || "unknown";
             const connection = (fields[3] || "").replace(/^--$/, "");
             if (type === "ethernet") {
+                if (device.startsWith("veth") && state === "unmanaged")
+                    continue;
                 const connected = state.startsWith("connected");
                 hasEthernet = hasEthernet || connected;
+                const details = ethDetailMap.get(device) || {};
                 ethernetDevices.push({
                     device,
                     state,
                     connection,
                     connected,
                     connecting: state.startsWith("connecting"),
-                    available: state !== "unmanaged" && state !== "unavailable"
+                    available: state !== "unmanaged" && state !== "unavailable",
+                    ip4: details.ip4 || "",
+                    gateway: details.gateway || "",
+                    dns: details.dns || "",
+                    mac: details.mac || "",
+                    speed: details.speed || 0,
+                    duplex: details.duplex || "",
+                    carrier: details.carrier ?? connected
                 });
             } else if (type === "wifi") {
                 const connected = state.startsWith("connected");
@@ -398,6 +439,17 @@ Singleton {
             + "nmcli -t -f WIFI,CONNECTIVITY general; "
             + "printf '__II_DEVICES__\\n'; "
             + "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION,CON-PATH device status; "
+            + "printf '__II_ETH__\\n'; "
+            + "for d in $(nmcli -t -f DEVICE,TYPE,STATE device status | awk -F: '$2==\"ethernet\" && !($1 ~ /^veth/ && $3==\"unmanaged\") {print $1}'); do "
+            + "  ip4=$(nmcli -g IP4.ADDRESS device show \"$d\" 2>/dev/null | head -n1); "
+            + "  gw=$(nmcli -g IP4.GATEWAY device show \"$d\" 2>/dev/null | head -n1); "
+            + "  dns=$(nmcli -g IP4.DNS device show \"$d\" 2>/dev/null | paste -sd ',' -); "
+            + "  mac=$(nmcli -g GENERAL.HWADDR device show \"$d\" 2>/dev/null | head -n1 | sed 's/\\\\:/:/g'); "
+            + "  spd=$(cat \"/sys/class/net/$d/speed\" 2>/dev/null || echo 0); "
+            + "  dup=$(cat \"/sys/class/net/$d/duplex\" 2>/dev/null || echo ''); "
+            + "  car=$(cat \"/sys/class/net/$d/carrier\" 2>/dev/null || echo 0); "
+            + "  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$d\" \"$ip4\" \"$gw\" \"$dns\" \"$mac\" \"$spd\" \"$dup\" \"$car\"; "
+            + "done; "
             + "printf '__II_WIFI__\\n'; "
             + "nmcli -g ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY,DEVICE device wifi list --rescan no"
         ]
@@ -408,9 +460,10 @@ Singleton {
             const output = statusSnapshotCollector.text;
             const generalMarker = output.indexOf("__II_GENERAL__\n");
             const devicesMarker = output.indexOf("__II_DEVICES__\n");
+            const ethMarker = output.indexOf("__II_ETH__\n");
             const wifiMarker = output.indexOf("__II_WIFI__\n");
             if (exitCode === 0 && generalMarker === 0
-                    && devicesMarker > generalMarker && wifiMarker > devicesMarker)
+                    && devicesMarker > generalMarker && ethMarker > devicesMarker && wifiMarker > ethMarker)
                 root.applyStatusSnapshot(output);
             if (root.statusRefreshQueued)
                 statusRefreshDebounce.restart();

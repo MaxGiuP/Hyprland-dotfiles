@@ -15,6 +15,7 @@ import Quickshell.Io
 Item {
     id: root
     property bool borderless: Config.options.bar.borderless
+    property bool barHideOnly: false
     implicitWidth: rowLayout.implicitWidth + rowLayout.spacing * 2
     implicitHeight: rowLayout.implicitHeight
 
@@ -63,7 +64,7 @@ Item {
 
         CircleUtilButton {
             id: utilitiesButton
-            visible: root.groupUtilities
+            visible: !root.barHideOnly && root.groupUtilities
             Accessible.name: Translation.tr("Utilities")
             onClicked: utilitiesPopup.expanded = !utilitiesPopup.expanded
             MaterialSymbol {
@@ -75,8 +76,8 @@ Item {
         }
 
         Loader {
-            active: Config.options.bar.utilButtons.showUpdates
-            visible: Config.options.bar.utilButtons.showUpdates
+            active: !root.barHideOnly && Config.options.bar.utilButtons.showUpdates
+            visible: active
             sourceComponent: Item {
                 id: updateWrap
                 clip: false
@@ -142,8 +143,8 @@ Item {
         }
 
         Loader {
-            active: Config.options.bar.utilButtons.showScreenSnip
-            visible: Config.options.bar.utilButtons.showScreenSnip
+            active: !root.barHideOnly && Config.options.bar.utilButtons.showScreenSnip
+            visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "region", "screenshot"])
@@ -158,8 +159,8 @@ Item {
         }
 
         Loader {
-            active: Config.options.bar.utilButtons.showScreenRecord
-            visible: Config.options.bar.utilButtons.showScreenRecord
+            active: !root.barHideOnly && Config.options.bar.utilButtons.showScreenRecord
+            visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: Quickshell.execDetached([Directories.recordScriptPath])
@@ -174,7 +175,7 @@ Item {
         }
 
         Loader {
-            active: !root.groupUtilities && Config.options.bar.utilButtons.showColorPicker
+            active: !root.barHideOnly && !root.groupUtilities && Config.options.bar.utilButtons.showColorPicker
             visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
@@ -190,7 +191,7 @@ Item {
         }
 
         Loader {
-            active: !root.groupUtilities && Config.options.bar.utilButtons.showWallpaperPicker
+            active: !root.barHideOnly && !root.groupUtilities && Config.options.bar.utilButtons.showWallpaperPicker
             visible: active
             sourceComponent: CircleUtilButton {
                 id: wallpaperButton
@@ -213,7 +214,7 @@ Item {
         }
 
         Loader {
-            active: !root.groupUtilities && Config.options.bar.utilButtons.showKeyboardToggle
+            active: !root.barHideOnly && !root.groupUtilities && Config.options.bar.utilButtons.showKeyboardToggle
             visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
@@ -229,8 +230,8 @@ Item {
         }
 
         Loader {
-            active: Config.options.bar.utilButtons.showMicToggle
-            visible: Config.options.bar.utilButtons.showMicToggle
+            active: !root.barHideOnly && Config.options.bar.utilButtons.showMicToggle
+            visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_SOURCE@", "toggle"])
@@ -245,8 +246,8 @@ Item {
         }
 
         Loader {
-            active: Config.options.bar.utilButtons.showDarkModeToggle
-            visible: Config.options.bar.utilButtons.showDarkModeToggle
+            active: !root.barHideOnly && Config.options.bar.utilButtons.showDarkModeToggle
+            visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: event => {
@@ -267,8 +268,8 @@ Item {
         }
 
         Loader {
-            active: Config.options.bar.utilButtons.showPerformanceProfileToggle
-            visible: Config.options.bar.utilButtons.showPerformanceProfileToggle
+            active: !root.barHideOnly && Config.options.bar.utilButtons.showPerformanceProfileToggle
+            visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: event => {
@@ -300,7 +301,7 @@ Item {
         }
 
         Loader {
-            active: Config.options.bar.utilButtons.showKeyboardLayoutSwitcher && HyprlandXkb.layoutCodes.length > 1
+            active: !root.barHideOnly && Config.options.bar.utilButtons.showKeyboardLayoutSwitcher && HyprlandXkb.layoutCodes.length > 1
             visible: active
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material as MaterialStyle
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -349,10 +350,18 @@ ContentPage {
         modal: true
         focus: true
         closePolicy: Popup.CloseOnEscape
+        MaterialStyle.Material.theme: Appearance.m3colors.darkmode ? MaterialStyle.Material.Dark : MaterialStyle.Material.Light
+        MaterialStyle.Material.accent: Appearance.colors.colPrimary
+        MaterialStyle.Material.background: Appearance.m3colors.m3surfaceContainerHigh
+        palette.window: Appearance.m3colors.m3surfaceContainerHigh
+        palette.windowText: Appearance.m3colors.m3onSurface
+        palette.text: Appearance.m3colors.m3onSurface
+        palette.button: Appearance.m3colors.m3surfaceContainerHighest
+        palette.buttonText: Appearance.m3colors.m3onSurface
         onRejected: root.respondToMonitorPreview(false)
         background: Rectangle {
             radius: Appearance.rounding.normal ?? 16
-            color: Appearance.colors.colLayer1
+            color: Appearance.m3colors.m3surfaceContainerHigh
             border.width: 1
             border.color: Appearance.colors.colOutlineVariant
         }
@@ -811,20 +820,54 @@ ContentPage {
             onValueChanged: Config.options.light.night.colorTemperature = value
         }
 
-        MaterialTextArea {
+        RowLayout {
             Layout.fillWidth: true
-            placeholderText: Translation.tr("Night light start time (HH:mm)")
-            text: Config.options.light.night.from
-            wrapMode: TextEdit.NoWrap
-            onTextChanged: Config.options.light.night.from = text
+            spacing: 10
+            readonly property var timeSlots: {
+                const slots = []
+                for (let h = 0; h < 24; h++) {
+                    const hh = h < 10 ? "0" + h : "" + h
+                    slots.push(hh + ":00")
+                    slots.push(hh + ":30")
+                }
+                const cur = (Config.options.light.night.from ?? "").trim()
+                if (cur.length && slots.indexOf(cur) < 0)
+                    slots.unshift(cur)
+                return slots
+            }
+            MaterialSymbol { text: "bedtime"; iconSize: 19; color: Appearance.colors.colOnLayer1 }
+            StyledText { Layout.fillWidth: true; text: Translation.tr("Night light start time"); color: Appearance.colors.colOnLayer1 }
+            StyledComboBox {
+                Layout.preferredWidth: 120
+                model: parent.timeSlots
+                currentIndex: Math.max(0, parent.timeSlots.indexOf((Config.options.light.night.from ?? "").trim()))
+                onActivated: index => Config.options.light.night.from = parent.timeSlots[index]
+            }
         }
 
-        MaterialTextArea {
+        RowLayout {
             Layout.fillWidth: true
-            placeholderText: Translation.tr("Night light end time (HH:mm)")
-            text: Config.options.light.night.to
-            wrapMode: TextEdit.NoWrap
-            onTextChanged: Config.options.light.night.to = text
+            spacing: 10
+            readonly property var timeSlots: {
+                const slots = []
+                for (let h = 0; h < 24; h++) {
+                    const hh = h < 10 ? "0" + h : "" + h
+                    slots.push(hh + ":00")
+                    slots.push(hh + ":30")
+                }
+                const cur = (Config.options.light.night.to ?? "").trim()
+                if (cur.length && slots.indexOf(cur) < 0)
+                    slots.unshift(cur)
+                return slots
+            }
+            MaterialSymbol { text: "wb_sunny"; iconSize: 19; color: Appearance.colors.colOnLayer1 }
+            StyledText { Layout.fillWidth: true; text: Translation.tr("Night light end time"); color: Appearance.colors.colOnLayer1 }
+            StyledComboBox {
+                Layout.preferredWidth: 120
+                model: parent.timeSlots
+                currentIndex: Math.max(0, parent.timeSlots.indexOf((Config.options.light.night.to ?? "").trim()))
+                onActivated: index => Config.options.light.night.to = parent.timeSlots[index]
+            }
         }
 
         ConfigSwitch {

@@ -1609,8 +1609,16 @@ Item {
                                                 MouseArea {
                                                     anchors.fill: parent
                                                     hoverEnabled: true
+                                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                                                     cursorShape: Qt.PointingHandCursor
-                                                    onClicked: parent.expanded = !parent.expanded
+                                                    onClicked: mouse => {
+                                                        if (mouse.button === Qt.RightButton) {
+                                                            phoneNotifCard.expanded = !phoneNotifCard.expanded;
+                                                            return;
+                                                        }
+                                                        if (!Notifications.activatePhoneNotificationPayload(phoneNotifCard.notif, phoneNotifCard))
+                                                            phoneNotifCard.expanded = !phoneNotifCard.expanded;
+                                                    }
                                                 }
 
                                                 ColumnLayout {
@@ -1632,14 +1640,22 @@ Item {
                                                             elide: Text.ElideRight
                                                         }
 
-                                                        MaterialSymbol {
+                                                        MouseArea {
                                                             visible: (notif.text ?? (notif.ticker ?? "")).length > 0
-                                                            text: "expand_more"
-                                                            iconSize: 13
-                                                            color: Appearance.colors.colSubtext
-                                                            rotation: expanded ? 180 : 0
-                                                            Behavior on rotation {
-                                                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                                            implicitWidth: 18
+                                                            implicitHeight: 18
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: phoneNotifCard.expanded = !phoneNotifCard.expanded
+
+                                                            MaterialSymbol {
+                                                                anchors.centerIn: parent
+                                                                text: "expand_more"
+                                                                iconSize: 13
+                                                                color: Appearance.colors.colSubtext
+                                                                rotation: phoneNotifCard.expanded ? 180 : 0
+                                                                Behavior on rotation {
+                                                                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                                                }
                                                             }
                                                         }
                                                     }

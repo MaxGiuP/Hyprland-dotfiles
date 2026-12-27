@@ -14,9 +14,12 @@ Rectangle {
     readonly property alias imageStatus: wallpaper.status
     readonly property bool imageReady: wallpaper.status === Image.Ready
     readonly property bool compact: width < 350
+    readonly property color scrimBase: Appearance.m3colors.m3scrim ?? Appearance.colors.colLayer0
+    readonly property color heroInk: Appearance.m3colors.m3primaryFixed ?? Appearance.colors.colOnLayer0
+    readonly property color heroAccentInk: Appearance.m3colors.m3primaryFixedDim ?? Appearance.colors.colPrimary
     implicitHeight: Math.max(102, heading.implicitHeight + 30)
-    radius: 18
-    color: "#225269"
+    radius: Appearance.rounding.normal ?? 18
+    color: Appearance.m3colors.m3primaryContainer ?? Appearance.colors.colLayer1
     layer.enabled: true
     layer.effect: OpacityMask {
         maskSource: Rectangle { width: root.width; height: root.height; radius: root.radius }
@@ -37,9 +40,9 @@ Rectangle {
         anchors.fill: parent
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: "#de0e2134" }
-            GradientStop { position: 0.46; color: "#a5112940" }
-            GradientStop { position: 1; color: "#28102b43" }
+            GradientStop { position: 0; color: Qt.alpha(root.scrimBase, 0.84) }
+            GradientStop { position: 0.46; color: Qt.alpha(root.scrimBase, 0.62) }
+            GradientStop { position: 1; color: Qt.alpha(root.scrimBase, 0.18) }
         }
     }
     ColumnLayout {
@@ -55,7 +58,7 @@ Rectangle {
             text: root.weekday
             font.pixelSize: 15
             font.weight: Font.Medium
-            color: "#e2efff"
+            color: root.heroInk
             elide: Text.ElideRight
         }
         StyledText {
@@ -64,7 +67,7 @@ Rectangle {
             text: root.dateText
             font.pixelSize: root.compact ? 22 : 29
             font.weight: Font.DemiBold
-            color: "white"
+            color: root.heroInk
             wrapMode: Text.Wrap
         }
     }
@@ -76,10 +79,10 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: controls.implicitWidth + 6
         height: 44
-        radius: 22
-        color: "#cd102536"
+        radius: Appearance.rounding.full ?? 22
+        color: Qt.alpha(Appearance.m3colors.m3surfaceContainer ?? Appearance.colors.colLayer1, 0.82)
         border.width: 1
-        border.color: "#44ffffff"
+        border.color: Qt.alpha(Appearance.m3colors.m3outlineVariant ?? Appearance.colors.colOutlineVariant, 0.65)
         RowLayout {
             id: controls
             anchors.centerIn: parent
@@ -89,7 +92,7 @@ Rectangle {
                 actionStyle: "text"
                 horizontalPadding: 8
                 implicitHeight: 38
-                colBackgroundHover: "#33ffffff"
+                colBackgroundHover: Qt.alpha(root.heroInk, 0.20)
                 buttonText: TimerService.countdownRunning ? Translation.tr("Pause") : Translation.tr("Start")
                 Accessible.name: buttonText + " " + remaining.text
                 contentItem: RowLayout {
@@ -97,13 +100,13 @@ Rectangle {
                     MaterialSymbol {
                         iconSize: 22
                         text: TimerService.countdownRunning ? "pause" : "play_arrow"
-                        color: "#b7efff"
+                        color: root.heroAccentInk
                     }
                     StyledText {
                         id: remaining
                         text: Math.floor(TimerService.countdownSecondsLeft / 60) + ":" +
                             (TimerService.countdownSecondsLeft % 60).toString().padStart(2, "0")
-                        color: "white"
+                        color: root.heroInk
                         font.pixelSize: 16
                         font.weight: Font.DemiBold
                     }
@@ -115,12 +118,12 @@ Rectangle {
                 implicitHeight: 36
                 implicitWidth: 34
                 iconOnly: true
-                colBackgroundHover: "#33ffffff"
+                colBackgroundHover: Qt.alpha(root.heroInk, 0.20)
                 buttonText: Translation.tr("Reset")
                 contentItem: MaterialSymbol {
                     iconSize: 18
                     text: "restart_alt"
-                    color: "white"
+                    color: root.heroInk
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }

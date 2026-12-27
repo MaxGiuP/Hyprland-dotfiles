@@ -57,7 +57,7 @@
         "manageUser": "",
         "network": "",
         "networkEthernet": "",
-        "taskManager": "kitty --class btop --title btop btop",
+        "taskManager": "bash ~/.config/quickshell/ii/helpers/expansion_launcher_settings.sh ~/.config/quickshell/ii/settings.qml system-tools 0 \"\"",
         "terminal": "kitty -1",
         "update": "kitty -1 --hold=yes fish -i -c 'pkexec pacman -Syu'",
         "volumeMixer": "~/.config/hypr/hyprland/scripts/launch_first_available.sh \"pavucontrol-qt\" \"pavucontrol\""
@@ -93,9 +93,9 @@
             "widgetsFactor": 1.2,
             "workspaceZoom": 1.1
         },
-        "thumbnailPath": "/home/linmax/Pictures/Wallpapers/dynamic-system/night/night-rain-neon-01.jpg",
+        "thumbnailPath": "/home/linmax/Pictures/Wallpapers/dynamic-system/night/04-dark-night.png",
         "wallpaperMode": "dynamic",
-        "wallpaperPath": "/home/linmax/Pictures/Wallpapers/dynamic-system/night/night-rain-neon-01.jpg",
+        "wallpaperPath": "/home/linmax/Pictures/Wallpapers/dynamic-system/night/04-dark-night.png",
         "widgets": {
             "clock": {
                 "cookie": {
@@ -268,14 +268,14 @@
                     {
                         "mode": "1920x1080@60.00",
                         "output": "HDMI-A-1",
-                        "position": "0x260",
+                        "position": "2560x0",
                         "scale": 1,
-                        "transform": 0
+                        "transform": 1
                     },
                     {
                         "mode": "2560x1440@165.00",
                         "output": "DP-1",
-                        "position": "1920x0",
+                        "position": "0x0",
                         "scale": 1,
                         "transform": 0
                     }
@@ -565,6 +565,7 @@
             },
             "style": "android"
         },
+        "showAudioStream": true,
         "translator": {
             "delay": 300,
             "enable": true

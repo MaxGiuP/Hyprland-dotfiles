@@ -64,11 +64,11 @@ T.AbstractButton {
                 visible: root.badgeCount > 0
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.rightMargin: 4
-                anchors.topMargin: 1
-                implicitWidth: Math.max(15, badgeTxt.implicitWidth + 6)
-                implicitHeight: 15
-                radius: 7.5
+                anchors.rightMargin: 2
+                anchors.topMargin: 0
+                implicitWidth: Math.max(22, badgeTxt.implicitWidth + 8)
+                implicitHeight: 22
+                radius: 11
                 color: root.badgeHighlight
                     ? (Appearance.m3colors.darkmode ? "#4ade80" : "#15803d")
                     : Appearance.colors.colPrimary
@@ -77,7 +77,7 @@ T.AbstractButton {
                     id: badgeTxt
                     anchors.centerIn: parent
                     text: root.badgeCount > 9 ? "9+" : `${root.badgeCount}`
-                    font.pixelSize: 9
+                    font.pixelSize: Appearance.font.pixelSize.small
                     font.weight: Font.Bold
                     color: root.badgeHighlight
                         ? (Appearance.m3colors.darkmode ? "#052e16" : "#ffffff")
@@ -89,7 +89,7 @@ T.AbstractButton {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             text: root.buttonText
-            font.pixelSize: 12
+            font.pixelSize: Appearance.font.pixelSize.small
             font.weight: root.selected ? Font.DemiBold : Font.Medium
             color: root.selected ? (root.horizontal ? Appearance.colors.colOnSecondaryContainer : Appearance.m3colors.m3onSurface) : Appearance.m3colors.m3onSurfaceVariant
             horizontalAlignment: Text.AlignHCenter

@@ -61,8 +61,16 @@ local notificationActivationToken = ""
 local notificationActivatedToken = ""
 
 local function resolveWindowByAddress(target)
-    if type(target) == "table" and target.address then
-        return target
+    -- Event callbacks (e.g. window.urgent) hand us an HL.Window *userdata*, not a
+    -- table. tostring() on it yields "HL.Window(0x...)", which never matches an
+    -- address, so read .address from any non-string object first.
+    local kind = type(target)
+    if kind == "table" or kind == "userdata" then
+        local ok, objAddr = pcall(function() return target.address end)
+        if not ok or objAddr == nil or tostring(objAddr) == "" then
+            return nil
+        end
+        target = tostring(objAddr)
     end
     local addr = tostring(target or ""):lower()
     if addr == "" then
@@ -106,6 +114,9 @@ end
 
 function _G.notification_focus_window(target)
     local window = resolveWindowByAddress(target)
+    if not window and type(target) ~= "string" then
+        return false
+    end
     local addr = window and tostring(window.address) or tostring(target or "")
     if addr == "" then
         return false
@@ -142,6 +153,10 @@ function _G.notification_activation_grant(seconds, token)
         duration = 3
     end
     notificationActivationToken = tostring(token or "")
+    -- Quickshell's grant counter restarts at 1 on every shell restart while this
+    -- Lua state persists. Clear the previous activation so a stale token from an
+    -- older shell generation can never suppress the focus fallback for a new click.
+    notificationActivatedToken = ""
     notificationActivationUntil = os.time() + math.ceil(duration)
 end
 
@@ -1040,7 +1055,10 @@ layer_rule({
     match = {
         namespace = [[quickshell:sidebarLeft]],
     },
-    animation = [[slide left]],
+    -- Quickshell animates the left sidebar itself (PanelTransition in
+    -- SidebarLeft.qml). A second compositor slide on the same layer made the
+    -- two curves fight and the reveal stutter, so the layer maps instantly.
+    no_anim = true,
 })
 layer_rule({
     match = {

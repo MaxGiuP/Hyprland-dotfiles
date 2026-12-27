@@ -2,14 +2,16 @@
 // Keep an unqualified "code" limited to a heading or "your code" wording.
 const label = "(?:" + [
     /otp|[2m]fa|one[- ]time (?:password|passcode|pin|code)|passcode/,
-    /(?:verification|confirmation|authentication|security|login|sign[- ]?in|access|auth|two[- ]factor|password reset) code/,
+    /(?:verification|confirmation|authentication|security|login|sign[- ]?in|access|auth|two[- ](?:factor|step)|temporary|password reset) (?:code|pin|passcode)/,
     /(?:apple id|steam guard|whatsapp|telegram|signal|google) code/,
-    /codice (?:di (?:verifica|accesso|sicurezza|conferma|autenticazione)|monouso)/,
-    /(?:bestätigungs|sicherheits|anmelde|verifizierungs|einmal|zugangs|login)[- ]?code|einmalpasswort/,
-    /code de (?:vérification|sécurité|connexion)|código de (?:verificación|seguridad|acceso)/
+    /codice (?:(?:di )?(?:verifica|accesso|sicurezza|conferma|autenticazione)|monouso)/,
+    /(?:bestätigungs|sicherheits|anmelde|verifizierungs|einmal|zugangs|login)[- ]?(?:code|pin)|einmalpasswort/,
+    /code de (?:vérification|sécurité|connexion|confirmation)|código de (?:verificación|seguridad|acceso|confirmación)/
 ].map(pattern => pattern.source).join("|") + ")"
 
-const beforeCode = new RegExp("(?:\\b" + label
+const serviceQualifier = "(?:\\s+(?:(?:for|per|für|pour|para)\\s+)?(?!(?:failed|error|expired|expires|invalid|ending|scaduto|fehlgeschlagen|ungültig)\\b)[A-Za-z][\\w.+-]{1,24})?"
+
+const beforeCode = new RegExp("(?:\\b" + label + serviceQualifier
     + "|\\b(?:your code|(?:il|tuo) codice|dein code|ihr code)|(?:^|[.!?:\\n]) *(?:code|codice))$", "i")
 const afterCode = new RegExp("^ (?:is (?:your |the )?|ist (?:dein |ihr )?|è (?:il tuo |il )?|est (?:votre |le )?|es (?:tu |el )?)"
     + "(?:(?:[\\w-]+ ){0,2}" + label + "|code|codice)\\b", "i")

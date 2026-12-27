@@ -37,6 +37,7 @@ Item { // Bar content region
 
     // NEW: hide media + active window on narrow screens
     readonly property bool hideLeftHeavy: !!screen && screen.width < 1920
+    readonly property bool compactBar: root.useShortenedForm > 0
 
 
     component VerticalBarSeparator: Rectangle {
@@ -191,7 +192,16 @@ Item { // Bar content region
             bottom: parent.bottom
         }
         width: centerSectionRow.implicitWidth + groupPadding * 2
-        x: (parent?.width ?? 0) / 2 - (centerSectionRow.x + workspacesWidget.x + workspacesWidget.width / 2)
+        x: {
+            if (root.compactBar) {
+                const leftEnd = Appearance.rounding.screenRounding + leftSidebarButton.implicitWidth
+                const rightStart = (parent?.width ?? 0) - rightSidebarButton.implicitWidth - Appearance.rounding.screenRounding
+                const minX = leftEnd + 8
+                const maxX = Math.max(minX, rightStart - width - 8)
+                return Math.max(minX, Math.min(maxX, leftEnd + (rightStart - leftEnd - width) / 2))
+            }
+            return (parent?.width ?? 0) / 2 - (centerSectionRow.x + workspacesWidget.x + workspacesWidget.width / 2)
+        }
 
         Rectangle {
             anchors {
@@ -217,6 +227,7 @@ Item { // Bar content region
 
             Resources {
                 alwaysShowAllResources: root.useShortenedForm === 2
+                compact: root.compactBar
                 Layout.alignment: Qt.AlignVCenter
                 Layout.rightMargin: 6
             }
@@ -239,7 +250,8 @@ Item { // Bar content region
             }
 
             UtilButtons {
-                visible: (Config.options.bar.verbose && root.useShortenedForm === 0)
+                visible: Config.options.bar.verbose && (root.useShortenedForm === 0 || (root.compactBar && Config.options.bar.utilButtons.showBarHideToggle))
+                barHideOnly: root.compactBar
                 Layout.alignment: Qt.AlignVCenter
             }
 

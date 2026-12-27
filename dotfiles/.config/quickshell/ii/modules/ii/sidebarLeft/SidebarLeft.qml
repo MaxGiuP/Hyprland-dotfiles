@@ -15,6 +15,7 @@ Scope {
     property bool pin: false
     property bool detach: false
     property bool extend: false
+    property bool releasingKeyboardFocus: false
     property real sidebarWidth: root.extend ? Appearance.sizes.sidebarWidthExtended : Appearance.sizes.sidebarWidth
     property Item sidebarContent: null
     property var calculatorState: null
@@ -144,6 +145,18 @@ Scope {
         }
     }
 
+    function releaseFocus() {
+        root.releasingKeyboardFocus = true;
+        keyboardFocusReleaseTimer.restart();
+        const windows = Object.values(root.panelWindowsByScreen || {});
+        for (let i = 0; i < windows.length; ++i) {
+            if (windows[i])
+                GlobalFocusGrab.removeDismissable(windows[i]);
+        }
+        if (root.sidebarContent)
+            root.sidebarContent.focus = false;
+    }
+
     function closeSidebar() {
         root.schedulePinnedReservationClear(root.pinnedScreenName);
         root.pin = false;
@@ -257,6 +270,13 @@ Scope {
     }
 
     Timer {
+        id: keyboardFocusReleaseTimer
+        interval: 90
+        repeat: false
+        onTriggered: root.releasingKeyboardFocus = false
+    }
+
+    Timer {
         id: reservationReleaseTimer
         interval: Appearance.reduceMotion ? 0 : 140
         repeat: false
@@ -270,7 +290,10 @@ Scope {
 
     Timer {
         id: sidebarContentReleaseTimer
-        interval: 350
+        // Rebuilding the whole sidebar tree on every open stalled the first
+        // frames of the slide-in. Keep it warm for a while after closing; it
+        // stops rendering and polling as soon as the panel unmaps anyway.
+        interval: 300000
         repeat: false
         onTriggered: root.releaseSidebarContent()
     }
@@ -396,7 +419,7 @@ Scope {
                         return;
                     }
 
-                    if (screenScope.flyoutOpen)
+                    if (screenScope.flyoutOpen && !QuickAgent.liveVoiceActive)
                         GlobalFocusGrab.addDismissable(panelWindow);
                 }
 
@@ -416,7 +439,7 @@ Scope {
                 implicitHeight: screen?.height ?? 2160
                 WlrLayershell.namespace: "quickshell:sidebarLeft"
                 WlrLayershell.layer: WlrLayer.Top
-                WlrLayershell.keyboardFocus: reveal.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+                WlrLayershell.keyboardFocus: (reveal.open && !root.releasingKeyboardFocus) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
                 color: "transparent"
 
                 anchors {
@@ -452,6 +475,12 @@ Scope {
                             });
                         } else
                             panelWindow.syncFocusGrab();
+                    }
+                }
+                Connections {
+                    target: QuickAgent
+                    function onLiveVoiceActiveChanged() {
+                        Qt.callLater(() => panelWindow.syncFocusGrab());
                     }
                 }
                 Connections {
@@ -616,6 +645,10 @@ Scope {
             GlobalStates.openSidebarLeft();
         }
 
+        function releaseFocus(): void {
+            root.releaseFocus();
+        }
+
         function calculator(): void {
             GlobalStates.openCalculator();
         }
@@ -660,7 +693,7 @@ Scope {
         }
 
         function surface(name: string): bool {
-            if (!["agent", "today", "tasks", "activity", "events", "news", "tools", "assist", "practice", "translator"].includes(name)) return false;
+            if (!["agent", "today", "tasks", "activity", "events", "tools", "assist", "practice", "translator"].includes(name)) return false;
             root.ensureSidebarContent();
             return root.sidebarContent.selectSurface(name);
         }
@@ -669,6 +702,7 @@ Scope {
             return JSON.stringify({
                 pin: root.pin,
                 detach: root.detach,
+                extend: root.extend,
                 pinnedScreenName: root.pinnedScreenName,
                 targetScreenName: root.targetScreenName,
                 attachedScreenName: root.attachedScreenName,

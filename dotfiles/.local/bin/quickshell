@@ -87,6 +87,13 @@ if [ -d "$HOME/.local/lib/qt6/qml" ]; then
     export QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
 fi
 
+if [ "${QS_DISABLE_DMABUF_GUARD:-0}" != 1 ] && [ -r "$HOME/.local/lib/quickshell/libqsdmabufguard.so" ]; then
+    case ":${LD_PRELOAD:-}:" in
+        *":$HOME/.local/lib/quickshell/libqsdmabufguard.so:"*) ;;
+        *) export LD_PRELOAD="$HOME/.local/lib/quickshell/libqsdmabufguard.so${LD_PRELOAD:+:$LD_PRELOAD}" ;;
+    esac
+fi
+
 if [ -n "${QT_LOGGING_RULES:-}" ]; then
     export QT_LOGGING_RULES="${QT_LOGGING_RULES};qt.svg=false;qt.svg.draw=false;qt.text.font.db.debug=false;qt.text.font.db.info=false;quickshell.desktopentry.warning=false"
 else

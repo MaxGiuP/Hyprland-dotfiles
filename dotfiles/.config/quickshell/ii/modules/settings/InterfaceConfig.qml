@@ -1,23 +1,123 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
+import Quickshell
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 
 ContentPage {
     id: root
     forceWidth: true
 
-    function parseJson(text, fallback) {
-        try {
-            return JSON.parse(text)
-        } catch (error) {
-            return fallback
-        }
+    readonly property var installedFonts: Qt.fontFamilies()
+
+    function fontChoices(current) {
+        const list = root.installedFonts.slice()
+        if (current && current.trim().length && list.indexOf(current) < 0)
+            list.unshift(current)
+        return list
     }
 
-    function normalizedJson(value) {
-        return JSON.stringify(value, null, 2)
+    function friendlyPath(path, emptyLabel) {
+        if (!path || !path.trim().length)
+            return emptyLabel
+        const home = Quickshell.env("HOME") || ""
+        return home && path.startsWith(home) ? "~" + path.slice(home.length) : path
+    }
+
+    readonly property var fontRoles: [
+        { key: "main", icon: "text_fields", label: Translation.tr("Main font"), hint: Translation.tr("Used for general UI text") },
+        { key: "title", icon: "title", label: Translation.tr("Title font"), hint: Translation.tr("Used for headings and titles") },
+        { key: "numbers", icon: "123", label: Translation.tr("Numbers font"), hint: Translation.tr("Used for displaying numbers") },
+        { key: "monospace", icon: "code", label: Translation.tr("Monospace font"), hint: Translation.tr("Used for code and terminal") },
+        { key: "iconNerd", icon: "icons", label: Translation.tr("Nerd Font icons"), hint: Translation.tr("Font used for Nerd Font icons") },
+        { key: "reading", icon: "menu_book", label: Translation.tr("Reading font"), hint: Translation.tr("Used for reading longer text") },
+        { key: "expressive", icon: "brush", label: Translation.tr("Expressive font"), hint: Translation.tr("Used for decorative text") }
+    ]
+
+    readonly property var systemAppRoles: [
+        {
+            key: "terminal", icon: "terminal", label: Translation.tr("Terminal"),
+            presets: [
+                { name: "Kitty", cmd: "kitty -1" },
+                { name: "Alacritty", cmd: "alacritty" },
+                { name: "Foot", cmd: "foot" },
+                { name: "Ghostty", cmd: "ghostty" },
+                { name: "WezTerm", cmd: "wezterm" }
+            ]
+        },
+        {
+            key: "volumeMixer", icon: "tune", label: Translation.tr("Volume mixer"),
+            presets: [
+                { name: Translation.tr("Pavucontrol (auto)"), cmd: '~/.config/hypr/hyprland/scripts/launch_first_available.sh "pavucontrol-qt" "pavucontrol"' },
+                { name: "Pavucontrol", cmd: "pavucontrol" },
+                { name: Translation.tr("Built-in sound settings"), cmd: "" }
+            ]
+        },
+        {
+            key: "taskManager", icon: "monitoring", label: Translation.tr("Task manager"),
+            presets: [
+                { name: Translation.tr("Built-in Processes & Tools"), cmd: 'bash ~/.config/quickshell/ii/helpers/expansion_launcher_settings.sh ~/.config/quickshell/ii/settings.qml system-tools 0 ""' },
+                { name: "btop (in Kitty)", cmd: "kitty -1 -e btop" },
+                { name: "htop (in Kitty)", cmd: "kitty -1 -e htop" },
+                { name: "Mission Center", cmd: "missioncenter" }
+            ]
+        },
+        {
+            key: "update", icon: "system_update", label: Translation.tr("System update"),
+            presets: [
+                { name: Translation.tr("Pacman update (in terminal)"), cmd: "kitty -1 --hold=yes fish -i -c 'pkexec pacman -Syu'" },
+                { name: Translation.tr("Yay update (in terminal)"), cmd: "kitty -1 --hold=yes fish -i -c 'yay -Syu'" },
+                { name: Translation.tr("Built-in System settings"), cmd: "" }
+            ]
+        },
+        {
+            key: "bluetooth", icon: "bluetooth", label: Translation.tr("Bluetooth settings"),
+            presets: [
+                { name: Translation.tr("Built-in Bluetooth settings"), cmd: "" },
+                { name: "Blueman Manager", cmd: "blueman-manager" }
+            ]
+        },
+        {
+            key: "network", icon: "wifi", label: Translation.tr("Network settings"),
+            presets: [
+                { name: Translation.tr("Built-in Network settings"), cmd: "" },
+                { name: "NetworkManager Editor", cmd: "nm-connection-editor" }
+            ]
+        },
+        {
+            key: "networkEthernet", icon: "settings_ethernet", label: Translation.tr("Ethernet settings"),
+            presets: [
+                { name: Translation.tr("Built-in Network settings"), cmd: "" },
+                { name: "NetworkManager Editor", cmd: "nm-connection-editor" }
+            ]
+        },
+        {
+            key: "manageUser", icon: "manage_accounts", label: Translation.tr("User management"),
+            presets: [
+                { name: Translation.tr("Built-in Accounts settings"), cmd: "" }
+            ]
+        },
+        {
+            key: "changePassword", icon: "password", label: Translation.tr("Change password"),
+            presets: [
+                { name: Translation.tr("Interactive passwd (in terminal)"), cmd: "kitty -1 --hold=yes fish -i -c 'passwd'" },
+                { name: Translation.tr("Built-in Accounts settings"), cmd: "" }
+            ]
+        }
+    ]
+
+    FileDialog {
+        id: floatingImageDialog
+        title: Translation.tr("Choose floating overlay image")
+        nameFilters: [Translation.tr("Images (*.png *.jpg *.jpeg *.webp *.svg *.gif)"), Translation.tr("All files (*)")]
+        onAccepted: {
+            const path = FileUtils.trimFileProtocol(selectedFile.toString())
+            if (path.length)
+                Config.options.overlay.floatingImage.imageSource = path
+        }
     }
 
     Loader {
@@ -338,14 +438,11 @@ ContentPage {
         icon: "point_scan"
         title: Translation.tr("Overlay: Crosshair")
 
-        MaterialTextArea {
+        MaterialTextField {
             Layout.fillWidth: true
-            placeholderText: Translation.tr("Crosshair code (in Valorant's format)")
+            placeholderText: Translation.tr("Crosshair code (Valorant format)")
             text: Config.options.crosshair.code
-            wrapMode: TextEdit.Wrap
-            onTextChanged: {
-                Config.options.crosshair.code = text;
-            }
+            onEditingFinished: Config.options.crosshair.code = text.trim()
         }
 
         RowLayout {
@@ -374,16 +471,49 @@ ContentPage {
     }
 
     ContentSection {
-        icon: "point_scan"
+        icon: "image"
         title: Translation.tr("Overlay: Floating Image")
 
-        MaterialTextArea {
+        Rectangle {
             Layout.fillWidth: true
-            placeholderText: Translation.tr("Image source")
-            text: Config.options.overlay.floatingImage.imageSource
-            wrapMode: TextEdit.Wrap
-            onTextChanged: {
-                Config.options.overlay.floatingImage.imageSource = text;
+            implicitHeight: floatImgRow.implicitHeight + 16
+            radius: Appearance.rounding.normal
+            color: Appearance.colors.colLayer2
+
+            RowLayout {
+                id: floatImgRow
+                anchors { fill: parent; leftMargin: 14; rightMargin: 8; topMargin: 8; bottomMargin: 8 }
+                spacing: 10
+
+                MaterialSymbol { text: "image"; iconSize: 20; color: Appearance.colors.colOnLayer2 }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    StyledText {
+                        text: Translation.tr("Selected image")
+                        color: Appearance.colors.colOnLayer2
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        elide: Text.ElideMiddle
+                        text: root.friendlyPath(Config.options.overlay.floatingImage.imageSource, Translation.tr("No image selected"))
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.m3colors.m3onSurfaceVariant
+                    }
+                }
+                RippleButtonWithIcon {
+                    visible: (Config.options.overlay.floatingImage.imageSource ?? "").length > 0
+                    mainText: ""
+                    materialIcon: "close"
+                    Accessible.name: Translation.tr("Clear image")
+                    onClicked: Config.options.overlay.floatingImage.imageSource = ""
+                    StyledToolTip { text: Translation.tr("Clear image") }
+                }
+                RippleButtonWithIcon {
+                    materialIcon: "folder_open"
+                    mainText: Translation.tr("Choose image")
+                    onClicked: floatingImageDialog.open()
+                }
             }
         }
     }
@@ -621,108 +751,41 @@ ContentPage {
     ContentSection {
         icon: "text_format"
         title: Translation.tr("Fonts")
+        description: Translation.tr("Choose installed font families for each part of the desktop.")
 
-        ContentSubsection {
-            title: Translation.tr("Main font")
-            tooltip: Translation.tr("Used for general UI text")
-
-            MaterialTextArea {
+        Repeater {
+            model: root.fontRoles
+            delegate: RowLayout {
+                id: fontRow
+                required property var modelData
+                readonly property string currentFont: Config.options.appearance.fonts[modelData.key] || ""
+                readonly property var choices: root.fontChoices(currentFont)
                 Layout.fillWidth: true
-                placeholderText: Translation.tr("Font family name (e.g., Google Sans Flex)")
-                text: Config.options.appearance.fonts.main
-                wrapMode: TextEdit.NoWrap
-                onTextChanged: {
-                    Config.options.appearance.fonts.main = text;
+                spacing: 10
+
+                MaterialSymbol {
+                    text: fontRow.modelData.icon
+                    iconSize: 19
+                    color: Appearance.colors.colOnLayer1
                 }
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("Numbers font")
-            tooltip: Translation.tr("Used for displaying numbers")
-
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Font family name")
-                text: Config.options.appearance.fonts.numbers
-                wrapMode: TextEdit.NoWrap
-                onTextChanged: {
-                    Config.options.appearance.fonts.numbers = text;
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    StyledText {
+                        text: fontRow.modelData.label
+                        color: Appearance.colors.colOnLayer1
+                    }
+                    StyledText {
+                        text: fontRow.modelData.hint
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        color: Appearance.m3colors.m3onSurfaceVariant
+                    }
                 }
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("Title font")
-            tooltip: Translation.tr("Used for headings and titles")
-
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Font family name")
-                text: Config.options.appearance.fonts.title
-                wrapMode: TextEdit.NoWrap
-                onTextChanged: {
-                    Config.options.appearance.fonts.title = text;
-                }
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("Monospace font")
-            tooltip: Translation.tr("Used for code and terminal")
-
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Font family name (e.g., JetBrains Mono NF)")
-                text: Config.options.appearance.fonts.monospace
-                wrapMode: TextEdit.NoWrap
-                onTextChanged: {
-                    Config.options.appearance.fonts.monospace = text;
-                }
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("Nerd font icons")
-            tooltip: Translation.tr("Font used for Nerd Font icons")
-
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Font family name (e.g., JetBrains Mono NF)")
-                text: Config.options.appearance.fonts.iconNerd
-                wrapMode: TextEdit.NoWrap
-                onTextChanged: {
-                    Config.options.appearance.fonts.iconNerd = text;
-                }
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("Reading font")
-            tooltip: Translation.tr("Used for reading large blocks of text")
-
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Font family name (e.g., Readex Pro)")
-                text: Config.options.appearance.fonts.reading
-                wrapMode: TextEdit.NoWrap
-                onTextChanged: {
-                    Config.options.appearance.fonts.reading = text;
-                }
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("Expressive font")
-            tooltip: Translation.tr("Used for decorative/expressive text")
-
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Font family name (e.g., Space Grotesk)")
-                text: Config.options.appearance.fonts.expressive
-                wrapMode: TextEdit.NoWrap
-                onTextChanged: {
-                    Config.options.appearance.fonts.expressive = text;
+                StyledComboBox {
+                    Layout.preferredWidth: 260
+                    model: fontRow.choices
+                    currentIndex: Math.max(0, fontRow.choices.indexOf(fontRow.currentFont))
+                    onActivated: index => Config.options.appearance.fonts[fontRow.modelData.key] = fontRow.choices[index]
                 }
             }
         }
@@ -730,40 +793,40 @@ ContentPage {
 
     ContentSection {
         icon: "apps"
-        title: Translation.tr("Apps")
-
-        StyledText {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            color: Appearance.m3colors.m3onSurfaceVariant
-            text: Translation.tr("Choose the commands that this shell uses for system apps, and control which apps are pinned into the launcher.")
-        }
-    }
-
-    ContentSection {
-        icon: "terminal"
-        title: Translation.tr("System app commands")
+        title: Translation.tr("System apps")
+        description: Translation.tr("Choose which app opens for each built-in system action.")
 
         Repeater {
-            model: [
-                { label: Translation.tr("Bluetooth settings command"), key: "bluetooth" },
-                { label: Translation.tr("Network settings command"), key: "network" },
-                { label: Translation.tr("Ethernet settings command"), key: "networkEthernet" },
-                { label: Translation.tr("User management command"), key: "manageUser" },
-                { label: Translation.tr("Change password command"), key: "changePassword" },
-                { label: Translation.tr("Task manager command"), key: "taskManager" },
-                { label: Translation.tr("Terminal command"), key: "terminal" },
-                { label: Translation.tr("System update command"), key: "update" },
-                { label: Translation.tr("Volume mixer command"), key: "volumeMixer" }
-            ]
-
-            delegate: MaterialTextArea {
+            model: root.systemAppRoles
+            delegate: RowLayout {
+                id: appRoleRow
                 required property var modelData
+                readonly property string currentCmd: Config.options.apps[modelData.key] ?? ""
+                readonly property int matchIndex: modelData.presets.findIndex(p => p.cmd === currentCmd)
+                readonly property var choices: matchIndex >= 0
+                    ? modelData.presets
+                    : modelData.presets.concat([{ name: Translation.tr("Custom (%1)").arg(currentCmd.split(/\s+/)[0] || "command"), cmd: currentCmd }])
                 Layout.fillWidth: true
-                placeholderText: modelData.label
-                text: Config.options.apps[modelData.key]
-                wrapMode: TextEdit.NoWrap
-                onTextChanged: Config.options.apps[modelData.key] = text
+                spacing: 10
+
+                MaterialSymbol {
+                    text: appRoleRow.modelData.icon
+                    iconSize: 19
+                    color: Appearance.colors.colOnLayer1
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    text: appRoleRow.modelData.label
+                    color: Appearance.colors.colOnLayer1
+                    elide: Text.ElideRight
+                }
+                StyledComboBox {
+                    Layout.preferredWidth: 280
+                    textRole: "name"
+                    model: appRoleRow.choices
+                    currentIndex: appRoleRow.matchIndex >= 0 ? appRoleRow.matchIndex : appRoleRow.choices.length - 1
+                    onActivated: index => Config.options.apps[appRoleRow.modelData.key] = appRoleRow.choices[index].cmd
+                }
             }
         }
     }
@@ -775,16 +838,10 @@ ContentPage {
         ContentSubsection {
             title: Translation.tr("Pinned apps")
 
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("[\"org.kde.dolphin\", \"kitty\", \"cmake-gui\"]")
-                text: root.normalizedJson(Config.options.launcher.pinnedApps)
-                wrapMode: TextEdit.Wrap
-                onTextChanged: {
-                    const parsed = root.parseJson(text, null)
-                    if (parsed !== null && Array.isArray(parsed))
-                        Config.options.launcher.pinnedApps = parsed
-                }
+            DesktopSettingsPinnedApps {
+                hint: Translation.tr("Choose apps to pin at the top of the launcher. Use the arrows to change their order.")
+                value: Config.options.launcher.pinnedApps
+                onEdited: nextValue => Config.options.launcher.pinnedApps = nextValue
             }
         }
     }

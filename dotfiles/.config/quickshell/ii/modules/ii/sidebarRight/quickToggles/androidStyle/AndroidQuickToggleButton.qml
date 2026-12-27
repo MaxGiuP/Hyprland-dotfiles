@@ -23,6 +23,7 @@ GroupButton {
 
     // Declared in specific toggles
     property QuickToggleModel toggleModel
+    property Component extraContent: null
     property string name: toggleModel?.name ?? ""
     property string statusText: (toggleModel?.hasStatusText) ? (toggleModel?.statusText || (toggled ? Translation.tr("Active") : Translation.tr("Inactive"))) : ""
     property string tooltipText: toggleModel?.tooltipText ?? ""
@@ -173,6 +174,16 @@ GroupButton {
                     color: root.colText
                     elide: Text.ElideRight
                     text: root.statusText
+                }
+
+                Loader {
+                    active: root.extraContent !== null
+                    visible: active
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                    }
+                    sourceComponent: root.extraContent
                 }
             }
         }

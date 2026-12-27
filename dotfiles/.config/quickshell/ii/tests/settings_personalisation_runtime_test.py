@@ -77,7 +77,7 @@ function setLockTimeout(value) {} function setSuspendTimeout(value) {}''',
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
     shutil.copytree(ROOT / "scripts", root / "scripts")
-    put("prefs.json", '{"dock":{"pinnedApps":[]}}')
+    put("prefs.json", '{"dock":{"pinnedApps":[]},"launcher":{"pinnedApps":[]}}')
     if scenario == "section-error":
         (root / "modules/settings/DesktopThemeStyleHubSection.qml").unlink()
     # Replay the production host's registration imports, not an implicit local

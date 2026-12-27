@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic incremental diagnostic flight-recorder checkpoint
+
+[Timer]
+OnStartupSec=45s
+OnUnitActiveSec=10min
+AccuracySec=2min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

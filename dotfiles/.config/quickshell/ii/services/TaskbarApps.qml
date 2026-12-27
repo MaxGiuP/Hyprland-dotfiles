@@ -14,11 +14,15 @@ Singleton {
     }
 
     function resolveDesktopEntry(appId) {
-        const normalized = root.normalizeAppId(appId);
+        const rawInput = String(appId ?? "").trim();
+        const strippedInput = rawInput.replace(/\.desktop$/i, "");
+        const normalized = root.normalizeAppId(strippedInput);
         if (normalized.length === 0)
             return null;
 
-        const directEntry = DesktopEntries.byId(String(appId ?? "")) ?? DesktopEntries.byId(normalized);
+        const directEntry = DesktopEntries.byId(rawInput)
+            ?? DesktopEntries.byId(strippedInput)
+            ?? DesktopEntries.byId(normalized);
         if (directEntry)
             return directEntry;
 
@@ -27,8 +31,9 @@ Singleton {
         let bestScore = -1;
 
         for (const entry of DesktopEntries.applications.values) {
-            const entryId = root.normalizeAppId(entry?.id);
-            const startupClass = root.normalizeAppId(entry?.startupClass);
+            const entryId = root.normalizeAppId(entry?.id).replace(/\.desktop$/i, "");
+            const startupClass = root.normalizeAppId(entry?.startupClass).replace(/\.desktop$/i, "");
+            const entryName = root.normalizeAppId(entry?.name);
             if (entryId.length === 0)
                 continue;
 
@@ -36,11 +41,13 @@ Singleton {
             if (entryId === normalized) score = 100;
             else if (startupClass === normalized) score = 95;
             else if (entryId.endsWith("." + normalized)) score = 90;
+            else if (entryName === normalized) score = 89;
             else if (normalized.endsWith("." + entryId)) score = 88;
-            else if (baseName.length > 0 && entryId === baseName) score = 85;
-            else if (baseName.length > 0 && startupClass === baseName) score = 84;
-            else if (baseName.length > 0 && entryId.endsWith("." + baseName)) score = 82;
-            else if (baseName.length > 0 && startupClass.endsWith("." + baseName)) score = 80;
+            else if (entryName === normalized + " web" || entryName === normalized + " desktop") score = 87;
+            else if (baseName.length >= 3 && entryId === baseName) score = 85;
+            else if (baseName.length >= 3 && startupClass === baseName) score = 84;
+            else if (baseName.length >= 3 && entryId.endsWith("." + baseName)) score = 82;
+            else if (baseName.length >= 3 && startupClass.endsWith("." + baseName)) score = 80;
             else continue;
 
             if (score > bestScore) {
@@ -49,7 +56,7 @@ Singleton {
             }
         }
 
-        return bestEntry ?? DesktopEntries.heuristicLookup(String(appId ?? ""))
+        return bestEntry ?? DesktopEntries.heuristicLookup(strippedInput)
             ?? DesktopEntries.heuristicLookup(normalized);
     }
 

@@ -20,7 +20,6 @@ ColumnLayout {
     }
     ColumnLayout {
         Layout.fillWidth: true
-        enabled: !advanced.editing
         spacing: 8
         StyledText {
             Layout.fillWidth: true
@@ -134,11 +133,5 @@ ColumnLayout {
             wrapMode: Text.Wrap
             text: newRule.validationError
         }
-    }
-    DesktopSettingsJsonEditor {
-        id: advanced
-        value: root.value
-        regexes: true
-        onApplied: nextValue => root.edited(nextValue)
     }
 }

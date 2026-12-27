@@ -17,6 +17,9 @@ dotfiles/.config/quickshell/ii/desktop_positions.json
 **/node_modules/
 **/.cache/
 **/__pycache__/
+**/.pytest_cache/
+**/.agenkit/memory/codemap.json
+**/.agenkit/memory/manifest.json
 
 # fish history and session state
 dotfiles/.config/fish/fish_history

@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect incremental desktop & system diagnostic events for agent triage
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ii-events collect --quiet
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=30

@@ -83,9 +83,10 @@ MouseArea { // Notification group area
         const popupNotificationIds = root.popup
             ? root.notifications.map((notif) => notif.notificationId)
             : [];
-        if (!Notifications.activateNotification(targetNotif.notificationId, root)) return;
+        const deferDismiss = Notifications.defersPopupDismissalOnActivate(targetNotif.notificationId, false);
+        if (!Notifications.activateNotification(targetNotif.notificationId, root, false, popupNotificationIds)) return;
 
-        if (popupNotificationIds.length > 0) {
+        if (popupNotificationIds.length > 0 && !deferDismiss) {
             popupNotificationIds.forEach((notificationId) => {
                 Notifications.timeoutNotification(notificationId);
             });

@@ -54,10 +54,10 @@ Pane {
     }
 
     // === SHARED TABLE GEOMETRY (100% locked header <-> row alignment) ===
-    readonly property int colPidW: 66
-    readonly property int colCpuW: 72
-    readonly property int colGpuW: 86
-    readonly property int colMemW: 86
+    readonly property int colPidW: 72
+    readonly property int colCpuW: 78
+    readonly property int colGpuW: 94
+    readonly property int colMemW: 94
     readonly property int colActW: 118
     readonly property int colGap: 10
     readonly property int rowPadX: 12
@@ -224,7 +224,7 @@ Pane {
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
-            font.pixelSize: Appearance.font.pixelSize.smaller
+            font.pixelSize: Appearance.font.pixelSize.small
             font.weight: Font.Medium
             color: !parent.enabled ? root.muted
                 : parent.danger ? Appearance.m3colors.m3onError
@@ -240,7 +240,7 @@ Pane {
         rightPadding: 12
         color: Appearance.colors.colOnLayer1
         placeholderTextColor: root.muted
-        font.pixelSize: Appearance.font.pixelSize.smaller
+        font.pixelSize: Appearance.font.pixelSize.small
         background: Rectangle {
             radius: 12
             color: root.surfaceCard
@@ -297,7 +297,7 @@ Pane {
                 Layout.fillWidth: true
                 text: mItem.labelText
                 elide: Text.ElideRight
-                font.pixelSize: Appearance.font.pixelSize.smaller
+                font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: mItem.active ? Font.DemiBold : Font.Normal
                 color: mItem.danger
                     ? Appearance.m3colors.m3error
@@ -385,13 +385,13 @@ Pane {
                 StyledText {
                     visible: dd.labelPrefix.length > 0
                     text: dd.labelPrefix + ":"
-                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.pixelSize: Appearance.font.pixelSize.small
                     color: ddPopup.opened ? Appearance.colors.colOnSecondaryContainer : root.muted
                 }
 
                 StyledText {
                     text: dd.selectedOption.label
-                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.pixelSize: Appearance.font.pixelSize.small
                     font.weight: Font.Medium
                     color: ddPopup.opened ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
                 }
@@ -599,7 +599,7 @@ Pane {
                         }
                         StyledText {
                             text: `${root.userProcessCount} ${Translation.tr("user")} · Rust`
-                            font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                            font.pixelSize: Appearance.font.pixelSize.small
                             color: root.muted
                             elide: Text.ElideRight
                             Layout.fillWidth: true
@@ -632,7 +632,7 @@ Pane {
                         MaterialSymbol { text: "speed"; iconSize: 16; color: Appearance.colors.colPrimary }
                         StyledText {
                             text: Translation.tr("CPU")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                             font.weight: Font.Medium
                             color: root.muted
                         }
@@ -690,7 +690,7 @@ Pane {
                         MaterialSymbol { text: "developer_board"; iconSize: 16; color: Appearance.m3colors.m3tertiary }
                         StyledText {
                             text: "GPU"
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                             font.weight: Font.Medium
                             color: root.muted
                         }
@@ -698,7 +698,7 @@ Pane {
                         StyledText {
                             text: `${Math.round(root.liveGpuFraction * 100)}%` + (root.vramSummary ? ` · ${root.vramSummary}` : "")
                             font.family: Appearance.font.family.monospace
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                             font.weight: Font.DemiBold
                             color: Appearance.colors.colOnLayer1
                         }
@@ -747,7 +747,7 @@ Pane {
                         MaterialSymbol { text: "memory_alt"; iconSize: 16; color: Appearance.colors.colSecondary }
                         StyledText {
                             text: "RAM"
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                             font.weight: Font.Medium
                             color: root.muted
                         }
@@ -755,7 +755,7 @@ Pane {
                         StyledText {
                             text: root.ramSummary
                             font.family: Appearance.font.family.monospace
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                             font.weight: Font.DemiBold
                             color: Appearance.colors.colOnLayer1
                         }
@@ -893,7 +893,7 @@ Pane {
                 StyledText {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.pixelSize: Appearance.font.pixelSize.small
                     font.weight: root.selectedProcessItem ? Font.DemiBold : Font.Normal
                     color: root.selectedProcessItem ? Appearance.colors.colOnLayer1 : root.muted
                     text: {
@@ -990,7 +990,7 @@ Pane {
             textFormat: Text.PlainText
             text: tools.error || tools.message || root.toastMessage
             color: tools.error ? Appearance.m3colors.m3error : Appearance.colors.colPrimary
-            font.pixelSize: Appearance.font.pixelSize.smaller
+            font.pixelSize: Appearance.font.pixelSize.small
             Accessible.role: Accessible.AlertMessage
         }
 
@@ -1036,7 +1036,7 @@ Pane {
                                 spacing: 4
                                 StyledText {
                                     text: Translation.tr("Process")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                                    font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                                     font.weight: tools.sort === "command" ? Font.DemiBold : Font.Medium
                                     color: tools.sort === "command" ? Appearance.colors.colPrimary : root.muted
                                 }
@@ -1067,7 +1067,7 @@ Pane {
                                 Item { Layout.fillWidth: true }
                                 StyledText {
                                     text: "PID"
-                                    font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                                    font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                                     font.weight: tools.sort === "pid" ? Font.DemiBold : Font.Medium
                                     color: tools.sort === "pid" ? Appearance.colors.colPrimary : root.muted
                                 }
@@ -1097,7 +1097,7 @@ Pane {
                                 Item { Layout.fillWidth: true }
                                 StyledText {
                                     text: "CPU"
-                                    font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                                    font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                                     font.weight: tools.sort === "cpu" ? Font.DemiBold : Font.Medium
                                     color: tools.sort === "cpu" ? Appearance.colors.colPrimary : root.muted
                                 }
@@ -1127,7 +1127,7 @@ Pane {
                                 Item { Layout.fillWidth: true }
                                 StyledText {
                                     text: "GPU"
-                                    font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                                    font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                                     font.weight: (tools.sort === "gpu" || tools.sort === "gpu_mem") ? Font.DemiBold : Font.Medium
                                     color: (tools.sort === "gpu" || tools.sort === "gpu_mem") ? Appearance.colors.colPrimary : root.muted
                                 }
@@ -1157,7 +1157,7 @@ Pane {
                                 Item { Layout.fillWidth: true }
                                 StyledText {
                                     text: Translation.tr("Memory")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                                    font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                                     font.weight: tools.sort === "memory" ? Font.DemiBold : Font.Medium
                                     color: tools.sort === "memory" ? Appearance.colors.colPrimary : root.muted
                                 }
@@ -1177,7 +1177,7 @@ Pane {
                             Layout.maximumWidth: root.colActW
                             horizontalAlignment: Text.AlignRight
                             text: Translation.tr("Actions")
-                            font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                            font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                             font.weight: Font.Medium
                             color: root.muted
                         }
@@ -1356,7 +1356,7 @@ Pane {
                                             textFormat: Text.PlainText
                                             elide: Text.ElideRight
                                             color: root.muted
-                                            font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                                            font.pixelSize: Appearance.font.pixelSize.small
                                             text: row.process
                                                 ? (root.narrow
                                                     ? `PID ${row.modelData.pid} · ${Number(row.modelData.cpu).toFixed(1)}% · ${root.formatMemory(row.modelData.memory)}`
@@ -1377,7 +1377,7 @@ Pane {
                                     horizontalAlignment: Text.AlignRight
                                     text: String(row.modelData.pid)
                                     font.family: Appearance.font.family.monospace
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                                     color: root.muted
                                 }
 
@@ -1394,7 +1394,7 @@ Pane {
                                         horizontalAlignment: Text.AlignRight
                                         text: Number(row.modelData.cpu || 0).toFixed(1) + "%"
                                         font.family: Appearance.font.family.monospace
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                        font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                                         font.weight: Number(row.modelData.cpu || 0) >= 15 ? Font.DemiBold : Font.Normal
                                         color: Number(row.modelData.cpu || 0) >= 50
                                             ? Appearance.m3colors.m3error
@@ -1435,7 +1435,7 @@ Pane {
                                         elide: Text.ElideRight
                                         text: parent.gpuText
                                         font.family: Appearance.font.family.monospace
-                                        font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                                        font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                                         font.weight: Number(row.modelData.gpu || 0) >= 10 ? Font.DemiBold : Font.Normal
                                         color: parent.gpuText === "—"
                                             ? root.muted
@@ -1472,7 +1472,7 @@ Pane {
                                         horizontalAlignment: Text.AlignRight
                                         text: root.formatMemory(row.modelData.memory)
                                         font.family: Appearance.font.family.monospace
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                        font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
                                         color: Appearance.colors.colOnLayer1
                                     }
 
@@ -1602,7 +1602,7 @@ Pane {
                                     wrapMode: Text.WrapAnywhere
                                     color: Appearance.colors.colOnLayer0
                                     font.family: Appearance.font.family.monospace
-                                    font.pixelSize: Appearance.font.pixelSize.smaller - 1
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     text: row.expanded ? String(row.modelData.command ?? "") : ""
                                 }
                             }
@@ -1769,7 +1769,7 @@ Pane {
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 color: root.muted
-                font.pixelSize: Appearance.font.pixelSize.smaller
+                font.pixelSize: Appearance.font.pixelSize.small
                 text: !tools.pending ? ""
                     : tools.pending.op === "terminate" ? (tools.pending.identity.name + " (PID " + tools.pending.identity.pid + ")\n" + tools.pending.identity.command)
                     : tools.pending.op === "vpn-action" ? tools.pending.name

@@ -39,8 +39,9 @@ MouseArea {
     function handleLeftClick() {
         const notificationId = root.notification?.notificationId;
         const wasPopup = root.notification?.popup ?? false;
+        const deferDismiss = Notifications.defersPopupDismissalOnActivate(notificationId, false);
         if (!Notifications.activateNotification(notificationId, root)) return;
-        if (wasPopup)
+        if (wasPopup && !deferDismiss)
             Notifications.timeoutNotification(notificationId);
     }
 

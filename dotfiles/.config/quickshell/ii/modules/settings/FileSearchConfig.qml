@@ -1,8 +1,10 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Controls.Material as MaterialStyle
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 
@@ -81,20 +83,13 @@ Pane {
         }
     }
 
-    component M3TextArea: TextArea {
-        id: area
-        padding: 12
-        color: Appearance.colors.colOnLayer1
-        placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
-        selectionColor: Appearance.colors.colPrimary
-        selectedTextColor: Appearance.colors.colOnPrimary
-        font.pixelSize: 14
-        selectByMouse: true
-        background: Rectangle {
-            radius: 12
-            color: Appearance.colors.colLayer1
-            border.width: area.activeFocus ? 2 : 1
-            border.color: area.activeFocus ? Appearance.colors.colPrimary : Qt.alpha(Appearance.colors.colOutline, 0.5)
+    FolderDialog {
+        id: addRootDialog
+        title: root.tr("Choose folder to index")
+        onAccepted: {
+            const path = FileUtils.trimFileProtocol(selectedFolder.toString())
+            if (path.length)
+                roots.addItem(path)
         }
     }
 
@@ -222,20 +217,138 @@ Pane {
                 checked: FileSearch.preferences.filenameOnly ?? false
                 onClicked: FileSearch.setPreference("filenameOnly", checked)
             }
-            Label { text: root.tr("Selected directories — one absolute path per line"); font.weight: Font.DemiBold; color: Appearance.colors.colOnLayer0; Layout.fillWidth: true; wrapMode: Text.Wrap }
-            M3TextArea {
-                id: roots; objectName: "searchRoots"; Layout.fillWidth: true; Layout.preferredHeight: 115
-                text: (FileSearch.preferences.roots ?? []).join("\n"); placeholderText: root.tr("No directories selected")
-                wrapMode: TextEdit.Wrap; Accessible.name: root.tr("Selected search directories")
+            Item {
+                id: roots
+                objectName: "searchRoots"
+                visible: false
+                width: 0
+                height: 0
+                property string text: (FileSearch.preferences.roots ?? []).join("\n")
+                property var items: root.lines(text)
+                function addItem(path) {
+                    const list = items.slice()
+                    if (list.indexOf(path) < 0) list.push(path)
+                    text = list.join("\n")
+                }
+                function removeItem(index) {
+                    const list = items.slice()
+                    list.splice(index, 1)
+                    text = list.join("\n")
+                }
             }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Appearance.m3colors.m3onSurfaceVariant; text: root.tr("Select specific existing non-hidden directories (maximum 20). Home, / and symlink roots are rejected. Paths are passed as arguments, never shell commands.") }
-            Label { text: root.tr("Additional exclusion globs — one per line"); font.weight: Font.DemiBold; color: Appearance.colors.colOnLayer0 }
-            M3TextArea {
-                id: excludes; objectName: "searchExclusions"; Layout.fillWidth: true; Layout.preferredHeight: 100
-                text: (FileSearch.preferences.exclusions ?? []).join("\n"); placeholderText: "*private*\narchive/*"
-                wrapMode: TextEdit.Wrap; Accessible.name: root.tr("Search exclusion globs")
+            Item {
+                id: excludes
+                objectName: "searchExclusions"
+                visible: false
+                width: 0
+                height: 0
+                property string text: (FileSearch.preferences.exclusions ?? []).join("\n")
+                property var items: root.lines(text)
+                function addItem(pattern) {
+                    const clean = pattern.trim()
+                    if (!clean.length) return
+                    const list = items.slice()
+                    if (list.indexOf(clean) < 0) list.push(clean)
+                    text = list.join("\n")
+                }
+                function removeItem(index) {
+                    const list = items.slice()
+                    list.splice(index, 1)
+                    text = list.join("\n")
+                }
             }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Appearance.m3colors.m3onSurfaceVariant; text: root.tr("Case-insensitive glob matches apply to basename, relative path and absolute path. Built-in safety exclusions cannot be disabled. Supported UTF-8 text includes txt, md, rst, csv, log, HTML/CSS and common source files; binary, JSON/YAML, env and key files are not indexed.") }
+            Label { text: root.tr("Indexed folders"); font.weight: Font.DemiBold; color: Appearance.colors.colOnLayer0; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Label { visible: roots.items.length === 0; color: Appearance.m3colors.m3onSurfaceVariant; text: root.tr("No folders selected yet.") }
+            Repeater {
+                model: roots.items
+                delegate: Rectangle {
+                    id: rootRow
+                    required property string modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    implicitHeight: rootRowLayout.implicitHeight + 12
+                    radius: 10
+                    color: Appearance.colors.colLayer2 ?? Appearance.colors.colLayer1
+                    RowLayout {
+                        id: rootRowLayout
+                        anchors { fill: parent; leftMargin: 12; rightMargin: 8; topMargin: 6; bottomMargin: 6 }
+                        spacing: 8
+                        Label { Layout.fillWidth: true; elide: Text.ElideMiddle; color: Appearance.colors.colOnLayer2 ?? Appearance.colors.colOnLayer1; text: rootRow.modelData }
+                        M3ActionBtn { text: root.tr("Remove"); onClicked: roots.removeItem(rootRow.index) }
+                    }
+                }
+            }
+            M3ActionBtn { text: root.tr("Add folder…"); onClicked: addRootDialog.open() }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Appearance.m3colors.m3onSurfaceVariant; text: root.tr("Choose specific existing non-hidden folders (up to 20). Home, / and symlink roots are rejected.") }
+
+            Label { text: root.tr("Excluded patterns"); font.weight: Font.DemiBold; color: Appearance.colors.colOnLayer0 }
+            Label { visible: excludes.items.length === 0; color: Appearance.m3colors.m3onSurfaceVariant; text: root.tr("No extra exclusions.") }
+            Repeater {
+                model: excludes.items
+                delegate: Rectangle {
+                    id: exclItemRow
+                    required property string modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    implicitHeight: exclItemLayout.implicitHeight + 12
+                    radius: 10
+                    color: Appearance.colors.colLayer2 ?? Appearance.colors.colLayer1
+                    RowLayout {
+                        id: exclItemLayout
+                        anchors { fill: parent; leftMargin: 12; rightMargin: 8; topMargin: 6; bottomMargin: 6 }
+                        spacing: 8
+                        Label { Layout.fillWidth: true; elide: Text.ElideMiddle; color: Appearance.colors.colOnLayer2 ?? Appearance.colors.colOnLayer1; text: exclItemRow.modelData }
+                        M3ActionBtn { text: root.tr("Remove"); onClicked: excludes.removeItem(exclItemRow.index) }
+                    }
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                Repeater {
+                    model: ["node_modules/*", "*private*", "archive/*", "*.tmp"]
+                    delegate: M3ActionBtn {
+                        required property string modelData
+                        text: "+ " + modelData
+                        enabled: excludes.items.indexOf(modelData) < 0
+                        onClicked: excludes.addItem(modelData)
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                TextField {
+                    id: newExcludeField
+                    Layout.fillWidth: true
+                    padding: 10
+                    font.pixelSize: 14
+                    color: Appearance.colors.colOnLayer1
+                    placeholderTextColor: Appearance.m3colors.m3onSurfaceVariant
+                    placeholderText: root.tr("Add exclusion pattern, e.g. archive/*")
+                    background: Rectangle {
+                        radius: 12
+                        color: Appearance.colors.colLayer1
+                        border.width: newExcludeField.activeFocus ? 2 : 1
+                        border.color: newExcludeField.activeFocus ? Appearance.colors.colPrimary : Qt.alpha(Appearance.colors.colOutline, 0.5)
+                    }
+                    onAccepted: {
+                        if (text.trim().length) {
+                            excludes.addItem(text)
+                            text = ""
+                        }
+                    }
+                }
+                M3ActionBtn {
+                    text: root.tr("Add")
+                    enabled: newExcludeField.text.trim().length > 0
+                    onClicked: {
+                        excludes.addItem(newExcludeField.text)
+                        newExcludeField.text = ""
+                    }
+                }
+            }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Appearance.m3colors.m3onSurfaceVariant; text: root.tr("Built-in safety exclusions cannot be disabled. Binary, JSON/YAML, env and key files are never indexed.") }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12

@@ -473,6 +473,37 @@ ColumnLayout {
                                                             wheelEnabled: false
                                                             popup.width: 160
                                                             popup.x: width - popup.width
+                                                            palette.window: Appearance.m3colors.m3surfaceContainerHigh
+                                                            palette.windowText: Appearance.m3colors.m3onSurface
+                                                            palette.base: Appearance.m3colors.m3surfaceContainerHigh
+                                                            palette.text: Appearance.m3colors.m3onSurface
+                                                            palette.button: Appearance.m3colors.m3surfaceContainerHighest
+                                                            palette.buttonText: Appearance.m3colors.m3onSurface
+                                                            palette.highlight: Appearance.m3colors.m3secondaryContainer
+                                                            palette.highlightedText: Appearance.m3colors.m3onSecondaryContainer
+                                                            popup.background: Rectangle {
+                                                                radius: Appearance.rounding.small
+                                                                color: Appearance.m3colors.m3surfaceContainerHigh
+                                                                border.width: 1
+                                                                border.color: Appearance.colors.colOutlineVariant
+                                                            }
+                                                            delegate: ItemDelegate {
+                                                                required property var modelData
+                                                                required property int index
+                                                                width: lanePicker.popup.width
+                                                                highlighted: lanePicker.highlightedIndex === index
+                                                                contentItem: StyledText {
+                                                                    text: modelData
+                                                                    font.pixelSize: Appearance.font.pixelSize.small
+                                                                    color: parent.highlighted ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
+                                                                    elide: Text.ElideRight
+                                                                    verticalAlignment: Text.AlignVCenter
+                                                                }
+                                                                background: Rectangle {
+                                                                    radius: Appearance.rounding.verysmall
+                                                                    color: parent.highlighted ? Appearance.colors.colSecondaryContainer : "transparent"
+                                                                }
+                                                            }
                                                             indicator: null
                                                             contentItem: MaterialSymbol {
                                                                 iconSize: 21

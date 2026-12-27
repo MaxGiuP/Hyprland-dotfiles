@@ -5,11 +5,13 @@ QtObject {
     required property var sidebarState
     property string surface: "agent"
     property string subpage: ""
-    readonly property var surfaces: ["agent", "today", "tasks", "news", "tools"]
+    readonly property var surfaces: ["agent", "today", "tasks", "tools"]
     function restore() {
         const saved = sidebarState.leftTab;
         if (["calculator", "translator", "practice", "kde-connect"].includes(saved)) {
             open("tools", saved);
+        } else if (saved === "news") {
+            select("today");
         } else if (["assist", "agents", "ai"].includes(saved)) {
             select("agent");
         } else {

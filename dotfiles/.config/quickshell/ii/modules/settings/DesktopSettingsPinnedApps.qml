@@ -12,6 +12,7 @@ ColumnLayout {
     property var value: []
     signal edited(var nextValue)
     property bool pickerOpen: false
+    property string hint: Translation.tr("Choose apps below. Use the arrows to change their dock order.")
     readonly property var availableApps: AppSearch.list.filter(app => {
         const query = searchInput.text.trim().toLowerCase()
         return root.value.indexOf(app.id) < 0 && (!query
@@ -26,11 +27,10 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         color: Appearance.m3colors.m3onSurfaceVariant
-        text: Translation.tr("Choose apps below. Use the arrows to change their dock order.")
+        text: root.hint
     }
     ColumnLayout {
         Layout.fillWidth: true
-        enabled: !advanced.editing
         spacing: 4
         StyledText {
             visible: root.value.length === 0
@@ -121,7 +121,7 @@ ColumnLayout {
         StyledText {
             Layout.fillWidth: true
             visible: root.pickerOpen && root.availableApps.length === 0
-            text: Translation.tr("No matching unpinned apps. Use Advanced JSON for a custom desktop ID.")
+            text: Translation.tr("No matching installed apps. Pin it by desktop ID below.")
             wrapMode: Text.Wrap
             color: Appearance.m3colors.m3onSurfaceVariant
         }
@@ -172,9 +172,30 @@ ColumnLayout {
             }
         }
     }
-    DesktopSettingsJsonEditor {
-        id: advanced
-        value: root.value
-        onApplied: nextValue => root.edited(nextValue)
+    RowLayout {
+        Layout.fillWidth: true
+        visible: root.pickerOpen
+        spacing: 8
+        MaterialTextField {
+            id: customId
+            Layout.fillWidth: true
+            Accessible.name: Translation.tr("Custom desktop ID")
+            placeholderText: Translation.tr("Custom desktop ID, e.g. org.kde.dolphin")
+            wrapMode: TextInput.NoWrap
+            selectByMouse: true
+            readonly property string cleaned: text.trim().replace(/\.desktop$/, "")
+            onAccepted: addCustom.clicked()
+        }
+        RippleButtonWithIcon {
+            id: addCustom
+            materialIcon: "add"
+            mainText: Translation.tr("Pin")
+            enabled: /^[A-Za-z0-9._-]+$/.test(customId.cleaned) && root.value.indexOf(customId.cleaned) < 0
+            onClicked: {
+                if (!enabled) return
+                root.edited(root.value.concat([customId.cleaned]))
+                customId.text = ""
+            }
+        }
     }
 }

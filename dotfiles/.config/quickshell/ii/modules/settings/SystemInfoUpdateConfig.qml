@@ -16,6 +16,9 @@ ContentPage {
     property int currentSubTab: 0
     property var storageRows: []
     property string storageStatus: Translation.tr("Checking storage…")
+    property var recentIncidents: []
+    property string eventsStatusText: Translation.tr("Ready")
+    property bool eventsCopiedToast: false
     property bool hostnameServiceAvailable: false
     property bool hostnameActionPending: false
     property bool hostnameActionError: false
@@ -34,6 +37,8 @@ ContentPage {
         root.contentY = 0
         if (root.currentSubTab === 1 && !storageProc.running)
             storageProc.running = true
+        if (root.currentSubTab === 3 && !eventsStatusProc.running)
+            eventsStatusProc.running = true
     }
 
     function navigate(page, subTab = -1, sectionId = "") {
@@ -216,6 +221,50 @@ ContentPage {
                     root.storageStatus = Translation.tr("Storage information is unavailable")
                 }
             }
+        }
+    }
+
+    Process {
+        id: eventsStatusProc
+        property bool collectFirst: false
+        command: [
+            Quickshell.env("HOME") + "/.local/bin/ii-events",
+            "status",
+            "--json"
+        ].concat(collectFirst ? ["--collect"] : [])
+        stdout: StdioCollector {
+            id: eventsStatusCollector
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(eventsStatusCollector.text)
+                    if (data && data.ok) {
+                        root.recentIncidents = Array.isArray(data.incidents) ? data.incidents : []
+                        const incCount = Number(data.incident_count_24h ?? 0)
+                        const crashCount = Number(data.crash_count_boot ?? 0)
+                        root.eventsStatusText = incCount > 0
+                            ? Translation.tr("%1 incidents (24h) · %2 crashes this boot").arg(incCount).arg(crashCount)
+                            : Translation.tr("No recent incidents recorded")
+                    } else {
+                        root.recentIncidents = []
+                        root.eventsStatusText = Translation.tr("Flight recorder unavailable")
+                    }
+                } catch (error) {
+                    root.recentIncidents = []
+                    root.eventsStatusText = Translation.tr("Flight recorder unavailable")
+                }
+            }
+        }
+        onExited: eventsStatusProc.collectFirst = false
+    }
+
+    Process {
+        id: copyDiagBriefProc
+        command: ["bash", "-lc", "\"$HOME/.local/bin/ii-events\" brief --markdown | wl-copy"]
+        onExited: (exitCode, exitStatus) => {
+            root.eventsCopiedToast = (exitCode === 0)
+            root.eventsStatusText = exitCode === 0
+                ? Translation.tr("AI diagnostic brief copied to clipboard")
+                : Translation.tr("Failed to copy diagnostic brief")
         }
     }
 
@@ -575,6 +624,133 @@ ContentPage {
             RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "refresh"; mainText: Translation.tr("Refresh health"); onClicked: SystemHealth.refresh() }
             RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "description"; mainText: Translation.tr("Open logs"); onClicked: SystemHealth.openLogs() }
             RippleButtonWithIcon { Layout.fillWidth: true; materialIcon: "restart_alt"; mainText: Translation.tr("Restart shell bridges"); onClicked: SystemHealth.restartBridges() }
+        }
+    }
+
+    ContentSection {
+        visible: root.currentSubTab === 3
+        icon: "bug_report"
+        title: Translation.tr("Recent incidents & AI triage")
+        description: Translation.tr("Deduplicated crash & error flight recorder (~/.local/bin/ii-events)")
+
+        ConfigRow {
+            uniform: true
+            RippleButtonWithIcon {
+                Layout.fillWidth: true
+                materialIcon: "content_copy"
+                mainText: Translation.tr("Copy AI triage brief")
+                enabled: !copyDiagBriefProc.running
+                onClicked: {
+                    root.eventsCopiedToast = false
+                    root.eventsStatusText = Translation.tr("Generating AI diagnostic brief…")
+                    copyDiagBriefProc.running = true
+                }
+            }
+            RippleButtonWithIcon {
+                Layout.fillWidth: true
+                materialIcon: "sync"
+                mainText: Translation.tr("Collect & refresh")
+                enabled: !eventsStatusProc.running
+                onClicked: {
+                    root.eventsStatusText = Translation.tr("Collecting recent system events…")
+                    eventsStatusProc.collectFirst = true
+                    eventsStatusProc.running = true
+                    SystemHealth.refresh()
+                }
+            }
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            text: root.eventsStatusText
+            color: root.eventsCopiedToast ? Appearance.colors.colPrimary : Appearance.m3colors.m3onSurfaceVariant
+            font.pixelSize: Appearance.font.pixelSize.small
+            wrapMode: Text.Wrap
+        }
+
+        StyledText {
+            visible: root.recentIncidents.length === 0
+            Layout.fillWidth: true
+            text: Translation.tr("No recent crashes or failed units recorded")
+            color: Appearance.m3colors.m3onSurfaceVariant
+            font.pixelSize: Appearance.font.pixelSize.small
+            wrapMode: Text.Wrap
+        }
+
+        ColumnLayout {
+            visible: root.recentIncidents.length > 0
+            Layout.fillWidth: true
+            spacing: 6
+
+            Repeater {
+                model: root.recentIncidents
+
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property string sev: String(modelData.severity ?? "info")
+                    readonly property bool isCrit: sev === "critical"
+                    readonly property bool isErr: sev === "error"
+                    Layout.fillWidth: true
+                    implicitHeight: incRow.implicitHeight + 16
+                    radius: Appearance.rounding.normal
+                    color: Appearance.colors.colLayer1
+
+                    RowLayout {
+                        id: incRow
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 10
+
+                        MaterialSymbol {
+                            text: parent.parent.isCrit ? "error" : (parent.parent.isErr ? "warning" : "info")
+                            iconSize: 18
+                            color: (parent.parent.isCrit || parent.parent.isErr)
+                                ? Appearance.colors.colError
+                                : Appearance.m3colors.m3onSurfaceVariant
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                textFormat: Text.PlainText
+                                text: String(modelData.summary ?? "")
+                                color: Appearance.colors.colOnLayer1
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                elide: Text.ElideRight
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                textFormat: Text.PlainText
+                                text: `[${String(modelData.inc_id ?? "")}] · ${String(modelData.iso ?? "").slice(5, 19).replace("T", " ")}`
+                                color: Appearance.m3colors.m3onSurfaceVariant
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Rectangle {
+                            visible: Number(modelData.count ?? 1) > 1
+                            radius: Appearance.rounding.full
+                            color: Appearance.colors.colLayer2
+                            implicitWidth: countLbl.implicitWidth + 12
+                            implicitHeight: countLbl.implicitHeight + 4
+
+                            StyledText {
+                                id: countLbl
+                                anchors.centerIn: parent
+                                text: `×${Number(modelData.count ?? 1)}`
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: Appearance.colors.colOnLayer1
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

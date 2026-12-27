@@ -69,6 +69,7 @@ Item { // Bar content region
 
             Bar.LeftSidebarButton { // Left sidebar button
                 preferredScreen: root.screen?.name ?? ""
+                vertical: true
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: (Appearance.sizes.baseVerticalBarWidth - implicitWidth) / 2 + Appearance.sizes.hyprlandGapsOut
                 colBackground: barTopSectionMouseArea.hovered ? Appearance.colors.colLayer1Hover : ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1)

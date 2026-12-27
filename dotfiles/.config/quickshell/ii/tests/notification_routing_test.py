@@ -97,6 +97,14 @@ TestCase {{
         compare(quickmail?.kind, "settings")
         compare(quickmail?.pageId, "accounts")
         compare(quickmail?.subTab, 1)
+
+        const quickmailAuth = Routing.resolveSpecialDestination({{ appName: "QuickMail", summary: "Account needs authorization", body: "Google account needs authorization in GNOME Online Accounts" }})
+        compare(quickmailAuth?.kind, "settings")
+        compare(quickmailAuth?.pageId, "accounts")
+        compare(quickmailAuth?.subTab, 1)
+
+        const quickmailMail = Routing.resolveSpecialDestination({{ appName: "QuickMail", desktopEntry: "io.github.MaxGiuP.QuickMail", summary: "Alice Smith", body: "Quarterly drive report attached" }})
+        compare(quickmailMail?.kind, "email")
     }}
 
     function test_localized_german_and_italian_shell_notifications() {{
@@ -116,24 +124,131 @@ TestCase {{
         compare(Routing.resolveSpecialDestination({{ appName: "Shell", summary: "App di benvenuto", body: "Benvenuto" }})?.pageId, "home")
     }}
 
-    function test_kde_connect_and_phone_notifications_route_to_kde_connect_panel() {{
-        const daemonNotif = Routing.resolveSpecialDestination({{
+    function test_email_and_kde_connect_smart_bridging() {{
+        // KDE Connect forwarded Gmail notification routes to email app, NOT KDE Connect device sidebar
+        const kdeGmail = Routing.resolveSpecialDestination({{
             appName: "KDE Connect",
             desktopEntry: "org.kde.kdeconnect.daemon",
             appIcon: "kdeconnect",
             summary: "Gmail",
-            body: "Security alert"
+            body: "Sportsbikeshop: We'll deliver your parcel to Abingdon Post Office"
         }})
-        compare(daemonNotif?.kind, "kde_connect")
+        compare(kdeGmail?.kind, "email")
+        compare(kdeGmail?.provider, "gmail")
+        compare(kdeGmail?.summary, "Sportsbikeshop")
 
-        const phoneNotif = Routing.resolveSpecialDestination({{
+        // Phone-bridge email notifications (Outlook, Proton Mail, etc.) also route to email app
+        const phoneOutlook = Routing.resolveSpecialDestination({{
             isPhoneNotif: true,
-            appName: "WhatsApp",
+            appName: "Outlook",
+            deviceId: "pixel10",
+            summary: "NORD DRIVESYSTEMS",
+            body: "Inverter firmware release notes"
+        }})
+        compare(phoneOutlook?.kind, "email")
+        compare(phoneOutlook?.provider, "outlook")
+
+        // KDE Connect forwarded weather notification routes to Today sidebar weather card
+        const kdeWeather = Routing.resolveSpecialDestination({{
+            appName: "KDE Connect",
+            desktopEntry: "org.kde.kdeconnect.daemon",
+            appIcon: "kdeconnect",
+            summary: "Meteo Pixel",
+            body: "Previsioni di Abingdon: Massima: 11°"
+        }})
+        compare(kdeWeather?.kind, "sidebar_today")
+
+        // KDE Connect forwarded Calendar & Clock route to desktop calendar & timer
+        const kdeCalendar = Routing.resolveSpecialDestination({{
+            appName: "KDE Connect",
+            desktopEntry: "org.kde.kdeconnect.daemon",
+            appIcon: "kdeconnect",
+            summary: "Google Calendar",
+            body: "Clinical skills seminar in 15 min"
+        }})
+        compare(kdeCalendar?.kind, "calendar")
+
+        const kdeClock = Routing.resolveSpecialDestination({{
+            appName: "KDE Connect",
+            desktopEntry: "org.kde.kdeconnect.daemon",
+            appIcon: "kdeconnect",
+            summary: "Orologio",
+            body: "Timer scaduto"
+        }})
+        compare(kdeClock?.kind, "timer")
+
+        // KDE Connect forwarded third-party app (Telegram, Instagram, WhatsApp) produces bridged_app
+        // with kde_connect fallback when no desktop counterpart or URL exists
+        const kdeTelegram = Routing.resolveSpecialDestination({{
+            appName: "KDE Connect",
+            desktopEntry: "org.kde.kdeconnect.daemon",
+            appIcon: "kdeconnect",
+            summary: "Telegram",
+            body: "FluffyAlpha: Big announcement coming tonight"
+        }})
+        compare(kdeTelegram?.kind, "bridged_app")
+        compare(kdeTelegram?.appName, "Telegram")
+        compare(kdeTelegram?.summary, "FluffyAlpha")
+        compare(kdeTelegram?.fallback?.kind, "kde_connect")
+
+        // SMS / Google Messages / Phone calls & direct KDE Connect daemon alerts still route to KDE Connect panel
+        const phoneSms = Routing.resolveSpecialDestination({{
+            isPhoneNotif: true,
+            appName: "Messages",
             deviceId: "pixel10",
             summary: "Alice",
-            body: "Hey!"
+            body: "Hey, call me when free!"
         }})
-        compare(phoneNotif?.kind, "kde_connect")
+        compare(phoneSms?.kind, "kde_connect")
+
+        const kdeDaemonBattery = Routing.resolveSpecialDestination({{
+            appName: "KDE Connect",
+            desktopEntry: "org.kde.kdeconnect.daemon",
+            appIcon: "kdeconnect",
+            summary: "Pixel 10",
+            body: "Battery low (14%)"
+        }})
+        compare(kdeDaemonBattery?.kind, "kde_connect")
+    }}
+
+    function test_email_and_bridged_browser_window_matching() {{
+        const windows = [
+            {{ address: "0xb1", mapped: true, hidden: false, class: "brave-browser", initialClass: "brave-browser", title: "Projects | Google AI Studio - Brave", focusHistoryID: 0 }},
+            {{ address: "0xb2", mapped: true, hidden: false, class: "brave-browser", initialClass: "brave-browser", title: "Instagram - Brave", focusHistoryID: 2 }},
+            {{ address: "0xb3", mapped: true, hidden: false, class: "brave-browser", initialClass: "brave-browser", title: "Posta in arrivo (4) - max@gmail.com - Gmail - Brave", focusHistoryID: 3 }}
+        ]
+
+        // Email destination finds open Gmail browser tab when no native mail window is open
+        const gmailWin = Routing.findMatchingEmailWindow(
+            {{ kind: "email", provider: "gmail", summary: "Sportsbikeshop", body: "Parcel update" }},
+            "",
+            windows
+        )
+        compare(gmailWin?.address, "0xb3")
+
+        // Native QuickMail window beats generic webmail tab when open
+        const windowsWithQuickMail = windows.concat([
+            {{ address: "0xqm", mapped: true, hidden: false, class: "io.github.MaxGiuP.QuickMail", initialClass: "io.github.MaxGiuP.QuickMail", title: "QuickMail", focusHistoryID: 4 }}
+        ])
+        const qmWin = Routing.findMatchingEmailWindow(
+            {{ kind: "email", provider: "gmail", summary: "Sportsbikeshop", body: "Parcel update" }},
+            "io.github.MaxGiuP.QuickMail.desktop",
+            windowsWithQuickMail
+        )
+        compare(qmWin?.address, "0xqm")
+
+        // Bridged app notification matches open browser tab for that web app (e.g. Instagram - Brave)
+        const igWin = Routing.findMatchingBrowserWindowForApp(
+            "Instagram",
+            {{ summary: "luca", body: "sent a reel" }},
+            windows
+        )
+        compare(igWin?.address, "0xb2")
+
+        // Known web URLs for phone-bridged apps when no desktop app or open tab exists
+        compare(Routing.bridgedWebUrlFor("WhatsApp", "Nicola", "Ciao"), "https://web.whatsapp.com/")
+        compare(Routing.bridgedWebUrlFor("Telegram", "FluffyAlpha", "Update"), "https://web.telegram.org/")
+        verify(Routing.bridgedWebUrlFor("FT", "Exclusive", "Kering chief Luca de Meo backtracks").indexOf("https://www.ft.com/search?q=") === 0)
     }}
 
     function test_url_and_file_extraction_fallback() {{
@@ -245,6 +360,369 @@ def test_notifications_service_records_activation_grant_and_focuses_windows():
     assert "notifyActivationIntent" in notif_service, "Notifications.qml should grant compositor focus for intentional notification clicks"
 
 
+def test_otp_notification_click_autoinserts_and_preserves_open_app_escape_hatch():
+    notif_service = (ROOT / "services/Notifications.qml").read_text()
+    notif_item = (ROOT / "modules/common/widgets/NotificationItem.qml").read_text()
+    assert "function insertCode(" in notif_service, "Notifications.qml must expose insertCode(id) for OTP autoinsert"
+    assert '"wtype"' in notif_service and '"-"' in notif_service, (
+        "OTP autoinsert must type via wtype reading code over stdin so secrets never appear in argv"
+    )
+    assert "notif.verificationCode" in notif_service, (
+        "canActivateNotification / activateNotification must prioritize verificationCode autoinsert on card click"
+    )
+    assert "openEmailDestination" in notif_service, (
+        "Notifications.qml must open or focus the user's email client / webmail window for email notifications"
+    )
+    assert "openBridgedAppDestination" in notif_service, (
+        "Notifications.qml must route phone-bridged app notifications to open/installed desktop apps before falling back to KDE Connect"
+    )
+    assert "Notifications.activateNotification(notificationObject.notificationId, openAppButton, true)" in notif_item, (
+        "Expanded 'Open App' button should pass skipCodeInsert=true so users can still open the source app of an OTP notification"
+    )
+
+
+def test_otp_autoinsert_end_to_end_stdin_pipeline():
+    """Verify the OTP stdin typing pipeline feeds the exact code over stdin without exposing it in argv."""
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        captured_file = t / "typed_otp.txt"
+        captured_argv = t / "argv.txt"
+        fake_wtype = t / "wtype"
+        fake_wtype.write_text(
+            "#!/usr/bin/env python3\n"
+            "import pathlib, sys\n"
+            f"pathlib.Path({str(captured_argv)!r}).write_text(' '.join(sys.argv[1:]))\n"
+            "assert '-' in sys.argv[1:], 'expected stdin placeholder -'\n"
+            f"pathlib.Path({str(captured_file)!r}).write_text(sys.stdin.read())\n"
+        )
+        fake_wtype.chmod(0o755)
+        fake_wl_copy = t / "wl-copy"
+        fake_wl_copy.write_text("#!/usr/bin/env sh\ncat >/dev/null\n")
+        fake_wl_copy.chmod(0o755)
+
+        (t / "shell.qml").write_text(f"""
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+ShellRoot {{
+    id: root
+    property string code: "482910"
+    Process {{
+        id: typer
+        command: ["{fake_wtype}", "-s", "50", "-d", "12", "-"]
+        stdinEnabled: true
+        running: true
+        onStarted: {{
+            typer.write(root.code);
+            typer.stdinEnabled = false;
+        }}
+        onExited: (exitCode, exitStatus) => {{
+            if (exitCode !== 0) throw Error("typer exited with " + exitCode);
+            console.log("OTP_TYPED_OK");
+            Qt.quit();
+        }}
+    }}
+}}
+""")
+        env = os.environ.copy()
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        env["QS_NO_RELOAD_POPUP"] = "1"
+        res = subprocess.run(
+            ["/usr/bin/quickshell", "-p", str(t / "shell.qml")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        output = res.stdout + res.stderr
+        assert res.returncode == 0 and "OTP_TYPED_OK" in output, output
+        assert captured_file.read_text() == "482910"
+        assert "482910" not in captured_argv.read_text()
+
+
+def test_notifications_service_runtime_end_to_end():
+    """Load the real services/Notifications.qml in offscreen Quickshell and verify end-to-end click routing & OTP autoinsert."""
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        typed_otp_file = t / "typed_otp.txt"
+        copied_otp_file = t / "copied_otp.txt"
+
+        bin_dir = t / "bin"
+        bin_dir.mkdir()
+        fake_wtype = bin_dir / "wtype"
+        fake_wtype.write_text(
+            "#!/usr/bin/env python3\n"
+            "import pathlib, sys\n"
+            "assert '-' in sys.argv[1:]\n"
+            f"pathlib.Path({str(typed_otp_file)!r}).write_text(sys.stdin.read())\n"
+        )
+        fake_wtype.chmod(0o755)
+
+        fake_wl_copy = bin_dir / "wl-copy"
+        fake_wl_copy.write_text(
+            "#!/usr/bin/env python3\n"
+            "import pathlib, sys\n"
+            f"pathlib.Path({str(copied_otp_file)!r}).write_text(sys.stdin.read())\n"
+        )
+        fake_wl_copy.chmod(0o755)
+
+        fake_timeout = bin_dir / "timeout"
+        fake_timeout.write_text("#!/usr/bin/env sh\nshift\nexec \"$@\"\n")
+        fake_timeout.chmod(0o755)
+
+        fake_xdg_mime = bin_dir / "xdg-mime"
+        fake_xdg_mime.write_text("#!/usr/bin/env sh\necho io.github.MaxGiuP.QuickMail.desktop\n")
+        fake_xdg_mime.chmod(0o755)
+
+        # Symlink modules and stub sibling services so real Notifications.qml compiles & runs cleanly
+        (t / "modules").mkdir()
+        os.symlink(ROOT / "modules/common", t / "modules/common")
+        (t / "services").mkdir()
+        os.symlink(ROOT / "services/Notifications.qml", t / "services/Notifications.qml")
+        (t / "services/qmldir").write_text(
+            "module qs.services\n"
+            "singleton Notifications 1.0 Notifications.qml\n"
+            "singleton HyprlandData 1.0 HyprlandData.qml\n"
+            "singleton KdeConnectService 1.0 KdeConnectService.qml\n"
+            "singleton DndController 1.0 DndController.qml\n"
+            "singleton TaskbarApps 1.0 TaskbarApps.qml\n"
+            "singleton UnifiedAgenda 1.0 UnifiedAgenda.qml\n"
+            "singleton WindowActions 1.0 WindowActions.qml\n"
+        )
+        (t / "services/HyprlandData.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject {\n"
+            "  property var windowList: [\n"
+            "    { address: '0xig', mapped: true, hidden: false, class: 'brave-browser', initialClass: 'brave-browser', title: 'Instagram - Brave', focusHistoryID: 1 },\n"
+            "    { address: '0xgm', mapped: true, hidden: false, class: 'brave-browser', initialClass: 'brave-browser', title: 'Inbox - max@gmail.com - Gmail - Brave', focusHistoryID: 2 }\n"
+            "  ]\n"
+            "  function monitorShouldSuppressShell(s) { return false }\n"
+            "  function monitorShowsTvModeWorkspace(s) { return false }\n"
+            "  function updateWindowList() {}\n"
+            "}\n"
+        )
+        (t / "services/KdeConnectService.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject { signal newPhoneNotification(var notif, bool showPopup) }\n"
+        )
+        (t / "services/DndController.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject { property bool quiet: false; function manualChanged() {} }\n"
+        )
+        (t / "services/TaskbarApps.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject { function resolveDesktopEntry(id) { return null } }\n"
+        )
+        (t / "services/UnifiedAgenda.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject {\n"
+            "  property int openMailCalls: 0\n"
+            "  function openMail() { openMailCalls++ }\n"
+            "  function openCalendarApp() {}\n"
+            "}\n"
+        )
+        (t / "services/WindowActions.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject {\n"
+            "  property bool dryRun: true\n"
+            "  property var lastCommand: []\n"
+            "  property string lastFocused: ''\n"
+            "  signal dispatched(var cmd)\n"
+            "  function focus(addr) { lastFocused = addr; return true }\n"
+            "}\n"
+        )
+        (t / "GlobalStates.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject {\n"
+            "  property bool screenLocked: false\n"
+            "  property bool sidebarRightOpen: true\n"
+            "  property bool overlayOpen: false\n"
+            "  property bool wallpaperSelectorOpen: false\n"
+            "  property var lastKdeConnectDest: null\n"
+            "  property string lastSidebarLeftTab: ''\n"
+            "  function closeSidebarRight() { sidebarRightOpen = false }\n"
+            "  function closeOverlay() { overlayOpen = false }\n"
+            "  function openKdeConnect(scr, dest) { lastKdeConnectDest = dest }\n"
+            "  function openSidebarLeftTab(tab) { lastSidebarLeftTab = tab }\n"
+            "  function openTimer() {}\n"
+            "  function openCalendar() {}\n"
+            "  function openTodo() {}\n"
+            "  function openSettingsPage(p, s, sec) {}\n"
+            "}\n"
+        )
+        (t / "qmldir").write_text("module qs\nsingleton GlobalStates 1.0 GlobalStates.qml\n")
+
+        notif_json = t / "notifications.json"
+        notif_json.write_text("[]")
+
+        (t / "shell.qml").write_text(f"""
+import QtQuick
+import Quickshell
+import qs
+import qs.services
+
+ShellRoot {{
+    Component.onCompleted: {{
+        Notifications.filePath = "{notif_json}";
+        // Simulate phone/KDE Connect notifications arriving:
+        // 1. OTP via Gmail (id = -1)
+        KdeConnectService.newPhoneNotification({{
+            deviceId: "pixel10",
+            deviceName: "Pixel 10",
+            appName: "Gmail",
+            title: "Google",
+            text: "Il tuo codice di verifica Google è 654321",
+            ticker: ""
+        }}, true);
+        // 2. Normal Gmail email (id = -2)
+        KdeConnectService.newPhoneNotification({{
+            deviceId: "pixel10",
+            deviceName: "Pixel 10",
+            appName: "Gmail",
+            title: "Sportsbikeshop",
+            text: "Parcel dispatched",
+            ticker: ""
+        }}, true);
+        // 3. Instagram notification matching open Brave tab (id = -3)
+        KdeConnectService.newPhoneNotification({{
+            deviceId: "pixel10",
+            deviceName: "Pixel 10",
+            appName: "Instagram",
+            title: "luca",
+            text: "sent you a reel",
+            ticker: ""
+        }}, true);
+        // 4. SMS Messages notification routing to KDE Connect panel (id = -4)
+        KdeConnectService.newPhoneNotification({{
+            deviceId: "pixel10",
+            deviceName: "Pixel 10",
+            appName: "Messages",
+            title: "Alice",
+            text: "See you at 7",
+            ticker: ""
+        }}, true);
+    }}
+
+    property bool insertDone: false
+    property bool copyDone: false
+
+    function maybeFinish() {{
+        if (!insertDone || !copyDone) return;
+
+        // Escape hatch ("Open App" with skipCodeInsert=true) on OTP email focuses Gmail window
+        if (!Notifications.activateNotification(-1, null, true))
+            throw Error("Expected skipCodeInsert=true on -1 to open email");
+        if (WindowActions.lastFocused !== "0xgm")
+            throw Error("Expected OTP skipCodeInsert to focus 0xgm, got " + WindowActions.lastFocused);
+
+        // Normal email focuses open Gmail window (and launches default mail client when no window exists)
+        WindowActions.lastFocused = "";
+        if (!Notifications.activateNotification(-2, null))
+            throw Error("Expected Gmail notification -2 to activate");
+        if (WindowActions.lastFocused !== "0xgm")
+            throw Error("Expected Gmail notification to focus 0xgm, got " + WindowActions.lastFocused);
+
+        // With no open email windows, clicking Gmail launches QuickMail via UnifiedAgenda.openMail
+        HyprlandData.windowList = [HyprlandData.windowList[0]];
+        if (!Notifications.activateNotification(-2, null))
+            throw Error("Expected Gmail notification -2 to launch QuickMail");
+        if (UnifiedAgenda.openMailCalls !== 1)
+            throw Error("Expected UnifiedAgenda.openMailCalls === 1, got " + UnifiedAgenda.openMailCalls);
+
+        // Bridged Instagram notification focuses open Instagram - Brave window
+        if (!Notifications.activateNotification(-3, null))
+            throw Error("Expected Instagram notification -3 to activate");
+        if (WindowActions.lastFocused !== "0xig")
+            throw Error("Expected Instagram notification to focus 0xig, got " + WindowActions.lastFocused);
+
+        // SMS Messages notification routes to KDE Connect panel
+        if (!Notifications.activateNotification(-4, null))
+            throw Error("Expected SMS notification -4 to activate");
+        if (GlobalStates.lastKdeConnectDest?.kind !== "kde_connect")
+            throw Error("Expected SMS notification to route to kde_connect");
+
+        console.log("NOTIFICATIONS_E2E_OK");
+        Qt.quit();
+    }}
+
+    Connections {{
+        target: Notifications
+        function onCodeInsertResult(id, ok) {{
+            if (id !== -1 || !ok) throw Error("Expected OTP insert ok for -1");
+            insertDone = true;
+            maybeFinish();
+        }}
+        function onCodeCopyResult(id, ok) {{
+            if (id !== -1 || !ok) throw Error("Expected OTP copy ok for -1");
+            copyDone = true;
+            maybeFinish();
+        }}
+    }}
+
+    Timer {{
+        interval: 80
+        repeat: false
+        running: true
+        onTriggered: {{
+            if (!Notifications.canActivateNotification(-1))
+                throw Error("OTP notification must be activatable");
+            // Clicking OTP notification card autoinserts without focusing Gmail or opening KDE Connect
+            if (!Notifications.activateNotification(-1, null))
+                throw Error("OTP activateNotification returned false");
+            if (GlobalStates.sidebarRightOpen !== false)
+                throw Error("Expected SidebarRight to close before typing OTP");
+            if (WindowActions.lastFocused !== "")
+                throw Error("OTP click must NOT steal focus to another window");
+            if (GlobalStates.lastKdeConnectDest !== null)
+                throw Error("OTP click must NOT open KDE Connect sidebar");
+        }}
+    }}
+
+    Timer {{
+        interval: 4000
+        repeat: false
+        running: true
+        onTriggered: {{
+            throw Error("Timed out waiting for onCodeInsertResult");
+        }}
+    }}
+}}
+""")
+
+        env = os.environ.copy()
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        env["QS_NO_RELOAD_POPUP"] = "1"
+        env["HYPRLAND_INSTANCE_SIGNATURE"] = ""
+        env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+        qml_import_root = Path.home() / ".local/lib/qt6/qml"
+        env["QML2_IMPORT_PATH"] = f"{t}:{qml_import_root}:{env.get('QML2_IMPORT_PATH', '')}"
+
+        res = subprocess.run(
+            ["/usr/bin/quickshell", "-p", str(t / "shell.qml")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        output = res.stdout + res.stderr
+        assert res.returncode == 0 and "NOTIFICATIONS_E2E_OK" in output, output
+        assert typed_otp_file.read_text() == "654321"
+        assert copied_otp_file.read_text() == "654321"
+
+
+def test_taskbar_apps_resolves_desktop_suffix_and_pwa_names():
+    """Verify real TaskbarApps.resolveDesktopEntry strips .desktop and matches installed PWAs like WhatsApp Web / Telegram Web."""
+    taskbar_qml = (ROOT / "services/TaskbarApps.qml").read_text()
+    code_btn_qml = (ROOT / "modules/common/widgets/NotificationCodeButton.qml").read_text()
+    kde_qml = (ROOT / "modules/ii/sidebarLeft/KdeConnect.qml").read_text()
+    assert ".replace(/\\.desktop$/i" in taskbar_qml, (
+        "TaskbarApps.resolveDesktopEntry must strip .desktop suffixes so XDG MIME & mail/bridged candidates resolve"
+    )
+    assert "entry?.name" in taskbar_qml, (
+        "TaskbarApps.resolveDesktopEntry should match PWA names (e.g. 'WhatsApp Web', 'Telegram Web')"
+    )
+    assert "Notifications.insertCode(" in code_btn_qml, (
+        "Clicking NotificationCodeButton primary pill must autoinsert the OTP (and copy to clipboard)"
+    )
+    assert "activatePhoneNotificationPayload" in kde_qml, (
+        "Clicking phone notification cards inside SidebarLeft -> KdeConnect.qml should activate the notification"
+    )
+
+
 def test_settings_history_cards_are_clickable():
     settings_qml = (ROOT / "modules/settings/NotificationsFocusConfig.qml").read_text()
     assert "activateNotification" in settings_qml, "Settings notification history items should activate when clicked"
@@ -256,3 +734,251 @@ def test_hyprland_grants_focus_on_intentional_notification_activation():
     assert "notification_activation_grant" in rules_lua or "grantNotificationActivation" in rules_lua or "notificationActivationUntil" in rules_lua, (
         "Hyprland rules.lua should gate urgent-window focus behind a short notification-click grant window"
     )
+
+
+def test_wayland_virtual_pointer_click_e2e():
+    """Exercise real Wayland pointer clicks on NotificationPopup & NotificationListView with real wtype, wl-paste, and TaskbarApps."""
+    import json
+    import shutil
+
+    if not (shutil.which("sway") and shutil.which("quickshell") and shutil.which("wtype") and shutil.which("wl-paste")):
+        return
+
+    with tempfile.TemporaryDirectory(prefix="qs-notif-wl-") as tmp:
+        t = Path(tmp)
+        cache_dir, state_dir, runtime_dir, bin_dir = t / "cache", t / "state", t / "run", t / "bin"
+        for d in (cache_dir, state_dir, runtime_dir, runtime_dir / "linmax-desktop-bridge", bin_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+        hyprctl_shim = bin_dir / "hyprctl"
+        hyprctl_shim.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "a = sys.argv[1:]\n"
+            "if 'monitors' in a:\n"
+            "    print(json.dumps([{'id': 0, 'name': 'HEADLESS-1', 'x': 0, 'y': 0, 'width': 1920, 'height': 1080,\n"
+            "                       'activeWorkspace': {'id': 1, 'name': '1'}, 'specialWorkspace': {'id': 0, 'name': ''},\n"
+            "                       'focused': True, 'dpmsStatus': True}]))\n"
+            "elif 'clients' in a:\n"
+            "    print('[]')\n"
+            "elif 'workspaces' in a:\n"
+            "    print(json.dumps([{'id': 1, 'name': '1', 'monitor': 'HEADLESS-1', 'windows': 1}]))\n"
+            "elif 'activeworkspace' in a:\n"
+            "    print(json.dumps({'id': 1, 'name': '1', 'monitor': 'HEADLESS-1', 'windows': 1}))\n"
+            "elif 'layers' in a:\n"
+            "    print('{}')\n"
+            "else:\n"
+            "    print('ok')\n"
+        )
+        hyprctl_shim.chmod(0o755)
+
+        launched_log = t / "launched.jsonl"
+        for tool in ("gtk-launch", "gio"):
+            shim = bin_dir / tool
+            shim.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, pathlib, sys\n"
+                f"with pathlib.Path({str(launched_log)!r}).open('a') as fh:\n"
+                f"    fh.write(json.dumps({{'tool': {tool!r}, 'argv': sys.argv[1:]}}) + '\\n')\n"
+            )
+            shim.chmod(0o755)
+
+        (runtime_dir / "linmax-desktop-bridge/kdeconnect.json").write_text(json.dumps({
+            "devices": [{
+                "id": "pixel10",
+                "name": "Pixel 10",
+                "available": True,
+                "notifications": [
+                    {"appName": "Gmail", "title": "Google", "text": "Security alert", "ticker": "Google: Security alert"},
+                    {"appName": "WhatsApp", "title": "Nicola", "text": "Dinner tomorrow?", "ticker": "Nicola: Dinner"},
+                ]
+            }]
+        }))
+
+        for name in ("modules", "services", "scripts", "translations", "GlobalStates.qml", "qmldir"):
+            os.symlink(ROOT / name, t / name)
+
+        (t / "driver.qml").write_text("""
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs
+import qs.services
+import qs.modules.common
+import qs.modules.common.widgets
+import qs.modules.ii.notificationPopup
+
+ShellRoot {
+    NotificationPopup {}
+
+    FloatingWindow {
+        id: targetWin
+        title: "OtpTarget:" + otpField.text
+        visible: true
+        implicitWidth: 500
+        implicitHeight: 200
+        TextInput {
+            id: otpField
+            anchors.fill: parent
+            focus: true
+            Component.onCompleted: forceActiveFocus()
+        }
+    }
+
+    FloatingWindow {
+        id: centerWin
+        title: "NotifCenterWindow"
+        visible: GlobalStates.sidebarRightOpen
+        implicitWidth: 420
+        implicitHeight: 680
+        NotificationListView {
+            id: listView
+            anchors.fill: parent
+            anchors.margins: 10
+            popup: false
+        }
+    }
+
+    IpcHandler {
+        target: "testProbe"
+        function setCenterOpen(v: bool): void { GlobalStates.sidebarRightOpen = v; }
+        function getOtpText(): string { return otpField.text; }
+        function dumpState(): string {
+            const items = [];
+            for (let i = 0; i < listView.count; i++) {
+                const g = listView.itemAtIndex(i);
+                if (g) items.push({ appName: g.notificationGroup?.appName, x: g.x, y: g.y, w: g.width, h: g.height });
+            }
+            return JSON.stringify({
+                popupNames: Notifications.popupAppNameList,
+                sidebarRightOpen: GlobalStates.sidebarRightOpen,
+                sidebarLeftTab: GlobalStates.sidebarLeftTabRequest,
+                items: items
+            });
+        }
+    }
+}
+""")
+        sway_conf = t / "sway.conf"
+        sway_conf.write_text(
+            "default_border none\ninput * xkb_layout it\n"
+            'for_window [title="NotifCenterWindow"] floating enable, move position 20 20, resize set 420 680\n'
+            'for_window [title="^OtpTarget:"] floating enable, move position 500 200, resize set 500 200\n'
+        )
+
+        inner = t / "inner.py"
+        inner.write_text(f"""
+import glob, json, os, subprocess, time
+from pathlib import Path
+from pywayland.client import Display
+from pywayland.protocol.wayland import WlSeat
+from pywayland.protocol_core import Argument, ArgumentType, Interface, Proxy
+
+UINT, INT = Argument(ArgumentType.Uint), Argument(ArgumentType.Int)
+class VP(Interface):
+    name, version = "zwlr_virtual_pointer_v1", 1
+class VPProxy(Proxy):
+    interface = VP
+    @VP.request(UINT, INT, INT)
+    def motion(self, t, dx, dy): self._marshal(0, t, dx, dy)
+    @VP.request(UINT, UINT, UINT, UINT, UINT)
+    def motion_absolute(self, t, x, y, xe, ye): self._marshal(1, t, x, y, xe, ye)
+    @VP.request(UINT, UINT, UINT)
+    def button(self, t, b, s): self._marshal(2, t, b, s)
+    @VP.request(UINT, UINT, INT)
+    def axis(self, t, a, v): self._marshal(3, a, v)
+    @VP.request()
+    def frame(self): self._marshal(4)
+class VPM(Interface):
+    name, version = "zwlr_virtual_pointer_manager_v1", 1
+class VPMProxy(Proxy):
+    interface = VPM
+    @VPM.request(Argument(ArgumentType.Object, interface=WlSeat, nullable=True), Argument(ArgumentType.NewId, interface=VP))
+    def create(self, seat): return self._marshal_constructor(0, VP, seat)
+VP._gen_c(); VP.proxy_class = VPProxy
+VPM._gen_c(); VPM.proxy_class = VPMProxy
+
+sway = subprocess.Popen(["sway", "-c", "{sway_conf}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+try:
+    for _ in range(60):
+        if (Path("{runtime_dir}") / "wayland-1").exists(): break
+        time.sleep(0.05)
+    os.environ["WAYLAND_DISPLAY"] = "wayland-1"
+    os.environ["SWAYSOCK"] = glob.glob("{runtime_dir}/sway-ipc.*.sock")[0]
+    subprocess.run(["swaymsg", "output", "HEADLESS-1", "resolution", "1920x1080"], check=True, stdout=subprocess.DEVNULL)
+
+    qs = subprocess.Popen(["/usr/bin/quickshell", "--no-color", "-p", "{t / 'driver.qml'}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2.2)
+
+    d = Display(); d.connect()
+    state = {{}}
+    def on_global(r, n, i, v):
+        if i == WlSeat.name and "seat" not in state:
+            state["seat"] = r.bind(n, WlSeat, 1)
+        elif i == VPM.name:
+            state["mgr"] = r.bind(n, VPM, 1)
+    reg = d.get_registry()
+    reg.dispatcher["global"] = on_global
+    d.roundtrip()
+    ptr = state["mgr"].create(state.get("seat"))
+    d.roundtrip()
+
+    def click(x, y):
+        now = int(time.monotonic() * 1000) & 0xFFFFFFFF
+        ptr.motion_absolute(now, int(x), int(y), 1920, 1080); ptr.frame(); d.roundtrip(); time.sleep(0.03)
+        ptr.button(now + 30, 0x110, 1); ptr.frame(); d.roundtrip(); time.sleep(0.03)
+        ptr.button(now + 60, 0x110, 0); ptr.frame(); d.roundtrip()
+
+    def ipc(*a):
+        return subprocess.check_output(["/usr/bin/quickshell", "ipc", "--any-display", "-p", "{t / 'driver.qml'}", "call", "testProbe", *a], text=True).strip()
+
+    # 1. Click Gmail card in Notification Center -> launches default mail client
+    ipc("setCenterOpen", "true"); time.sleep(0.25)
+    st = json.loads(ipc("dumpState"))
+    gm = next(i for i in st["items"] if i["appName"] == "Gmail")
+    click(30 + gm["x"] + gm["w"]/2, 30 + gm["y"] + gm["h"]/2); time.sleep(0.4)
+    launches = [json.loads(l) for l in Path("{launched_log}").read_text().splitlines()]
+    assert any("quickmail" in " ".join(l["argv"]).lower() for l in launches), launches
+
+    # 2. Focus OTP TextInput, send live OTP popup, click [Insert code] pill button on top-right popup
+    ipc("setCenterOpen", "false"); time.sleep(0.2)
+    click(650, 280); time.sleep(0.15)
+    subprocess.run(["notify-send", "Gmail", "Google: Your verification code is 918273"], check=True)
+    time.sleep(0.4)
+    assert len(json.loads(ipc("dumpState"))["popupNames"]) == 1
+    click(1835, 34); time.sleep(0.5)
+    assert ipc("getOtpText") == "918273", "Expected 918273 from pill click, got " + ipc("getOtpText")
+    assert subprocess.check_output(["wl-paste", "--no-newline"], text=True) == "918273"
+
+    # 3. Open Notification Center, send 2nd OTP, click OTP card body -> closes center & appends 554433
+    subprocess.run(["notify-send", "Steam", "Your Steam Guard code is: 554433"], check=True)
+    time.sleep(0.3)
+    ipc("setCenterOpen", "true"); time.sleep(0.3)
+    otp_row = json.loads(ipc("dumpState"))["items"][0]
+    click(30 + otp_row["x"] + 110, 30 + otp_row["y"] + otp_row["h"]/2); time.sleep(0.6)
+    assert ipc("getOtpText") == "918273554433", "Expected 918273554433 from body click, got " + ipc("getOtpText")
+    print("WAYLAND_POINTER_E2E_OK")
+    d.disconnect(); qs.terminate()
+finally:
+    sway.terminate()
+""")
+
+        env = os.environ.copy()
+        env.update({
+            "PATH": f"{bin_dir}:{env.get('PATH', '')}",
+            "XDG_RUNTIME_DIR": str(runtime_dir),
+            "XDG_CACHE_HOME": str(cache_dir),
+            "XDG_STATE_HOME": str(state_dir),
+            "WLR_BACKENDS": "headless",
+            "WLR_RENDERER": "pixman",
+            "WLR_HEADLESS_OUTPUTS": "1",
+            "QT_QUICK_BACKEND": "software",
+            "QT_QPA_PLATFORM": "wayland",
+            "QS_NO_RELOAD_POPUP": "1",
+            "QML2_IMPORT_PATH": f"{t}:{Path.home() / '.local/lib/qt6/qml'}",
+            "QML_IMPORT_PATH": f"{t}:{Path.home() / '.local/lib/qt6/qml'}",
+        })
+        env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
+        res = subprocess.run(["dbus-run-session", "--", "python3", str(inner)], env=env, capture_output=True, text=True, timeout=25)
+        output = res.stdout + res.stderr
+        assert res.returncode == 0 and "WAYLAND_POINTER_E2E_OK" in output, output

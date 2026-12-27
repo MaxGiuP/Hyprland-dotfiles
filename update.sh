@@ -11,6 +11,7 @@
 #   bash update.sh          # interactive (confirm before each config)
 #   bash update.sh -y       # skip confirmations, sync everything
 #   bash update.sh -n       # dry-run: show what would change, touch nothing
+#   bash update.sh -s       # sync only (skip git commit/push)
 # =============================================================================
 
 set -euo pipefail
@@ -24,6 +25,10 @@ RSYNC_ARGS=(
     --no-group
     --exclude=__pycache__/
     --exclude=*.pyc
+    --exclude=.pytest_cache/
+    --exclude=codemap.json
+    --exclude=manifest.json
+    --exclude=credentials/
     --exclude='*.bak'
     --exclude='*.bak.*'
     --exclude='.claude/'
@@ -85,15 +90,17 @@ confirm() {
 }
 
 # ── Parse arguments ───────────────────────────────────────────────────────────
-YES=0; DRY=0
+YES=0; DRY=0; SYNC_ONLY=0
 for arg in "$@"; do
     case "$arg" in
-        -y|--yes)      YES=1 ;;
-        -n|--dry-run)  DRY=1 ;;
+        -y|--yes)       YES=1 ;;
+        -n|--dry-run)   DRY=1 ;;
+        -s|--sync-only|--no-commit) SYNC_ONLY=1 ;;
         -h|--help)
-            echo "Usage: bash update.sh [-y] [-n]"
+            echo "Usage: bash update.sh [-y] [-n] [-s]"
             echo "  -y   skip all confirmations"
             echo "  -n   dry-run, show changes without touching anything"
+            echo "  -s   sync only (skip git commit and push)"
             exit 0 ;;
         *) err "Unknown argument: $arg"; exit 1 ;;
     esac
@@ -195,6 +202,11 @@ fi
 
 hdr "  Git status"
 echo "$git_status" | head -30 | sed 's/^/    /'
+
+if [[ $SYNC_ONLY -eq 1 ]]; then
+    info "Sync-only complete — review git status before committing/pushing."
+    exit 0
+fi
 
 echo ""
 if [[ $YES -eq 1 ]] || confirm "Commit these changes?"; then

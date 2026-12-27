@@ -11,9 +11,9 @@ BIN = Path(__file__).resolve().parents[1] / 'dotfiles/.local/bin'
 class Helpers(unittest.TestCase):
     def test_storage_levels(self):
         levels = runpy.run_path(str(BIN / 'ii-storage-check'))['levels']
-        self.assertEqual(levels(100, 200, 65), dict(root=0, boot=0, metadata=0))
-        self.assertEqual(levels(70, 150, 90), dict(root=1, boot=1, metadata=1))
-        self.assertEqual(levels(20, 55, 95), dict(root=2, boot=2, metadata=2))
+        self.assertEqual(levels(100, 200, 65, 20), dict(root=0, boot=0, metadata=0, unallocated=0))
+        self.assertEqual(levels(70, 150, 90, 10), dict(root=1, boot=1, metadata=1, unallocated=1))
+        self.assertEqual(levels(20, 55, 95, 2), dict(root=2, boot=2, metadata=2, unallocated=2))
 
     def test_backup_rejects_missing_and_invalid_devices(self):
         with tempfile.TemporaryDirectory() as tmp:

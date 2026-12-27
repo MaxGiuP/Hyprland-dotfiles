@@ -10,6 +10,7 @@ MouseArea {
     id: root
     property bool borderless: Config.options.bar.borderless
     property bool alwaysShowAllResources: false
+    property bool compact: false
     implicitWidth: rowLayout.implicitWidth + rowLayout.anchors.leftMargin + rowLayout.anchors.rightMargin
     implicitHeight: Appearance.sizes.barHeight
     hoverEnabled: !Config.options.bar.tooltips.clickToShow
@@ -71,9 +72,10 @@ MouseArea {
         Resource {
             iconName: "swap_horiz"
             percentage: Services.ResourceUsage.swapUsedPercentage
-            shown: (Config.options.bar.resources.alwaysShowSwap && (Services.ResourceUsage.swapTotal || 0) > 0) ||
+            shown: !root.compact && (
+                   (Config.options.bar.resources.alwaysShowSwap && (Services.ResourceUsage.swapTotal || 0) > 0) ||
                    !(Services.MprisController.activePlayer?.trackTitle?.length > 0) ||
-                   root.alwaysShowAllResources
+                   root.alwaysShowAllResources)
             Layout.leftMargin: shown ? 6 : 0
             warningThreshold: Config.options.bar.resources.swapWarningThreshold
         }
@@ -81,6 +83,7 @@ MouseArea {
         // 5) Network sparkline
         Item {
             id: netSlot
+            visible: !root.compact
             Layout.leftMargin: 0
             Layout.alignment: Qt.AlignVCenter
             width: 50

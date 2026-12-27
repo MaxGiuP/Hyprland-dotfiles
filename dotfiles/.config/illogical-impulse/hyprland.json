@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "options": {},
+  "env": [],
+  "autostart": {
+    "disabled": [],
+    "extra": []
+  },
+  "binds": [],
+  "rules": []
+}

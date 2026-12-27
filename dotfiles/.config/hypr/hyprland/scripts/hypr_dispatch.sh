@@ -206,6 +206,49 @@ case "$dispatcher" in
         lua_payload="$(lua_quote "$args")"
         dispatch_lua "hl.dsp.submap($lua_payload)"
         ;;
+    sendshortcut)
+        IFS=',' read -r ss_mods ss_key ss_win <<< "$args"
+        ss_mods="${ss_mods#"${ss_mods%%[![:space:]]*}"}"
+        ss_mods="${ss_mods%"${ss_mods##*[![:space:]]}"}"
+        ss_key="${ss_key#"${ss_key%%[![:space:]]*}"}"
+        ss_key="${ss_key%"${ss_key##*[![:space:]]}"}"
+        ss_win="${ss_win#"${ss_win%%[![:space:]]*}"}"
+        ss_win="${ss_win%"${ss_win##*[![:space:]]}"}"
+        if [[ -z "$ss_key" ]]; then
+            echo "Usage: sendshortcut <mods>,<key>[,<window>]" >&2
+            exit 2
+        fi
+        ss_mods_q="$(lua_quote "$ss_mods")"
+        ss_key_q="$(lua_quote "$ss_key")"
+        if [[ -n "$ss_win" ]]; then
+            ss_win_q="$(lua_quote "$ss_win")"
+            dispatch_lua "hl.dsp.send_shortcut({ mods = $ss_mods_q, key = $ss_key_q, window = $ss_win_q })"
+        fi
+        dispatch_lua "hl.dsp.send_shortcut({ mods = $ss_mods_q, key = $ss_key_q })"
+        ;;
+    sendkeystate)
+        IFS=',' read -r sk_mods sk_key sk_state sk_win <<< "$args"
+        sk_mods="${sk_mods#"${sk_mods%%[![:space:]]*}"}"
+        sk_mods="${sk_mods%"${sk_mods##*[![:space:]]}"}"
+        sk_key="${sk_key#"${sk_key%%[![:space:]]*}"}"
+        sk_key="${sk_key%"${sk_key##*[![:space:]]}"}"
+        sk_state="${sk_state#"${sk_state%%[![:space:]]*}"}"
+        sk_state="${sk_state%"${sk_state##*[![:space:]]}"}"
+        sk_win="${sk_win#"${sk_win%%[![:space:]]*}"}"
+        sk_win="${sk_win%"${sk_win##*[![:space:]]}"}"
+        if [[ -z "$sk_key" || -z "$sk_state" ]]; then
+            echo "Usage: sendkeystate <mods>,<key>,<down|up|repeat>[,<window>]" >&2
+            exit 2
+        fi
+        sk_mods_q="$(lua_quote "$sk_mods")"
+        sk_key_q="$(lua_quote "$sk_key")"
+        sk_state_q="$(lua_quote "$sk_state")"
+        if [[ -n "$sk_win" ]]; then
+            sk_win_q="$(lua_quote "$sk_win")"
+            dispatch_lua "hl.dsp.send_key_state({ mods = $sk_mods_q, key = $sk_key_q, state = $sk_state_q, window = $sk_win_q })"
+        fi
+        dispatch_lua "hl.dsp.send_key_state({ mods = $sk_mods_q, key = $sk_key_q, state = $sk_state_q })"
+        ;;
     killactive)
         dispatch_lua "hl.dsp.window.close()"
         ;;

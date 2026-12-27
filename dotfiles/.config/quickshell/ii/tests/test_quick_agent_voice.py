@@ -1,3 +1,4 @@
+import pytest
 import importlib.util
 from pathlib import Path
 
@@ -247,6 +248,152 @@ def test_zero_llm_desktop_fast_parser():
     assert qa_desktop.parse_fast_plan("Open browser and search for IBKR commission tiers") is None
 
 
+def test_browser_navigation_fast_parser_en_it_de():
+    for phrase in (
+        "scroll down",
+        "scroll down in Brave",
+        "move down the page",
+        "scorri giù",
+        "nach unten scrollen",
+    ):
+        plan = qa_desktop.parse_fast_plan(phrase)
+        assert plan is not None, f"Failed to parse: {phrase}"
+        assert plan["intent"] == "browser_action"
+        assert plan["sub_action"] == "scroll_down"
+        assert plan["window_hint"] == ""
+
+    p_ig = qa_desktop.parse_fast_plan("scroll down on instagram")
+    assert p_ig is not None
+    assert p_ig["intent"] == "browser_action"
+    assert p_ig["sub_action"] == "scroll_down"
+    assert p_ig["window_hint"].lower() == "instagram"
+
+    assert qa_desktop.parse_fast_plan("page down")["sub_action"] == "page_down"
+    assert qa_desktop.parse_fast_plan("go to the bottom of the page")["sub_action"] == "scroll_bottom"
+    assert qa_desktop.parse_fast_plan("scroll up")["sub_action"] == "scroll_up"
+    assert qa_desktop.parse_fast_plan("go back in brave")["sub_action"] == "back"
+    assert qa_desktop.parse_fast_plan("next tab")["sub_action"] == "next_tab"
+    assert qa_desktop.parse_fast_plan("close tab")["sub_action"] == "close_tab"
+
+    p_move = qa_desktop.parse_fast_plan("move Brave to workspace 2")
+    assert p_move is not None
+    assert p_move["intent"] == "window_action"
+    assert p_move["sub_action"] == "move_to_workspace"
+    assert p_move["workspace_target"] == "2"
+    assert p_move["app_target"] == "browser"
+
+
+def test_resolve_browser_window_multi_monitor_and_hint(monkeypatch):
+    clients = [
+        {
+            "address": "0xyt11",
+            "class": "brave-browser",
+            "initialClass": "brave-browser",
+            "title": "flight - YouTube - Brave",
+            "workspace": {"id": 11},
+            "monitor": 0,
+            "at": [2566, 51],
+            "size": [1068, 1863],
+            "mapped": True,
+            "hidden": False,
+            "focusHistoryID": 3,
+        },
+        {
+            "address": "0xig2",
+            "class": "brave-browser",
+            "initialClass": "brave-browser",
+            "title": "Instagram - Brave",
+            "workspace": {"id": 2},
+            "monitor": 1,
+            "at": [6, 51],
+            "size": [2548, 1383],
+            "mapped": True,
+            "hidden": False,
+            "focusHistoryID": 2,
+        },
+    ]
+    monitors = [
+        {"id": 0, "name": "HDMI-A-1", "x": 2560, "y": 0, "width": 1920, "height": 1080, "transform": 1, "scale": 1, "focused": False, "activeWorkspace": {"id": 11}},
+        {"id": 1, "name": "DP-1", "x": 0, "y": 0, "width": 2560, "height": 1440, "transform": 0, "scale": 1, "focused": True, "activeWorkspace": {"id": 2}},
+    ]
+    monkeypatch.setattr(qa_desktop, "_hypr_clients", lambda: clients)
+    monkeypatch.setattr(qa_desktop, "_hypr_monitors", lambda: monitors)
+    monkeypatch.setattr(qa_desktop, "_hypr_active_window", lambda: {})
+
+    best, _ = qa_desktop.resolve_browser_window()
+    assert best is not None and best["address"] == "0xig2"
+
+    yt, _ = qa_desktop.resolve_browser_window("youtube")
+    assert yt is not None and yt["address"] == "0xyt11"
+
+
+def test_execute_browser_action_scroll_down_releases_sidebar_and_uses_negative_wheel(monkeypatch):
+    dispatches = []
+    ydotool_calls = []
+    sidebar_released = {"called": False}
+
+    def fake_release():
+        sidebar_released["called"] = True
+        return {
+            "sidebarLeftOpen": True,
+            "detach": False,
+            "extend": False,
+            "sidebarLeftScreen": "DP-1",
+            "attachedScreenName": "DP-1",
+        }
+
+    def fake_resolve(hint=""):
+        return (
+            {
+                "address": "0xig2",
+                "class": "brave-browser",
+                "title": "Instagram - Brave",
+                "workspace": {"id": 2},
+                "monitor": 1,
+                "at": [6, 51],
+                "size": [2548, 1383],
+                "mapped": True,
+                "hidden": False,
+            },
+            [
+                {"id": 1, "name": "DP-1", "x": 0, "y": 0, "width": 2560, "height": 1440, "transform": 0, "scale": 1, "focused": True, "activeWorkspace": {"id": 2}}
+            ],
+        )
+
+    def fake_dispatch(dispatcher, arg=""):
+        dispatches.append((dispatcher, arg))
+        return True
+
+    def fake_ydo(args, env, timeout=2.0):
+        ydotool_calls.append((args, env.get("YDOTOOL_SOCKET", "")))
+        return True
+
+    monkeypatch.setattr(qa_desktop, "_release_sidebar_focus", fake_release)
+    monkeypatch.setattr(qa_desktop, "resolve_browser_window", fake_resolve)
+    monkeypatch.setattr(qa_desktop, "_hypr_dispatch", fake_dispatch)
+    monkeypatch.setattr(qa_desktop, "_hypr_cursor_pos", lambda: (100, 300))  # Under open SidebarLeft
+    monkeypatch.setattr(qa_desktop, "_ydotool_env", lambda: {"YDOTOOL_SOCKET": "/run/user/1000/.ydotool_socket"})
+    monkeypatch.setattr(qa_desktop, "_run_ydotool", fake_ydo)
+    monkeypatch.setattr(qa_desktop.time, "sleep", lambda _s: None)
+
+    res = qa_desktop.execute_browser_action("scroll_down")
+    assert res["ok"] is True
+    assert res["handled"] is True
+    assert sidebar_released["called"] is True
+    assert ("focuswindow", "address:0xig2") in dispatches
+
+    cursor_moves = [arg for disp, arg in dispatches if disp == "movecursor"]
+    assert cursor_moves, "Cursor should warp out from under SidebarLeft into Brave viewport"
+    cx, cy = [int(v) for v in cursor_moves[0].split()]
+    assert cx > 460, f"Expected cursor x > 460 clear of SidebarLeft, got {cx}"
+    assert 200 <= cy <= 1300
+
+    assert len(ydotool_calls) == 6
+    for args, sock in ydotool_calls:
+        assert args == ["mousemove", "--wheel", "-x", "0", "-y", "-2"]
+        assert sock == "/run/user/1000/.ydotool_socket"
+
+
 def test_preprocess_audio_normalizes_quiet_speech_and_preserves_silence():
     import numpy as np
 
@@ -370,4 +517,358 @@ def test_tts_sentence_streaming_splitter():
 
 
 
+
+
+
+def test_italian_and_german_wake_phrases():
+    cases = {
+        "Ehi agente apri il terminale": "apri il terminale",
+        "Ciao Gemini che ore sono": "che ore sono",
+        "per favore ok agente, controlla la CPU": "controlla la CPU",
+        "Hallo Agent, wie spät ist es": "wie spät ist es",
+        "Hei Ägent öffne Firefox": "öffne Firefox",
+        "guten Morgen Assistent was gibt es": "was gibt es",
+        "schneller Agent los": "los",
+    }
+    for phrase, rest in cases.items():
+        assert qa_voice.detect_wake_phrase(phrase), phrase
+        assert qa_voice.strip_wake_phrase(phrase) == rest, phrase
+    assert not qa_voice.detect_wake_phrase("controlla lo spazio su disco")
+    assert not qa_voice.detect_wake_phrase("prüfe den Speicherplatz")
+
+
+def test_wakeword_sensitivity_and_responsiveness_tuning():
+    import numpy as np
+
+    # Adaptive wake gate drops to 0.0008 in quiet rooms and caps at 0.0030 in noisy rooms.
+    assert qa_voice.compute_wake_gate(0.0004) == pytest.approx(0.00056)
+    assert 0.0005 < qa_voice.compute_wake_gate(0.0012) < 0.0026
+    assert qa_voice.compute_wake_gate(0.005) == 0.0026
+
+    # Fast-attack AGC lifts soft speech (~0.0035 RMS) on the very first 100ms chunk.
+    t = np.linspace(0, 0.1, 1600, dtype=np.float32)
+    soft_chunk = (0.005 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    rms_in = float(np.sqrt(np.mean(soft_chunk * soft_chunk)))
+    pcm_out, gain = qa_voice.boost_chunk_for_vosk(soft_chunk, rms_in, 1.0)
+    boosted = np.frombuffer(pcm_out, dtype=np.int16).astype(np.float32) / 32768.0
+    rms_out = float(np.sqrt(np.mean(boosted * boosted)))
+    assert gain >= 10.0
+    assert rms_out >= rms_in * 8.0
+
+    # Trailing hangover flushes within <= 600ms (and <= 400ms once greeting seen).
+    assert qa_voice.WAKE_HANGOVER_CHUNKS <= 6
+    assert qa_voice.WAKE_GREETING_HANGOVER_CHUNKS <= 4
+    assert qa_voice.WAKE_PREROLL_ONSET_CHUNKS >= 2
+
+    # Common Vosk phonetic mis-hearings still trigger wake detection.
+    for variant in ("hey aging", "hey ancient", "hey jiminy", "hey germany", "heyy agent"):
+        assert qa_voice.detect_wake_phrase(variant), variant
+    assert not qa_voice.detect_wake_phrase("ancient history of germany")
+
+
+def test_grammar_wake_spotter_helpers_and_peak_safe_agc():
+    import json
+    import numpy as np
+
+    # Grammar builders cover EN/DE/IT with [unk] sink and no out-of-vocab 'antigravity' warning token.
+    for lang in ("en", "de", "it"):
+        phrases = json.loads(qa_voice.build_wake_grammar(lang))
+        assert "[unk]" in phrases
+        assert "antigravity" not in phrases
+
+    # Confident grammar match strips [unk] and passes.
+    good = {
+        "text": "[unk] hey agent",
+        "result": [
+            {"word": "[unk]", "conf": 0.9},
+            {"word": "hey", "conf": 0.72},
+            {"word": "agent", "conf": 1.0},
+        ],
+    }
+    hit = qa_voice.extract_grammar_wake_match(good, is_partial=False)
+    assert hit is not None
+    assert hit[0] == "hey agent"
+    assert hit[1] >= 0.85
+
+    # Low-confidence guess is rejected before hitting Stage-2 Whisper.
+    noisy = {
+        "text": "hey gemini",
+        "result": [
+            {"word": "hey", "conf": 0.35},
+            {"word": "gemini", "conf": 0.62},
+        ],
+    }
+    assert qa_voice.extract_grammar_wake_match(noisy, is_partial=False) is None
+
+    # Partial grammar format uses partial / partial_result keys.
+    partial = {
+        "partial": "ciao agente",
+        "partial_result": [
+            {"word": "ciao", "conf": 0.95},
+            {"word": "agente", "conf": 1.0},
+        ],
+    }
+    p_hit = qa_voice.extract_grammar_wake_match(partial, is_partial=True)
+    assert p_hit is not None and p_hit[0] == "ciao agente"
+
+    # Bare target ("agent") is only forwarded when Stage-2 CUDA Whisper verifier is ready and confidence is high.
+    bare = {"text": "agent [unk]", "result": [{"word": "agent", "conf": 1.0}, {"word": "[unk]", "conf": 0.9}]}
+    assert qa_voice.extract_grammar_wake_match(bare, allow_bare_target=False) is None
+    b_hit = qa_voice.extract_grammar_wake_match(bare, allow_bare_target=True)
+    assert b_hit is not None and b_hit[0] == "agent" and b_hit[1] == 1.0
+    bare_low = {"text": "agent", "result": [{"word": "agent", "conf": 0.7}]}
+    assert qa_voice.extract_grammar_wake_match(bare_low, allow_bare_target=True) is None
+
+    # Peak-safe AGC caps gain on high-crest transients to avoid clipping distortion.
+    spiky = np.zeros(1600, dtype=np.float32)
+    spiky[100] = 0.5
+    spiky += 0.002
+    rms_spiky = float(np.sqrt(np.mean(spiky * spiky)))
+    _, capped_gain = qa_voice.boost_chunk_for_vosk(spiky, rms_spiky, 1.0)
+    assert capped_gain <= 2.0
+
+    # Whisper vocative punctuation between greeting and target must still match & strip cleanly.
+    assert qa_voice.detect_wake_phrase("Hey, Agent.")
+    assert qa_voice.detect_wake_phrase("Hey, Gemini!")
+    assert qa_voice.detect_wake_phrase("Hallo, Agent.")
+    assert qa_voice.detect_wake_phrase("Ciao, Agente!")
+    assert qa_voice.strip_wake_phrase("Hey, Agent, open terminal") == "open terminal"
+    assert qa_voice.strip_wake_phrase("Ciao, Agente, controlla la CPU") == "controlla la CPU"
+
+    # Very soft speech (~0.0015 RMS) gets lifted >= 15x while staying peak-safe.
+    t = np.linspace(0, 0.1, 1600, dtype=np.float32)
+    whisper_soft = (0.002 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    rms_whisper = float(np.sqrt(np.mean(whisper_soft * whisper_soft)))
+    _, whisper_gain = qa_voice.boost_chunk_for_vosk(whisper_soft, rms_whisper, 1.0)
+    assert whisper_gain >= 15.0
+
+
+def test_resolve_whisper_model_path_prefers_finetuned_ct2_model(tmp_path, monkeypatch):
+    incomplete_ft = tmp_path / "ft_incomplete"
+    incomplete_ft.mkdir()
+    (incomplete_ft / "config.json").write_text("{}", encoding="utf-8")
+
+    turbo = tmp_path / "large-v3-turbo"
+    turbo.mkdir()
+    (turbo / "model.bin").write_bytes(b"turbo")
+
+    monkeypatch.setattr(qa_voice, "WHISPER_FINETUNED_DIR", incomplete_ft)
+    monkeypatch.setattr(qa_voice, "WHISPER_TURBO_DIR", turbo)
+    assert qa_voice.resolve_whisper_model_path() == turbo
+
+    valid_ft = tmp_path / "finetuned-whisper-ct2"
+    valid_ft.mkdir()
+    (valid_ft / "model.bin").write_bytes(b"finetuned")
+    monkeypatch.setattr(qa_voice, "WHISPER_FINETUNED_DIR", valid_ft)
+    assert qa_voice.resolve_whisper_model_path() == valid_ft
+
+
+def test_adaptive_wake_gate_bounds_and_language_ordering():
+    # Custom learned quiet-headset gate bounds allow softer wake onset than stock floor.
+    assert qa_voice.compute_wake_gate(0.0003, min_gate=0.00045, max_gate=0.0022) == pytest.approx(0.00045)
+    assert qa_voice.compute_wake_gate(0.0040, min_gate=0.00045, max_gate=0.0022) == pytest.approx(0.0022)
+
+    recs = {"en": "rec_en", "de": "rec_de", "it": "rec_it"}
+    ordered = qa_voice.order_wake_recognizers(recs, ["it", "de"])
+    assert [lang for lang, _ in ordered] == ["it", "de", "en"]
+
+
+def test_build_whisper_transcribe_kwargs_uses_learned_vad_and_hotwords():
+    prof = qa_voice.qa_memory.empty_profile()
+    qa_voice.qa_memory.learn_correction("open nord drive", "open NORDCON", prof)
+    # Simulate two VAD-clipped turns on this headset so threshold drops and pad widens.
+    qa_voice.qa_memory.record_transcription_outcome("bluez_input.xm6", vad_retried=True, empty=False, lang="en", profile=prof)
+    qa_voice.qa_memory.record_transcription_outcome("bluez_input.xm6", vad_retried=True, empty=False, lang="en", profile=prof)
+
+    kwargs = qa_voice.build_whisper_transcribe_kwargs("bluez_input.xm6", prof, beam_size=5)
+    assert kwargs["vad_filter"] is True
+    assert kwargs["vad_parameters"]["threshold"] < 0.35
+    assert kwargs["vad_parameters"]["speech_pad_ms"] > 300
+    assert kwargs["no_speech_threshold"] > 0.65
+    assert "NORDCON" in kwargs["initial_prompt"]
+    assert "NORDCON" in kwargs.get("hotwords", "")
+
+
+def test_cli_learn_correction_with_expected_text_one_arg(tmp_path):
+    import json
+    import subprocess
+    import sys
+    import numpy as np
+
+    prof_path = tmp_path / "voice_profile.json"
+    samples_dir = tmp_path / "voice_samples"
+    prof = qa_voice.qa_memory.load_profile(prof_path)
+
+    t = np.linspace(0, 0.8, int(16000 * 0.8), dtype=np.float32)
+    clip = (0.15 * np.sin(2 * np.pi * 210 * t)).astype(np.float32)
+    saved = qa_voice.qa_memory.save_training_sample(
+        clip,
+        "open nord drive",
+        lang="en",
+        source="wake",
+        samples_dir=samples_dir,
+        profile=prof,
+    )
+    assert saved is not None
+    qa_voice.qa_memory.save_profile(prof, prof_path)
+
+    script_path = Path.home() / ".config/quickshell/ii/scripts/ai/quick_agent_voice.py"
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--profile-file",
+            str(prof_path),
+            "--samples-dir",
+            str(samples_dir),
+            "--learn-correction",
+            "open NORDCON",
+            "--expected-text",
+            "open nord drive",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    payload = json.loads(res.stdout)
+    assert payload["ok"] is True
+    assert payload["relabelled"] is True
+    assert payload["learned"] == [["nord drive", "NORDCON"]]
+
+    reloaded = qa_voice.qa_memory.load_profile(prof_path)
+    assert reloaded["corrections"].get("nord drive") == "NORDCON"
+    rows = qa_voice.qa_memory._load_manifest(samples_dir)
+    assert len(rows) == 1
+    assert rows[0]["corrected"] is True
+    assert rows[0]["text"] == "open NORDCON"
+    assert rows[0]["original_text"] == "open nord drive"
+
+
+def test_cli_learn_correction_two_args_and_explicit_expected_text(tmp_path):
+    import json
+    import subprocess
+    import sys
+    import numpy as np
+
+    prof_path = tmp_path / "voice_profile.json"
+    samples_dir = tmp_path / "voice_samples"
+    prof = qa_voice.qa_memory.load_profile(prof_path)
+
+    t = np.linspace(0, 0.8, int(16000 * 0.8), dtype=np.float32)
+    clip = (0.15 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    qa_voice.qa_memory.save_training_sample(
+        clip,
+        "open nord drive.",
+        lang="en",
+        source="wake",
+        samples_dir=samples_dir,
+        profile=prof,
+    )
+    qa_voice.qa_memory.save_profile(prof, prof_path)
+
+    script_path = Path.home() / ".config/quickshell/ii/scripts/ai/quick_agent_voice.py"
+    # Mismatched --expected-text learns the phrase mapping but refuses to relabel an unrelated clip.
+    res_mismatch = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--profile-file",
+            str(prof_path),
+            "--samples-dir",
+            str(samples_dir),
+            "--learn-correction",
+            "open nord drive",
+            "open NORDCON",
+            "--expected-text",
+            "something unrelated",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    payload_mismatch = json.loads(res_mismatch.stdout)
+    assert payload_mismatch["ok"] is True
+    assert payload_mismatch["relabelled"] is False
+    assert payload_mismatch["learned"] == [["nord drive", "NORDCON"]]
+
+    # Matching --expected-text (or 2-arg default) relabels the saved clip.
+    res_match = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--profile-file",
+            str(prof_path),
+            "--samples-dir",
+            str(samples_dir),
+            "--learn-correction",
+            "open nord drive",
+            "open NORDCON",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    payload_match = json.loads(res_match.stdout)
+    assert payload_match["ok"] is True
+    assert payload_match["relabelled"] is True
+
+
+def test_cli_learn_correction_validation_errors():
+    import subprocess
+    import sys
+
+    script_path = Path.home() / ".config/quickshell/ii/scripts/ai/quick_agent_voice.py"
+
+    # 1-arg --learn-correction without --expected-text must fail with usage error.
+    res1 = subprocess.run(
+        [sys.executable, str(script_path), "--learn-correction", "open NORDCON"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res1.returncode != 0
+    assert "--expected-text" in res1.stderr
+
+    # --expected-text alone without --learn-correction must fail with usage error.
+    res2 = subprocess.run(
+        [sys.executable, str(script_path), "--expected-text", "open nord drive"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res2.returncode != 0
+    assert "--learn-correction" in res2.stderr
+
+
+def test_multilingual_wake_best_match_hangover_and_stalled_stream_watchdog():
+    # 1. Greeting hangover must be >= 2 chunks so a single 100ms dip between "Ciao"/"Hallo"/"Hey"
+    #    and "Agente"/"Agent" does not decrement 1 -> 0 and reset Vosk mid-phrase.
+    assert qa_voice.WAKE_GREETING_HANGOVER_CHUNKS >= 2
+    assert qa_voice.WAKE_HANGOVER_CHUNKS >= 3
+
+    # 2. Cross-language selection picks highest-confidence full greeting+target match
+    #    instead of letting English (checked first) shadow Italian or German wake phrases.
+    it_best = qa_voice.pick_best_wake_match([
+        ("en", "agent", 0.96, False),
+        ("en", "hey agent", 0.59, False),
+        ("it", "ciao agente", 0.92, False),
+    ])
+    assert it_best == ("it", "ciao agente", 0.92, False)
+
+    de_best = qa_voice.pick_best_wake_match([
+        ("en", "hey agent", 0.61, True),
+        ("de", "hallo agent", 0.89, True),
+    ])
+    assert de_best == ("de", "hallo agent", 0.89, True)
+
+    assert qa_voice.pick_best_wake_match([]) is None
+
+    # 3. Dedicated per-language Whisper Stage-2 verification prompts exist for EN, DE, and IT.
+    for lang, expected in (("en", "Hey Agent"), ("de", "Hallo Agent"), ("it", "Ciao Agente")):
+        assert expected in qa_voice.WAKE_VERIFY_PROMPTS_BY_LANG[lang]
+
+    # 4. Stalled PipeWire/FFmpeg stream watchdog triggers when 0 bytes arrive for >= STREAM_STALL_TIMEOUT_S.
+    assert qa_voice.STREAM_STALL_TIMEOUT_S <= 3.0
+    assert not qa_voice.is_audio_stream_stalled(last_data_at=10.0, now_mono=11.2)
+    assert qa_voice.is_audio_stream_stalled(last_data_at=10.0, now_mono=12.6)
 

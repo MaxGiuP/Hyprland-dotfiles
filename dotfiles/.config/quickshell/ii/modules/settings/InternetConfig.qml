@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 
 ContentPage {
@@ -45,9 +46,12 @@ ContentPage {
             || a.device.localeCompare(b.device)
     })
     readonly property var wifiCards: sortedCards.filter(card => card.type === "wifi")
-    readonly property var ethernetCards: sortedCards.filter(card => card.type === "ethernet")
-    readonly property var mainCards: sortedCards.filter(card => card.type === "wifi" || card.type === "ethernet")
+    readonly property var ethernetCards: sortedCards.filter(card => card.type === "ethernet" && !card.device.startsWith("veth"))
+    readonly property var mainCards: sortedCards.filter(card => card.type === "wifi" || (card.type === "ethernet" && !card.device.startsWith("veth")))
     readonly property var otherCards: sortedCards.filter(card => card.type !== "wifi" && card.type !== "ethernet")
+    readonly property var ethernetProfiles: savedConnections
+        .filter(profile => profile.type === "ethernet" || profile.type === "802-3-ethernet")
+        .sort((a, b) => (a.device.length > 0 ? 0 : 1) - (b.device.length > 0 ? 0 : 1) || a.name.localeCompare(b.name))
     readonly property string selectedWifiDevice: root.selectedAdapterMode.indexOf("wifi:") === 0
         ? root.selectedAdapterMode.slice(5)
         : ""
@@ -317,6 +321,22 @@ ContentPage {
         chosenBindingsByUuid = next
     }
 
+    function ethernetLinkLabel(card) {
+        if (!card)
+            return "—"
+        if (card.speed > 0) {
+            const dup = card.duplex ? `  ·  ${card.duplex}` : ""
+            return `${card.speed} Mb/s${dup}`
+        }
+        return card.carrier ? Translation.tr("Link up") : Translation.tr("No link")
+    }
+
+    function ethernetCableLabel(card) {
+        if (!card)
+            return "—"
+        return card.carrier ? Translation.tr("Plugged in") : Translation.tr("Unplugged")
+    }
+
     function handleSnapshotLine(line) {
         const parts = line.split("\t")
         if (parts.length < 2)
@@ -339,6 +359,12 @@ ContentPage {
                 ip: parts[6] ?? "",
                 gateway: parts[7] ?? "",
                 dns: parts[8] ?? "",
+                ip6: parts[9] ?? "",
+                speed: parseInt(parts[10] ?? "0") || 0,
+                duplex: parts[11] ?? "",
+                carrier: (parts[12] ?? "") === "1",
+                mtu: parts[13] ?? "",
+                driver: parts[14] ?? "",
             }])
             break
         case "WIFI":
@@ -783,11 +809,42 @@ ContentPage {
                             : (root.selectedWifiCard?.dns ?? "")
                         mono: true
                     }
+                    DetailPair {
+                        visible: root.showingEthernet && !!root.primaryEthernetCard
+                        dlabel: Translation.tr("Link Speed")
+                        dvalue: root.ethernetLinkLabel(root.primaryEthernetCard)
+                    }
+                    DetailPair {
+                        visible: root.showingEthernet && !!root.primaryEthernetCard
+                        dlabel: Translation.tr("Cable")
+                        dvalue: root.ethernetCableLabel(root.primaryEthernetCard)
+                    }
+                    DetailPair {
+                        visible: root.showingEthernet && !!root.primaryEthernetCard && (root.primaryEthernetCard?.ip6 ?? "").length > 0
+                        dlabel: Translation.tr("IPv6 Address")
+                        dvalue: root.primaryEthernetCard?.ip6 ?? ""
+                        mono: true
+                    }
+                    DetailPair {
+                        visible: root.showingEthernet && !!root.primaryEthernetCard
+                        dlabel: Translation.tr("MAC Address")
+                        dvalue: root.primaryEthernetCard?.hwaddr ?? ""
+                        mono: true
+                    }
+                    DetailPair {
+                        visible: root.showingEthernet && !!root.primaryEthernetCard && ((root.primaryEthernetCard?.mtu ?? "").length > 0 || (root.primaryEthernetCard?.driver ?? "").length > 0)
+                        dlabel: Translation.tr("MTU / Driver")
+                        dvalue: [
+                            (root.primaryEthernetCard?.mtu ?? "") ? `MTU ${root.primaryEthernetCard.mtu}` : "",
+                            root.primaryEthernetCard?.driver ?? ""
+                        ].filter(v => v.length > 0).join("  ·  ")
+                        mono: true
+                    }
                 }
 
                 Revealer {
                     Layout.fillWidth: true
-                    reveal: root.showingOverview && root.wifiCards.length > 0
+                    reveal: root.showingOverview && root.mainCards.length > 0
                     vertical: true
 
                     ColumnLayout {
@@ -795,7 +852,7 @@ ContentPage {
                         spacing: 6
 
                         Repeater {
-                            model: root.wifiCards
+                            model: root.mainCards
 
                             delegate: RowLayout {
                                 required property var modelData
@@ -803,7 +860,7 @@ ContentPage {
                                 spacing: 8
 
                                 MaterialSymbol {
-                                    text: "wifi"
+                                    text: root.cardTypeIcon(modelData)
                                     iconSize: 18
                                     color: Appearance.colors.colOnLayer1
                                 }
@@ -817,7 +874,12 @@ ContentPage {
 
                                 StyledText {
                                     Layout.fillWidth: true
-                                    text: modelData.connection || root.cardStateText(modelData)
+                                    text: {
+                                        const base = modelData.connection || root.cardStateText(modelData)
+                                        if (modelData.type === "ethernet" && modelData.speed > 0)
+                                            return `${base}  ·  ${modelData.speed} Mb/s${modelData.ip ? "  ·  " + modelData.ip : ""}`
+                                        return base
+                                    }
                                     color: Appearance.m3colors.m3onSurfaceVariant
                                     wrapMode: Text.Wrap
                                     font.pixelSize: Appearance.font.pixelSize.small
@@ -855,6 +917,13 @@ ContentPage {
                     Item { Layout.fillWidth: true }
 
                     DialogButton {
+                        visible: root.showingEthernet && !!root.primaryEthernetCard && root.cardConnected(root.primaryEthernetCard)
+                        buttonText: Translation.tr("Renew / Reconnect")
+                        enabled: !actionProc.running
+                        onClicked: root.runAction(["renew-device", root.primaryEthernetCard.device])
+                    }
+
+                    DialogButton {
                         visible: root.showingEthernet && !!root.primaryEthernetCard && (root.cardConnected(root.primaryEthernetCard) || root.cardBusy(root.primaryEthernetCard))
                         buttonText: Translation.tr("Disconnect")
                         enabled: !actionProc.running
@@ -882,6 +951,179 @@ ContentPage {
             opacity: root.lastActionError.length > 0 ? 1 : 0
             Behavior on opacity {
                 NumberAnimation { duration: root.uiAnimationDuration; easing.type: Easing.OutCubic }
+            }
+        }
+    }
+
+    ContentSection {
+        id: ethernetDetailsSection
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        visible: root.showingEthernet && root.ethernetCards.length > 0
+        icon: "settings_ethernet"
+        title: Translation.tr("Wired adapters & profiles")
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 10
+
+            Repeater {
+                model: root.ethernetCards
+
+                delegate: Rectangle {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: ethCardCol.implicitHeight + 24
+                    radius: Appearance.rounding.normal
+                    color: root.cardConnected(modelData)
+                        ? ColorUtils.transparentize(Appearance.colors.colSecondaryContainer, 0.55)
+                        : Appearance.colors.colLayer1
+
+                    ColumnLayout {
+                        id: ethCardCol
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 10
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            Rectangle {
+                                width: 34
+                                height: 34
+                                radius: 17
+                                color: root.cardConnected(modelData)
+                                    ? Appearance.colors.colPrimary
+                                    : Appearance.colors.colLayer2
+
+                                MaterialSymbol {
+                                    anchors.centerIn: parent
+                                    text: "lan"
+                                    fill: root.cardConnected(modelData) ? 1 : 0
+                                    iconSize: 18
+                                    color: root.cardConnected(modelData)
+                                        ? Appearance.colors.colOnPrimary
+                                        : Appearance.colors.colSubtext
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+
+                                StyledText {
+                                    text: modelData.connection
+                                        ? `${modelData.connection}  ·  ${modelData.device}`
+                                        : modelData.device
+                                    font.weight: Font.Medium
+                                    color: Appearance.colors.colOnLayer1
+                                }
+
+                                StyledText {
+                                    text: [
+                                        root.ethernetLinkLabel(modelData),
+                                        root.ethernetCableLabel(modelData),
+                                        modelData.driver || ""
+                                    ].filter(v => v.length > 0).join("  ·  ")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    color: Appearance.m3colors.m3onSurfaceVariant
+                                }
+                            }
+
+                            StatusChip {
+                                label: root.cardStateText(modelData)
+                            }
+
+                            DialogButton {
+                                enabled: !actionProc.running
+                                buttonText: root.cardConnected(modelData)
+                                    ? Translation.tr("Disconnect")
+                                    : Translation.tr("Connect")
+                                onClicked: root.runAction([
+                                    root.cardConnected(modelData) ? "disconnect-device" : "connect-device",
+                                    modelData.device
+                                ])
+                            }
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: width > 600 ? 2 : 1
+                            columnSpacing: 20
+                            rowSpacing: 3
+
+                            DetailPair { dlabel: Translation.tr("IPv4"); dvalue: modelData.ip || "—"; mono: true }
+                            DetailPair { dlabel: Translation.tr("Gateway"); dvalue: modelData.gateway || "—"; mono: true }
+                            DetailPair { dlabel: Translation.tr("DNS"); dvalue: modelData.dns || "—"; mono: true }
+                            DetailPair { dlabel: Translation.tr("MAC"); dvalue: modelData.hwaddr || "—"; mono: true }
+                        }
+                    }
+                }
+            }
+
+            Repeater {
+                model: root.ethernetProfiles
+
+                delegate: Rectangle {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: ethProfRow.implicitHeight + 18
+                    radius: Appearance.rounding.normal
+                    color: Appearance.colors.colLayer1
+
+                    RowLayout {
+                        id: ethProfRow
+                        anchors.fill: parent
+                        anchors.margins: 9
+                        spacing: 10
+
+                        MaterialSymbol {
+                            text: "cable"
+                            iconSize: 18
+                            color: Appearance.colors.colOnLayer1
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            StyledText {
+                                text: modelData.name
+                                font.weight: Font.Medium
+                                color: Appearance.colors.colOnLayer1
+                            }
+
+                            StyledText {
+                                text: [
+                                    modelData.device ? Translation.tr("Active on %1").arg(modelData.device) : Translation.tr("Saved wired profile"),
+                                    modelData.autoconnect ? Translation.tr("Autoconnect on") : Translation.tr("Autoconnect off")
+                                ].join("  ·  ")
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: Appearance.m3colors.m3onSurfaceVariant
+                            }
+                        }
+
+                        DialogButton {
+                            enabled: !actionProc.running
+                            buttonText: modelData.autoconnect
+                                ? Translation.tr("Disable auto")
+                                : Translation.tr("Enable auto")
+                            onClicked: root.runAction([
+                                "set-autoconnect",
+                                modelData.uuid,
+                                modelData.autoconnect ? "no" : "yes"
+                            ])
+                        }
+
+                        DialogButton {
+                            visible: modelData.device.length === 0
+                            enabled: !actionProc.running
+                            buttonText: Translation.tr("Activate")
+                            onClicked: root.runAction(["activate-connection", modelData.uuid, modelData.boundInterface || ""])
+                        }
+                    }
+                }
             }
         }
     }

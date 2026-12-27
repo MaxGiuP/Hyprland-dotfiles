@@ -36,18 +36,310 @@ function isKdeConnectNotification(notif) {
             && (summary === "kde connect" || summary === "kdeconnect"));
 }
 
+var MAIL_CLIENT_DESKTOP_IDS = [
+    "io.github.MaxGiuP.QuickMail.desktop",
+    "Mailspring.desktop",
+    "org.mozilla.Thunderbird.desktop",
+    "thunderbird.desktop",
+    "org.gnome.Evolution.desktop",
+    "org.kde.kmail2.desktop",
+    "org.gnome.Geary.desktop",
+    "eu.betterbird.Betterbird.desktop",
+    "betterbird.desktop",
+    "proton-mail.desktop",
+    "tutanota-desktop.desktop"
+];
+
+var MAIL_WINDOW_TOKENS = [
+    "io.github.maxgiup.quickmail",
+    "quickmail",
+    "quickmail-ui",
+    "mailspring",
+    "thunderbird",
+    "org.mozilla.thunderbird",
+    "evolution",
+    "org.gnome.evolution",
+    "kmail",
+    "org.kde.kmail2",
+    "geary",
+    "org.gnome.geary",
+    "betterbird",
+    "eu.betterbird.betterbird",
+    "proton-mail",
+    "tutanota-desktop",
+    "bluemail"
+];
+
+var BROWSER_WINDOW_TOKENS = [
+    "brave-browser",
+    "brave",
+    "firefox",
+    "org.mozilla.firefox",
+    "chromium",
+    "google-chrome",
+    "chrome",
+    "zen",
+    "zen-browser",
+    "vivaldi",
+    "vivaldi-stable",
+    "microsoft-edge",
+    "librewolf",
+    "epiphany",
+    "org.gnome.epiphany",
+    "thorium-browser"
+];
+
+function classifyMailProvider(value) {
+    const norm = stripDesktopSuffix(value);
+    if (!norm) return "";
+    if (norm === "gmail" || norm === "google mail" || norm === "com.google.android.gm")
+        return "gmail";
+    if (norm === "outlook" || norm === "microsoft outlook" || norm === "hotmail" || norm === "com.microsoft.office.outlook")
+        return "outlook";
+    if (norm === "proton mail" || norm === "protonmail" || norm === "proton-mail" || norm === "ch.protonmail.android")
+        return "proton";
+    if (norm === "yahoo mail" || norm === "yahoo! mail" || norm === "com.yahoo.mobile.client.android.mail")
+        return "yahoo";
+    if (norm === "fastmail" || norm === "com.fastmail.app")
+        return "fastmail";
+    if (norm === "tuta" || norm === "tuta mail" || norm === "tutanota" || norm === "tutanota-desktop" || norm === "de.tutao.tutanota")
+        return "tuta";
+    if (norm === "icloud mail" || norm === "apple mail")
+        return "icloud";
+    if (norm === "zoho mail")
+        return "zoho";
+    if (norm === "gmx" || norm === "gmx mail")
+        return "gmx";
+    if (norm === "web.de" || norm === "web.de mail")
+        return "webde";
+    if (MAIL_WINDOW_TOKENS.indexOf(norm) !== -1
+        || /^(?:k-?9\s*mail|fairemail|spark(?:\s+mail)?|bluemail|samsung\s+email|aquamail|canary\s+mail|edison\s+mail|superhuman|hey(?:\s+email)?|nine(?:\s+mail)?|libero\s+mail|virgilio\s+mail|tim\s+mail|mail|e-?mail|posta)$/.test(norm)) {
+        return "generic";
+    }
+    return "";
+}
+
+function webmailUrlForProvider(provider) {
+    switch (normalize(provider)) {
+    case "gmail":
+        return "https://mail.google.com/";
+    case "outlook":
+        return "https://outlook.live.com/mail/";
+    case "proton":
+        return "https://mail.proton.me/";
+    case "yahoo":
+        return "https://mail.yahoo.com/";
+    case "fastmail":
+        return "https://app.fastmail.com/";
+    case "tuta":
+        return "https://app.tuta.com/";
+    case "icloud":
+        return "https://www.icloud.com/mail/";
+    case "zoho":
+        return "https://mail.zoho.com/";
+    case "gmx":
+        return "https://navigator.gmx.net/mail";
+    case "webde":
+        return "https://web.de/email/";
+    default:
+        return "";
+    }
+}
+
+function splitSenderAndMessage(rawBody) {
+    const clean = plainText(rawBody);
+    const sep = clean.indexOf(": ");
+    if (sep > 0 && sep <= 60) {
+        const candidateSender = clean.slice(0, sep).trim();
+        if (!/^(?:https?|file|mailto)$/i.test(candidateSender) && !/^\d{1,2}:\d{2}$/.test(candidateSender)) {
+            return {
+                sender: candidateSender,
+                message: clean.slice(sep + 2).trim()
+            };
+        }
+    }
+    return { sender: "", message: clean };
+}
+
+function bridgedDesktopCandidatesFor(appName) {
+    const norm = normalize(appName);
+    const map = {
+        "telegram": ["org.telegram.desktop", "telegram-desktop", "Telegram"],
+        "whatsapp": ["com.rtosta.zapzap", "whatsapp-for-linux", "whatsdesk", "WhatsApp"],
+        "signal": ["signal", "signal-desktop", "org.whispersystems.Signal"],
+        "discord": ["discord", "com.discordapp.Discord", "vesktop", "dev.vencord.Vesktop"],
+        "slack": ["slack", "com.slack.Slack"],
+        "spotify": ["com.spotify.Client", "spotify"],
+        "element": ["io.element.Element", "im.riot.Riot", "element-desktop"],
+        "teams": ["teams-for-linux", "com.github.IsmaelMartinez.teams_for_linux"],
+        "tradingview": ["tradingview", "com.tradingview.tradingview"],
+        "interactive brokers": ["tws", "ibkr"],
+        "ibkr": ["tws", "ibkr"]
+    };
+    return map[norm] || [String(appName ?? "").trim()];
+}
+
+function bridgedWebUrlFor(appName, summary, body) {
+    const norm = normalize(appName);
+    if (!norm) return "";
+    switch (norm) {
+    case "whatsapp":
+        return "https://web.whatsapp.com/";
+    case "telegram":
+        return "https://web.telegram.org/";
+    case "instagram":
+        return "https://www.instagram.com/";
+    case "youtube":
+        return "https://www.youtube.com/";
+    case "youtube music":
+    case "yt music":
+        return "https://music.youtube.com/";
+    case "discord":
+        return "https://discord.com/app";
+    case "slack":
+        return "https://app.slack.com/";
+    case "x":
+    case "twitter":
+        return "https://x.com/notifications";
+    case "reddit":
+        return "https://www.reddit.com/";
+    case "github":
+        return "https://github.com/notifications";
+    case "linkedin":
+        return "https://www.linkedin.com/notifications/";
+    case "messenger":
+        return "https://www.messenger.com/";
+    case "facebook":
+        return "https://www.facebook.com/notifications";
+    case "tiktok":
+        return "https://www.tiktok.com/";
+    case "spotify":
+        return "https://open.spotify.com/";
+    case "tradingview":
+        return "https://www.tradingview.com/";
+    case "dexscreener":
+        return "https://dexscreener.com/";
+    case "ft":
+    case "financial times": {
+        const headline = plainText(body) || plainText(summary);
+        if (headline.length >= 10)
+            return "https://www.ft.com/search?q=" + encodeURIComponent(headline.slice(0, 110));
+        return "https://www.ft.com/";
+    }
+    case "bbc":
+    case "bbc news":
+        return "https://www.bbc.co.uk/news";
+    case "reuters":
+        return "https://www.reuters.com/";
+    case "bloomberg":
+        return "https://www.bloomberg.com/";
+    default:
+        return "";
+    }
+}
+
+function isKdeConnectDaemonStatus(summaryText, bodyText) {
+    const sum = normalize(summaryText);
+    const body = normalize(bodyText);
+    if (!sum || sum === "kde connect" || sum === "kdeconnect")
+        return true;
+    if (/\b(?:battery|batteria|akku|batterie|paired|pairing|gekoppelt|associato|file received|datei empfangen|file ricevuto|clipboard|zwischenablage|appunti|ping|ringing)\b/.test(sum))
+        return true;
+    if (/\b(?:pixel|galaxy|iphone|ipad|oneplus|xiaomi|nothing phone|motorola|redmi)\b/.test(sum)
+        && !/\b(?:meteo|weather|wetter|mail|calendar|kalender|calendario)\b/.test(sum))
+        return true;
+    if (/^(?:battery|akku|batteria|low battery)\b/.test(body) && /\d+%/.test(body))
+        return true;
+    return false;
+}
+
+function resolveKdeConnectDestination(notif) {
+    const kdeFallback = {
+        kind: "kde_connect",
+        deviceId: String(notif.deviceId ?? ""),
+        deviceName: String(notif.deviceName ?? ""),
+        appName: String(notif.appName ?? ""),
+        summary: plainText(notif.summary),
+        body: plainText(notif.body)
+    };
+
+    const localTransferPath = extractFirstLocalPath(notif.body) || extractFirstLocalPath(notif.summary);
+    const rawSum = plainText(notif.summary);
+    const rawBody = plainText(notif.body);
+    if (localTransferPath.length > 0 && /\b(?:file|datei|received|empfangen|ricevuto|saved|gespeichert|salvato|download)\b/i.test(rawSum + " " + rawBody)) {
+        return { kind: "path", target: localTransferPath };
+    }
+
+    let bridgedApp = "";
+    let innerSummary = "";
+    let innerBody = "";
+
+    if (notif.isPhoneNotif) {
+        const phoneApp = plainText(notif.appName);
+        const deviceName = plainText(notif.deviceName);
+        if (!phoneApp || normalize(phoneApp) === normalize(deviceName)
+            || normalize(phoneApp) === "kde connect" || normalize(phoneApp) === "kdeconnect") {
+            return kdeFallback;
+        }
+        bridgedApp = phoneApp;
+        innerSummary = rawSum;
+        innerBody = rawBody;
+    } else {
+        if (isKdeConnectDaemonStatus(rawSum, rawBody))
+            return kdeFallback;
+        bridgedApp = rawSum;
+        const split = splitSenderAndMessage(rawBody);
+        innerSummary = split.sender;
+        innerBody = split.message;
+    }
+
+    const normApp = normalize(bridgedApp);
+    const mailProvider = classifyMailProvider(normApp);
+    if (mailProvider.length > 0) {
+        return {
+            kind: "email",
+            provider: mailProvider,
+            appName: bridgedApp,
+            summary: innerSummary,
+            body: innerBody
+        };
+    }
+
+    if (/^(?:meteo(?:\s+pixel)?|pixel\s+weather|google\s+weather|weather|wetter|accuweather|breezy\s+weather)$/i.test(bridgedApp)) {
+        return { kind: "sidebar_today" };
+    }
+
+    if (/^(?:(?:google|samsung|proton|fossify|simple|business)\s+)?(?:calendar|calendario|kalender|agenda|etar)$/i.test(bridgedApp)) {
+        return { kind: "calendar" };
+    }
+
+    if (/^(?:(?:google|samsung)\s+)?(?:clock|orologio|uhr|timer|alarm|sveglia|wecker)$/i.test(bridgedApp)) {
+        return { kind: "timer" };
+    }
+
+    if (/^(?:google\s+tasks|tasks|attività|aufgaben|reminders|promemoria|erinnerungen)$/i.test(bridgedApp)) {
+        return { kind: "todo" };
+    }
+
+    if (/^(?:(?:google|samsung|android)\s+)?(?:messages|messaggi|nachrichten|sms|mms|phone|telefono|telefon|dialer|calls?|chiamate|anrufe)$/i.test(bridgedApp)) {
+        return kdeFallback;
+    }
+
+    return {
+        kind: "bridged_app",
+        appName: bridgedApp,
+        desktopCandidates: bridgedDesktopCandidatesFor(normApp),
+        summary: innerSummary,
+        body: innerBody,
+        fallback: kdeFallback
+    };
+}
+
 function resolveSpecialDestination(notif) {
     if (!notif) return null;
 
     if (isKdeConnectNotification(notif)) {
-        return {
-            kind: "kde_connect",
-            deviceId: String(notif.deviceId ?? ""),
-            deviceName: String(notif.deviceName ?? ""),
-            appName: String(notif.appName ?? ""),
-            summary: plainText(notif.summary),
-            body: plainText(notif.body)
-        };
+        return resolveKdeConnectDestination(notif);
     }
 
     const appName = normalize(notif.appName);
@@ -71,8 +363,48 @@ function resolveSpecialDestination(notif) {
         return { kind: "wallpaper_selector" };
     }
 
-    if (appName === "quickmail") {
-        return { kind: "settings", pageId: "accounts", subTab: 1 };
+    if (appName === "quickmail" || desktopEntry === "io.github.maxgiup.quickmail") {
+        const combinedQm = summary + " " + body;
+        if (/not installed|install quickmail|nicht installiert|non installato|unavailable|nicht verfügbar|non disponibile|authentication|authorization|authorize|account needs|no quickmail accounts|anmeldung|autorisierung|autenticazione|autorizzazione/.test(combinedQm)) {
+            return { kind: "settings", pageId: "accounts", subTab: 1 };
+        }
+        if (/\b(?:calendar|kalender|calendario|agenda)\b/.test(summary)) {
+            return { kind: "quickmail_calendar" };
+        }
+        return {
+            kind: "email",
+            provider: "generic",
+            appName: "QuickMail",
+            summary: plainText(notif.summary),
+            body: plainText(notif.body)
+        };
+    }
+
+    const directMailProvider = classifyMailProvider(appName) || classifyMailProvider(desktopEntry);
+    if (directMailProvider.length > 0 && appName !== "notify-send" && appName !== "shell") {
+        return {
+            kind: "email",
+            provider: directMailProvider,
+            appName: String(notif.appName ?? ""),
+            summary: plainText(notif.summary),
+            body: plainText(notif.body)
+        };
+    }
+
+    if (isShellOrInternal && (appIcon === "mail-unread" || appIcon === "mail-message-new" || appIcon === "internet-mail")) {
+        return {
+            kind: "email",
+            provider: "generic",
+            appName: "",
+            summary: plainText(notif.summary),
+            body: plainText(notif.body)
+        };
+    }
+
+    // Background agents delegated from Live Voice / the sidebar agent have no
+    // window of their own: open the left sidebar Agent tab with their progress.
+    if (appName === "live agent" || appName === "sidebar agent" || appName === "agent desk") {
+        return { kind: "sidebar_left_tab", tab: "agent" };
     }
 
     if (appName === "text selection query") {
@@ -124,8 +456,11 @@ function resolveSpecialDestination(notif) {
             return { kind: "settings", pageId: "display", subTab: 1 };
         }
         if (summary.includes("battery") || summary.includes("akku") || summary.includes("batterie") || summary.includes("batteria")
-            || body.includes("automatic suspend")) {
+            || summary.includes("sleep cancelled") || body.includes("automatic suspend")) {
             return { kind: "settings", pageId: "display", subTab: 2 };
+        }
+        if (summary.includes("system update") || summary.includes("updates available") || summary.includes("systemaktualisierung")) {
+            return { kind: "settings", pageId: "system", subTab: 2 };
         }
         if (summary.includes("storage space") || summary.includes("speicherplatz") || summary.includes("spazio di archiviazione")
             || summary.includes("disk space") || summary.includes("backup missed") || summary.includes("nvme")
@@ -407,6 +742,206 @@ function findMatchingWindow(notif, desktopEntryObj, windows) {
             ? Number(win.focusHistoryID)
             : 2147483646;
 
+        if (score > bestScore || (score === bestScore && focusHistory < bestFocusHistory)) {
+            bestScore = score;
+            bestFocusHistory = focusHistory;
+            bestWin = win;
+        }
+    }
+
+    return bestWin;
+}
+
+function isBrowserWindow(win) {
+    if (!win || win.mapped === false || !win.address)
+        return false;
+    const winClass = stripDesktopSuffix(win.class);
+    const initialClass = stripDesktopSuffix(win.initialClass);
+    for (let i = 0; i < BROWSER_WINDOW_TOKENS.length; i++) {
+        const tok = BROWSER_WINDOW_TOKENS[i];
+        if (winClass === tok || initialClass === tok
+            || winClass.endsWith("." + tok) || initialClass.endsWith("." + tok)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function matchWebmailProviderInTitle(rawTitle) {
+    const title = normalize(rawTitle);
+    if (!title) return "";
+    if (/\b(?:gmail|mail\.google\.com)\b/.test(title)
+        || (/\b(?:inbox|posta in arrivo|posteingang)\b/.test(title) && /@gmail\.com\b/.test(title)))
+        return "gmail";
+    if (/\b(?:outlook|hotmail|outlook\.live\.com|outlook\.office)\b/.test(title))
+        return "outlook";
+    if (/\b(?:proton\s*mail|mail\.proton\.me)\b/.test(title))
+        return "proton";
+    if (/\b(?:yahoo!?\s*mail|mail\.yahoo\.com)\b/.test(title))
+        return "yahoo";
+    if (/\b(?:fastmail|app\.fastmail\.com)\b/.test(title))
+        return "fastmail";
+    if (/\b(?:tuta(?:nota)?\s*mail|app\.tuta\.com)\b/.test(title))
+        return "tuta";
+    if (/\b(?:icloud\s*mail)\b/.test(title))
+        return "icloud";
+    if (/\b(?:zoho\s*mail)\b/.test(title))
+        return "zoho";
+    if (/\b(?:gmx\s*mail|navigator\.gmx)\b/.test(title))
+        return "gmx";
+    if (/\b(?:web\.de\s*mail)\b/.test(title))
+        return "webde";
+    if (/\b(?:webmail|roundcube|snappymail)\b/.test(title))
+        return "generic";
+    return "";
+}
+
+function _titleRelevanceBonus(title, notifLike, ignoredWords) {
+    if (!title || !notifLike) return 0;
+    const summary = normalize(plainText(notifLike.summary));
+    const body = normalize(plainText(notifLike.body));
+    let bonus = 0;
+
+    if (summary.length >= 3 && !ignoredWords[summary] && title.indexOf(summary) !== -1) {
+        bonus += 25;
+    }
+    const keywords = _extractKeywords(summary + " " + body, ignoredWords);
+    let matched = 0;
+    for (let i = 0; i < keywords.length; i++) {
+        if (title.indexOf(keywords[i]) !== -1) {
+            matched++;
+            if (matched >= 3) break;
+        }
+    }
+    bonus += matched * 8;
+    return bonus;
+}
+
+function findMatchingEmailWindow(emailDest, defaultMailDesktopId, windows) {
+    if (!Array.isArray(windows) || windows.length === 0)
+        return null;
+
+    const preferredToken = stripDesktopSuffix(defaultMailDesktopId);
+    const preferredProvider = normalize(emailDest?.provider);
+    const ignored = { "gmail": true, "outlook": true, "proton": true, "mail": true, "email": true, "quickmail": true };
+
+    let bestWin = null;
+    let bestScore = -1;
+    let bestFocusHistory = 2147483647;
+
+    for (let i = 0; i < windows.length; i++) {
+        const win = windows[i];
+        if (!win || win.mapped === false || !win.address)
+            continue;
+
+        const winClass = stripDesktopSuffix(win.class);
+        const initialClass = stripDesktopSuffix(win.initialClass);
+        const title = normalize((win.title || "") + " " + (win.initialTitle || "")).trim();
+        let score = -1;
+
+        const isDefaultMailApp = preferredToken.length > 0
+            && (winClass === preferredToken || initialClass === preferredToken
+                || winClass.endsWith("." + preferredToken) || preferredToken.endsWith("." + winClass));
+        const isNativeMailApp = isDefaultMailApp
+            || MAIL_WINDOW_TOKENS.indexOf(winClass) !== -1
+            || MAIL_WINDOW_TOKENS.indexOf(initialClass) !== -1;
+
+        if (isNativeMailApp) {
+            score = isDefaultMailApp ? 116 : 104;
+        } else if (isBrowserWindow(win)) {
+            const tabProvider = matchWebmailProviderInTitle(title);
+            if (tabProvider.length > 0) {
+                score = (preferredProvider.length > 0 && preferredProvider !== "generic" && tabProvider === preferredProvider)
+                    ? 106
+                    : 90;
+            }
+        }
+
+        if (score < 0)
+            continue;
+
+        if (win.hidden !== true)
+            score += 2;
+        score += _titleRelevanceBonus(title, emailDest, ignored);
+
+        const focusHistory = Number.isFinite(Number(win.focusHistoryID))
+            ? Number(win.focusHistoryID)
+            : 2147483646;
+        if (score > bestScore || (score === bestScore && focusHistory < bestFocusHistory)) {
+            bestScore = score;
+            bestFocusHistory = focusHistory;
+            bestWin = win;
+        }
+    }
+
+    return bestWin;
+}
+
+function _escapeRegex(text) {
+    return String(text ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function findMatchingBrowserWindowForApp(bridgedAppName, notifLike, windows) {
+    if (!Array.isArray(windows) || windows.length === 0)
+        return null;
+
+    const appNorm = normalize(bridgedAppName);
+    if (!appNorm || appNorm.length < 2)
+        return null;
+
+    const aliases = [appNorm];
+    if (appNorm === "x" || appNorm === "twitter") {
+        aliases.push("twitter", " / x");
+    } else if (appNorm === "ibkr" || appNorm === "interactive brokers") {
+        aliases.push("interactive brokers", "client portal");
+    }
+
+    const patterns = [];
+    for (let a = 0; a < aliases.length; a++) {
+        const term = aliases[a].trim();
+        if (term.length < 2) continue;
+        patterns.push(new RegExp("(?:^|[^a-z0-9])" + _escapeRegex(term) + "(?:$|[^a-z0-9])", "i"));
+    }
+    if (patterns.length === 0)
+        return null;
+
+    const ignored = {};
+    const appWords = appNorm.split(/[^a-z0-9]+/);
+    for (let w = 0; w < appWords.length; w++) {
+        if (appWords[w]) ignored[appWords[w]] = true;
+    }
+
+    let bestWin = null;
+    let bestScore = -1;
+    let bestFocusHistory = 2147483647;
+
+    for (let i = 0; i < windows.length; i++) {
+        const win = windows[i];
+        if (!isBrowserWindow(win))
+            continue;
+
+        const title = normalize((win.title || "") + " " + (win.initialTitle || "")).trim();
+        if (!title)
+            continue;
+
+        let matchedBrand = false;
+        for (let p = 0; p < patterns.length; p++) {
+            if (patterns[p].test(title)) {
+                matchedBrand = true;
+                break;
+            }
+        }
+        if (!matchedBrand)
+            continue;
+
+        let score = 92;
+        if (win.hidden !== true)
+            score += 2;
+        score += _titleRelevanceBonus(title, notifLike, ignored);
+
+        const focusHistory = Number.isFinite(Number(win.focusHistoryID))
+            ? Number(win.focusHistoryID)
+            : 2147483646;
         if (score > bestScore || (score === bestScore && focusHistory < bestFocusHistory)) {
             bestScore = score;
             bestFocusHistory = focusHistory;

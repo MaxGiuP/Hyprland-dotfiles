@@ -24,10 +24,45 @@ FocusScope {
     property string correctingHeardText: ""
     property bool correctionBarOpen: false
     property bool liveStageCompact: false
+    property bool agentVerboseOpen: true
     property real orbPulsePhase: 0.0
+    property real agentShimmerPhase: 0.0
+
+    readonly property color colEmeraldAccent: Appearance.m3colors.darkmode ? "#4ade80" : "#15803d"
+    readonly property color colEmeraldContainer: Appearance.m3colors.darkmode ? "#143824" : "#dcfce7"
+    readonly property color colOnEmeraldContainer: Appearance.m3colors.darkmode ? "#bbf7d0" : "#14532d"
+
+    readonly property var displayedBackgroundAgents: {
+        if (typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor && Array.isArray(AgentProcessMonitor.backgroundSystemAgents)) {
+            return AgentProcessMonitor.backgroundSystemAgents;
+        }
+        return Array.isArray(QuickAgent.delegatedAgents) ? QuickAgent.delegatedAgents : [];
+    }
+
+    readonly property int workingBgAgentsCount: {
+        let n = 0;
+        const arr = root.displayedBackgroundAgents;
+        for (let i = 0; i < arr.length; ++i) {
+            if (arr[i] && (arr[i].state === "working" || arr[i].status === "working"))
+                n += 1;
+        }
+        return n;
+    }
+
+    readonly property int nearlyDoneBgAgentsCount: {
+        let n = 0;
+        const arr = root.displayedBackgroundAgents;
+        for (let i = 0; i < arr.length; ++i) {
+            const a = arr[i];
+            if (a && (a.state === "working" || a.status === "working") && Boolean(a.nearlyFinished))
+                n += 1;
+        }
+        return n;
+    }
 
     function focusActiveItem() {
-        promptInput.forceActiveFocus();
+        if (!QuickAgent.liveVoiceActive)
+            promptInput.forceActiveFocus();
     }
 
     function compactModelLabel(raw) {
@@ -65,9 +100,13 @@ FocusScope {
         id: orbAnimTimer
         interval: 45
         repeat: true
-        running: QuickAgent.liveVoiceActive && !Appearance.reduceMotion && (QuickAgent.speaking || QuickAgent.running || QuickAgent.voiceListening || QuickAgent.voiceTranscribing)
+        running: !Appearance.reduceMotion && (
+            root.workingBgAgentsCount > 0
+            || (QuickAgent.liveVoiceActive && (QuickAgent.speaking || QuickAgent.running || QuickAgent.voiceListening || QuickAgent.voiceTranscribing))
+        )
         onTriggered: {
             root.orbPulsePhase = (root.orbPulsePhase + 0.24) % (Math.PI * 2);
+            root.agentShimmerPhase = (root.agentShimmerPhase + 0.035) % 1.0;
         }
     }
 
@@ -177,7 +216,7 @@ FocusScope {
                                 ? `Auto · ${root.compactModelLabel(QuickAgent.activeModelLabel)}`
                                 : "Auto Router")
                             : root.compactModelLabel(QuickAgent.modelLabelFor(QuickAgent.selectedModel))
-                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.DemiBold
                         color: root.modelPickerOpen
                             ? Appearance.colors.colOnSecondaryContainer
@@ -389,7 +428,7 @@ FocusScope {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: modelOptionBtn.modelData.label || modelOptionBtn.modelData.id
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: modelOptionBtn.isSelected ? Font.DemiBold : Font.Normal
                             color: modelOptionBtn.isSelected
                                 ? Appearance.colors.colOnSecondaryContainer
@@ -465,7 +504,7 @@ FocusScope {
 
                                 StyledText {
                                     text: Translation.tr("Live Assistant")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.DemiBold
                                     color: QuickAgent.liveSessionMode !== "translate"
                                         ? Appearance.colors.colOnPrimaryContainer
@@ -504,7 +543,7 @@ FocusScope {
 
                                 StyledText {
                                     text: Translation.tr("Live Translate")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.DemiBold
                                     color: QuickAgent.liveSessionMode === "translate"
                                         ? Appearance.colors.colOnTertiaryContainer
@@ -524,7 +563,7 @@ FocusScope {
 
                     StyledText {
                         text: Translation.tr("Target:")
-                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colSubtext
                     }
 
@@ -536,8 +575,8 @@ FocusScope {
                             readonly property bool active: QuickAgent.liveTranslateLang === langPill.modelData.id
                             Layout.fillWidth: true
                             Layout.preferredWidth: 0
-                            implicitHeight: 26
-                            buttonRadius: 13
+                            implicitHeight: 28
+                            buttonRadius: 14
                             colBackground: active
                                 ? Appearance.colors.colSecondaryContainer
                                 : Appearance.colors.colLayer1
@@ -548,7 +587,7 @@ FocusScope {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 text: langPill.modelData.label
-                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.pixelSize: Appearance.font.pixelSize.small
                                 font.weight: langPill.active ? Font.DemiBold : Font.Medium
                                 color: langPill.active
                                     ? Appearance.colors.colOnSecondaryContainer
@@ -576,8 +615,8 @@ FocusScope {
                             readonly property bool active: QuickAgent.liveVoiceName === voiceId
                             Layout.fillWidth: true
                             Layout.preferredWidth: 0
-                            implicitHeight: 27
-                            buttonRadius: 13.5
+                            implicitHeight: 29
+                            buttonRadius: 14.5
                             colBackground: active
                                 ? Appearance.colors.colPrimaryContainer
                                 : Appearance.colors.colLayer1
@@ -590,7 +629,7 @@ FocusScope {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 text: voiceChip.voiceId
-                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.pixelSize: Appearance.font.pixelSize.small
                                 font.weight: voiceChip.active ? Font.DemiBold : Font.Normal
                                 color: voiceChip.active
                                     ? Appearance.colors.colOnPrimaryContainer
@@ -609,7 +648,7 @@ FocusScope {
 
                     StyledText {
                         text: Translation.tr("Thinking:")
-                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colSubtext
                     }
 
@@ -621,8 +660,8 @@ FocusScope {
                             readonly property bool active: QuickAgent.liveThinkingLevel === thinkChip.modelData.id
                             Layout.fillWidth: true
                             Layout.preferredWidth: 0
-                            implicitHeight: 26
-                            buttonRadius: 13
+                            implicitHeight: 28
+                            buttonRadius: 14
                             colBackground: active
                                 ? Appearance.colors.colSecondaryContainer
                                 : Appearance.colors.colLayer1
@@ -633,7 +672,7 @@ FocusScope {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 text: thinkChip.modelData.label
-                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                font.pixelSize: Appearance.font.pixelSize.small
                                 font.weight: thinkChip.active ? Font.DemiBold : Font.Normal
                                 color: thinkChip.active
                                     ? Appearance.colors.colOnSecondaryContainer
@@ -652,8 +691,8 @@ FocusScope {
                     RippleButton {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 0
-                        implicitHeight: 28
-                        buttonRadius: 14
+                        implicitHeight: 30
+                        buttonRadius: 15
                         colBackground: QuickAgent.wakeWordEnabled
                             ? Appearance.colors.colSecondaryContainer
                             : Appearance.colors.colLayer1
@@ -677,7 +716,7 @@ FocusScope {
                                     text: QuickAgent.wakeWordEnabled
                                         ? Translation.tr('"Hey Agent" On')
                                         : Translation.tr('"Hey Agent" Off')
-                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.Medium
                                     color: QuickAgent.wakeWordEnabled
                                         ? Appearance.colors.colOnSecondaryContainer
@@ -692,8 +731,8 @@ FocusScope {
                         visible: QuickAgent.liveSessionMode !== "translate"
                         Layout.fillWidth: true
                         Layout.preferredWidth: 0
-                        implicitHeight: 28
-                        buttonRadius: 14
+                        implicitHeight: 30
+                        buttonRadius: 15
                         colBackground: QuickAgent.liveScreenShare
                             ? Appearance.colors.colSecondaryContainer
                             : Appearance.colors.colLayer1
@@ -717,7 +756,7 @@ FocusScope {
                                     text: QuickAgent.liveScreenShare
                                         ? Translation.tr("Live Screen On")
                                         : Translation.tr("Live Screen Off")
-                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.Medium
                                     color: QuickAgent.liveScreenShare
                                         ? Appearance.colors.colOnSecondaryContainer
@@ -761,7 +800,7 @@ FocusScope {
                             : (QuickAgent.geminiApiTier === "paid"
                                 ? `Ultra Paid · ${QuickAgent.geminiApiMaskedKey}`
                                 : `Free Tier · ${QuickAgent.geminiApiMaskedKey}`)
-                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: QuickAgent.geminiApiTier === "paid" ? Font.DemiBold : Font.Normal
                         color: Appearance.colors.colOnLayer1
                         elide: Text.ElideRight
@@ -790,9 +829,9 @@ FocusScope {
                     }
 
                     RippleButton {
-                        implicitHeight: 24
+                        implicitHeight: 26
                         implicitWidth: editKeyLabel.implicitWidth + 16
-                        buttonRadius: 12
+                        buttonRadius: 13
                         colBackground: Appearance.colors.colLayer1
                         colBackgroundHover: Appearance.colors.colLayer1Hover
                         onClicked: {
@@ -809,7 +848,7 @@ FocusScope {
                             text: root.apiKeyEditOpen
                                 ? Translation.tr("Cancel")
                                 : (QuickAgent.geminiApiConfigured ? Translation.tr("Change") : Translation.tr("Add key"))
-                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                            font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: Font.Medium
                             color: Appearance.colors.colOnLayer1
                         }
@@ -826,8 +865,8 @@ FocusScope {
                     RippleButton {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 0
-                        implicitHeight: 28
-                        buttonRadius: 14
+                        implicitHeight: 30
+                        buttonRadius: 15
                         colBackground: Appearance.colors.colTertiaryContainer
                         colBackgroundHover: Appearance.colors.colTertiaryContainer
                         onClicked: QuickAgent.openAiStudioClaimCredits()
@@ -845,7 +884,7 @@ FocusScope {
 
                                 StyledText {
                                     text: Translation.tr("Claim Ultra Credits")
-                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.DemiBold
                                     color: Appearance.colors.colOnTertiaryContainer
                                 }
@@ -859,8 +898,8 @@ FocusScope {
                     RippleButton {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 0
-                        implicitHeight: 28
-                        buttonRadius: 14
+                        implicitHeight: 30
+                        buttonRadius: 15
                         colBackground: Appearance.colors.colLayer1
                         colBackgroundHover: Appearance.colors.colLayer1Hover
                         onClicked: QuickAgent.pasteGeminiApiKeyFromClipboard()
@@ -878,7 +917,7 @@ FocusScope {
 
                                 StyledText {
                                     text: Translation.tr("Paste Copied Key")
-                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.Medium
                                     color: Appearance.colors.colOnLayer1
                                 }
@@ -902,7 +941,7 @@ FocusScope {
                         Layout.minimumWidth: 0
                         echoMode: TextInput.Password
                         font.family: Appearance.font.family.monospace
-                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colOnLayer1
                         placeholderText: Translation.tr("Paste AIza… key")
                         onAccepted: {
@@ -916,9 +955,9 @@ FocusScope {
                     }
 
                     RippleButton {
-                        implicitHeight: 28
+                        implicitHeight: 30
                         implicitWidth: saveKeyText.implicitWidth + 16
-                        buttonRadius: 14
+                        buttonRadius: 15
                         enabled: !QuickAgent.geminiApiSaving && apiKeyField.text.trim().length >= 20
                         colBackground: enabled ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
                         colBackgroundHover: Appearance.colors.colPrimaryHover
@@ -936,7 +975,7 @@ FocusScope {
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             text: QuickAgent.geminiApiSaving ? Translation.tr("…") : Translation.tr("Save")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: Font.DemiBold
                             color: apiKeyField.text.trim().length >= 20
                                 ? Appearance.colors.colOnPrimary
@@ -982,9 +1021,11 @@ FocusScope {
                         radius: 17
                         color: (QuickAgent.voiceListening || QuickAgent.voiceTranscribing)
                             ? Appearance.colors.colTertiary
-                            : (QuickAgent.liveSessionMode === "translate"
-                                ? Appearance.colors.colTertiaryContainer
-                                : Appearance.colors.colPrimaryContainer)
+                            : (QuickAgent.wakeWordEnabled && !QuickAgent.wakeMicAvailable
+                                ? Appearance.colors.colErrorContainer
+                                : (QuickAgent.liveSessionMode === "translate"
+                                    ? Appearance.colors.colTertiaryContainer
+                                    : Appearance.colors.colPrimaryContainer))
 
                         MaterialSymbol {
                             anchors.centerIn: parent
@@ -992,14 +1033,18 @@ FocusScope {
                                 ? "subtitles"
                                 : (QuickAgent.voiceListening
                                     ? "mic"
-                                    : (QuickAgent.liveSessionMode === "translate" ? "translate" : "graphic_eq"))
+                                    : (QuickAgent.wakeWordEnabled && !QuickAgent.wakeMicAvailable
+                                        ? "mic_off"
+                                        : (QuickAgent.liveSessionMode === "translate" ? "translate" : "graphic_eq")))
                             fill: 1
                             iconSize: 18
                             color: (QuickAgent.voiceListening || QuickAgent.voiceTranscribing)
                                 ? Appearance.colors.colOnTertiary
-                                : (QuickAgent.liveSessionMode === "translate"
-                                    ? Appearance.colors.colOnTertiaryContainer
-                                    : Appearance.colors.colOnPrimaryContainer)
+                                : (QuickAgent.wakeWordEnabled && !QuickAgent.wakeMicAvailable
+                                    ? Appearance.colors.colOnErrorContainer
+                                    : (QuickAgent.liveSessionMode === "translate"
+                                        ? Appearance.colors.colOnTertiaryContainer
+                                        : Appearance.colors.colOnPrimaryContainer))
                         }
                     }
 
@@ -1031,11 +1076,15 @@ FocusScope {
                             Layout.minimumWidth: 0
                             text: QuickAgent.voiceListening
                                 ? Translation.tr('Wake word active · Say command or "live mode"')
-                                : (QuickAgent.liveSessionMode === "translate"
-                                    ? Translation.tr("Real-time speech interpreter")
-                                    : `${QuickAgent.liveVoiceName} · ${Translation.tr('Say "Hey Agent" or tap Live')}`)
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            color: Appearance.colors.colSubtext
+                                : (QuickAgent.wakeWordEnabled && !QuickAgent.wakeMicAvailable
+                                    ? Translation.tr("No mic input · Enable LE Audio or connect a mic")
+                                    : (QuickAgent.liveSessionMode === "translate"
+                                        ? Translation.tr("Real-time speech interpreter")
+                                        : `${QuickAgent.liveVoiceName} · ${Translation.tr('Say "Hey Agent" or tap Live')}`))
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: (QuickAgent.wakeWordEnabled && !QuickAgent.wakeMicAvailable && !QuickAgent.voiceListening)
+                                ? Appearance.colors.colError
+                                : Appearance.colors.colSubtext
                             elide: Text.ElideRight
                         }
                     }
@@ -1093,7 +1142,7 @@ FocusScope {
 
                                 StyledText {
                                     text: Translation.tr("Live")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.DemiBold
                                     color: Appearance.colors.colOnTertiary
                                 }
@@ -1137,16 +1186,52 @@ FocusScope {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: root.livePhaseTitle
-                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.DemiBold
                         color: Appearance.colors.colOnLayer1
                         elide: Text.ElideRight
                     }
 
                     Rectangle {
-                        implicitHeight: 20
+                        visible: root.workingBgAgentsCount > 0
+                        implicitHeight: 22
+                        implicitWidth: liveHeaderAgentsBadge.implicitWidth + 12
+                        radius: 11
+                        color: root.nearlyDoneBgAgentsCount > 0
+                            ? root.colEmeraldContainer
+                            : Appearance.colors.colPrimaryContainer
+
+                        RowLayout {
+                            id: liveHeaderAgentsBadge
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            MaterialSymbol {
+                                text: "engineering"
+                                fill: 1
+                                iconSize: 13
+                                color: root.nearlyDoneBgAgentsCount > 0
+                                    ? root.colOnEmeraldContainer
+                                    : Appearance.colors.colOnPrimaryContainer
+                            }
+
+                            StyledText {
+                                text: root.workingBgAgentsCount === 1
+                                    ? Translation.tr("1 Agent")
+                                    : Translation.tr("%1 Agents").arg(root.workingBgAgentsCount)
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.DemiBold
+                                color: root.nearlyDoneBgAgentsCount > 0
+                                    ? root.colOnEmeraldContainer
+                                    : Appearance.colors.colOnPrimaryContainer
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        implicitHeight: 22
                         implicitWidth: liveTimerText.implicitWidth + 12
-                        radius: 10
+                        radius: 11
                         color: Appearance.colors.colLayer1
 
                         StyledText {
@@ -1154,7 +1239,7 @@ FocusScope {
                             anchors.centerIn: parent
                             text: QuickAgent.liveCallDurationText
                             font.family: Appearance.font.family.monospace
-                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                            font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: Font.DemiBold
                             color: Appearance.colors.colOnLayer1
                         }
@@ -1403,7 +1488,7 @@ FocusScope {
                                 Layout.minimumWidth: 0
                                 text: QuickAgent.liveAssistantPreview
                                 font.family: Appearance.font.family.reading
-                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.pixelSize: Appearance.font.pixelSize.small
                                 color: Appearance.colors.colSubtext
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 2
@@ -1448,7 +1533,7 @@ FocusScope {
 
                                 StyledText {
                                     text: QuickAgent.liveMicMuted ? Translation.tr("Unmute") : Translation.tr("Mute")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.Medium
                                     color: QuickAgent.liveMicMuted
                                         ? Appearance.colors.colOnSecondaryContainer
@@ -1486,7 +1571,7 @@ FocusScope {
 
                                 StyledText {
                                     text: Translation.tr("Screen")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: QuickAgent.liveScreenShare ? Font.DemiBold : Font.Medium
                                     color: QuickAgent.liveScreenShare
                                         ? Appearance.colors.colOnSecondaryContainer
@@ -1520,9 +1605,402 @@ FocusScope {
 
                                 StyledText {
                                     text: Translation.tr("End")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.DemiBold
                                     color: Appearance.colors.colOnErrorContainer
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // === 3b. LIVE BACKGROUND SYSTEM AGENTS PROGRESS BAR & VERBOSE OUTPUT CARD ===
+        Rectangle {
+            id: liveBackgroundAgentsCard
+            objectName: "liveBackgroundAgentsCard"
+            visible: root.displayedBackgroundAgents.length > 0
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            implicitHeight: bgAgentsOuterCol.implicitHeight + 18
+            radius: 16
+            color: Appearance.colors.colLayer2
+            border.width: 1
+            border.color: root.nearlyDoneBgAgentsCount > 0
+                ? ColorUtils.transparentize(root.colEmeraldAccent, 0.42)
+                : (root.workingBgAgentsCount > 0
+                    ? ColorUtils.transparentize(Appearance.colors.colPrimary, 0.45)
+                    : ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.55))
+
+            ColumnLayout {
+                id: bgAgentsOuterCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 9
+                spacing: 7
+
+                // Header Row: Pulsing Activity Icon + Title + Verbose Toggle + Dismiss
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 7
+
+                    Rectangle {
+                        width: 28
+                        height: 28
+                        radius: 14
+                        color: root.nearlyDoneBgAgentsCount > 0 || (root.workingBgAgentsCount === 0 && root.displayedBackgroundAgents.length > 0 && root.displayedBackgroundAgents[0].state !== "error")
+                            ? root.colEmeraldContainer
+                            : (root.workingBgAgentsCount > 0
+                                ? Appearance.colors.colPrimaryContainer
+                                : Appearance.colors.colErrorContainer)
+
+                        MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: root.workingBgAgentsCount > 0
+                                ? (root.nearlyDoneBgAgentsCount > 0 ? "task_alt" : "engineering")
+                                : (root.displayedBackgroundAgents.length > 0 && root.displayedBackgroundAgents[0].state === "error"
+                                    ? "error"
+                                    : "check_circle")
+                            fill: 1
+                            iconSize: 16
+                            opacity: (root.workingBgAgentsCount > 0 && !Appearance.reduceMotion)
+                                ? (0.55 + 0.45 * Math.abs(Math.sin(root.orbPulsePhase * 0.6)))
+                                : 1.0
+                            color: root.nearlyDoneBgAgentsCount > 0 || (root.workingBgAgentsCount === 0 && root.displayedBackgroundAgents.length > 0 && root.displayedBackgroundAgents[0].state !== "error")
+                                ? root.colOnEmeraldContainer
+                                : (root.workingBgAgentsCount > 0
+                                    ? Appearance.colors.colOnPrimaryContainer
+                                    : Appearance.colors.colOnErrorContainer)
+                        }
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: root.workingBgAgentsCount > 0
+                            ? (root.workingBgAgentsCount === 1
+                                ? Translation.tr("1 Agent Working")
+                                : Translation.tr("%1 Agents Working").arg(root.workingBgAgentsCount))
+                            : (root.displayedBackgroundAgents.length > 0 && root.displayedBackgroundAgents[0].state === "error"
+                                ? Translation.tr("Background Agent Failed")
+                                : Translation.tr("Background Agent Finished"))
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        font.weight: Font.DemiBold
+                        color: Appearance.colors.colOnLayer1
+                        elide: Text.ElideRight
+                    }
+
+                    // Verbose Output Toggle Chip
+                    RippleButton {
+                        objectName: "toggleAgentVerboseButton"
+                        implicitHeight: 26
+                        implicitWidth: verboseBtnRow.implicitWidth + 14
+                        buttonRadius: 13
+                        colBackground: root.agentVerboseOpen
+                            ? Appearance.colors.colSecondaryContainer
+                            : Appearance.colors.colLayer1
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: root.agentVerboseOpen = !root.agentVerboseOpen
+
+                        contentItem: RowLayout {
+                            id: verboseBtnRow
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            MaterialSymbol {
+                                text: "terminal"
+                                iconSize: 14
+                                color: root.agentVerboseOpen
+                                    ? Appearance.colors.colOnSecondaryContainer
+                                    : Appearance.colors.colSubtext
+                            }
+
+                            StyledText {
+                                text: root.agentVerboseOpen ? Translation.tr("Hide logs") : Translation.tr("Verbose")
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.Medium
+                                color: root.agentVerboseOpen
+                                    ? Appearance.colors.colOnSecondaryContainer
+                                    : Appearance.colors.colSubtext
+                            }
+                        }
+                    }
+
+                    // Dismiss completed agent card button
+                    RippleButton {
+                        objectName: "dismissFinishedAgentsButton"
+                        visible: root.workingBgAgentsCount === 0
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        buttonRadius: 12
+                        colBackground: "transparent"
+                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                        onClicked: QuickAgent.dismissFinishedDelegatedAgents()
+                        contentItem: MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: "close"
+                            iconSize: 15
+                            color: Appearance.colors.colSubtext
+                        }
+                        StyledToolTip {
+                            text: Translation.tr("Dismiss finished agent log")
+                        }
+                    }
+                }
+
+                // Scroll-bounded per-agent progress & verbose log stream (keeps chat usable even with multiple agents)
+                Flickable {
+                    id: bgAgentsScroll
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: Math.min(root.agentVerboseOpen ? 215 : 115, bgAgentsListCol.implicitHeight)
+                    contentWidth: width
+                    contentHeight: bgAgentsListCol.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
+                    }
+
+                    ColumnLayout {
+                        id: bgAgentsListCol
+                        width: bgAgentsScroll.width
+                        spacing: 8
+
+                        Repeater {
+                            model: root.displayedBackgroundAgents
+                            delegate: Rectangle {
+                                id: bgAgentItem
+                                required property int index
+                                required property var modelData
+                                readonly property string agState: String(modelData.state || modelData.status || "working")
+                                readonly property bool isWorking: agState === "working"
+                                readonly property bool isError: agState === "error"
+                                readonly property bool isNearlyDone: isWorking && Boolean(modelData.nearlyFinished)
+                                readonly property real prog: isWorking
+                                    ? Math.max(0.08, Math.min(0.98, Number(modelData.progress) || 0.12))
+                                    : (isError ? Math.max(0.15, Number(modelData.progress) || 0.5) : 1.0)
+                                readonly property int elapsedSec: {
+                                    if (typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor && isWorking) {
+                                        return AgentProcessMonitor.liveElapsedFor(modelData.startedAt, modelData.elapsedSec || modelData.durationSec || 0);
+                                    }
+                                    return Math.max(0, Math.round(Number(modelData.elapsedSec || modelData.durationSec) || 0));
+                                }
+                                readonly property string formattedTime: (typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor)
+                                    ? AgentProcessMonitor.formatDuration(elapsedSec)
+                                    : `${elapsedSec}s`
+                                readonly property string taskText: String(modelData.taskSummary || modelData.task || "").trim()
+                                readonly property var stepList: Array.isArray(modelData.steps) ? modelData.steps : []
+                                readonly property var logList: Array.isArray(modelData.verboseLog) ? modelData.verboseLog : []
+
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                implicitHeight: bgAgentInnerCol.implicitHeight + 14
+                                radius: 12
+                                color: Appearance.colors.colLayer1
+
+                                ColumnLayout {
+                                    id: bgAgentInnerCol
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 7
+                                    spacing: 5
+
+                                    // Row 1: Agent Provider/Model + Step Counter + % & Live Elapsed Timer
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: 6
+
+                                        StyledText {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: {
+                                                const prov = String(bgAgentItem.modelData.shortProvider || bgAgentItem.modelData.provider || "Live Agent");
+                                                const mdl = String(bgAgentItem.modelData.model || "");
+                                                return (mdl && mdl !== prov) ? `${prov} · ${mdl}` : prov;
+                                            }
+                                            font.pixelSize: Appearance.font.pixelSize.small
+                                            font.weight: Font.DemiBold
+                                            color: Appearance.colors.colOnLayer1
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Rectangle {
+                                            visible: String(bgAgentItem.modelData.stepText || "").length > 0
+                                            implicitHeight: 20
+                                            implicitWidth: stepBadgeTxt.implicitWidth + 10
+                                            radius: 10
+                                            color: Appearance.colors.colLayer2
+
+                                            StyledText {
+                                                id: stepBadgeTxt
+                                                anchors.centerIn: parent
+                                                text: String(bgAgentItem.modelData.stepText || "")
+                                                font.family: Appearance.font.family.monospace
+                                                font.pixelSize: Appearance.font.pixelSize.small
+                                                font.weight: Font.DemiBold
+                                                color: Appearance.colors.colOnLayer2
+                                            }
+                                        }
+
+                                        StyledText {
+                                            text: bgAgentItem.isWorking
+                                                ? (bgAgentItem.isNearlyDone
+                                                    ? `${Translation.tr("Nearly done")} · ${bgAgentItem.formattedTime}`
+                                                    : `${Math.round(bgAgentItem.prog * 100)}% · ${bgAgentItem.formattedTime}`)
+                                                : (bgAgentItem.isError
+                                                    ? `${Translation.tr("Failed")} · ${bgAgentItem.formattedTime}`
+                                                    : `${Translation.tr("Done")} · ${bgAgentItem.formattedTime}`)
+                                            font.family: Appearance.font.family.monospace
+                                            font.pixelSize: Appearance.font.pixelSize.small
+                                            font.weight: Font.DemiBold
+                                            color: bgAgentItem.isError
+                                                ? Appearance.colors.colError
+                                                : (bgAgentItem.isNearlyDone || !bgAgentItem.isWorking
+                                                    ? root.colEmeraldAccent
+                                                    : Appearance.colors.colPrimary)
+                                        }
+                                    }
+
+                                    // Row 2: Task description
+                                    StyledText {
+                                        visible: bgAgentItem.taskText.length > 0
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: bgAgentItem.taskText
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                        color: Appearance.colors.colSubtext
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
+                                        elide: Text.ElideRight
+                                    }
+
+                                    // Row 3: Animated Progress Bar
+                                    Rectangle {
+                                        id: progTrack
+                                        objectName: "liveAgentProgressTrack_" + bgAgentItem.index
+                                        Layout.fillWidth: true
+                                        height: 6
+                                        radius: 3
+                                        color: Appearance.colors.colLayer2
+                                        clip: true
+
+                                        Rectangle {
+                                            id: progFill
+                                            objectName: "liveAgentProgressFill_" + bgAgentItem.index
+                                            height: parent.height
+                                            radius: 3
+                                            width: Math.max(10, Math.round(parent.width * bgAgentItem.prog))
+                                            color: bgAgentItem.isError
+                                                ? Appearance.colors.colError
+                                                : (bgAgentItem.isNearlyDone || !bgAgentItem.isWorking
+                                                    ? root.colEmeraldAccent
+                                                    : Appearance.colors.colPrimary)
+
+                                            Behavior on width {
+                                                enabled: !Appearance.reduceMotion
+                                                NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                                            }
+
+                                            // Subtle traveling highlight shimmer while actively working
+                                            Rectangle {
+                                                visible: bgAgentItem.isWorking && !Appearance.reduceMotion
+                                                width: Math.max(24, Math.round(parent.width * 0.35))
+                                                height: parent.height
+                                                radius: 3
+                                                x: Math.round((parent.width + width) * root.agentShimmerPhase) - width
+                                                color: "#44ffffff"
+                                            }
+                                        }
+                                    }
+
+                                    // Row 4: Live Current Step / Tool Action
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: String(bgAgentItem.modelData.statusText || Translation.tr("Working…"))
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                        font.weight: Font.Medium
+                                        color: bgAgentItem.isError
+                                            ? Appearance.colors.colError
+                                            : Appearance.colors.colOnLayer1
+                                        elide: Text.ElideRight
+                                    }
+
+                                    // Row 5: Collapsible Verbose Output & Checklist Console
+                                    Rectangle {
+                                        objectName: "liveAgentVerboseConsole_" + bgAgentItem.index
+                                        visible: root.agentVerboseOpen && (
+                                            bgAgentItem.stepList.length > 0
+                                            || bgAgentItem.logList.length > 0
+                                            || String(bgAgentItem.modelData.resultSummary || "").length > 0
+                                        )
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        implicitHeight: verboseInnerCol.implicitHeight + 12
+                                        radius: 9
+                                        color: Appearance.colors.colLayer2
+
+                                        ColumnLayout {
+                                            id: verboseInnerCol
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            anchors.margins: 6
+                                            spacing: 3
+
+                                            Repeater {
+                                                model: bgAgentItem.stepList
+                                                delegate: StyledText {
+                                                    required property var modelData
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    text: {
+                                                        const st = String(modelData.status || "");
+                                                        const sym = (st === "done" || st === "skipped") ? "✓" : (st === "in_progress" ? "●" : "○");
+                                                        return `${sym} ${modelData.title || ""}`;
+                                                    }
+                                                    font.pixelSize: Appearance.font.pixelSize.small
+                                                    font.weight: String(modelData.status || "") === "in_progress" ? Font.DemiBold : Font.Normal
+                                                    color: String(modelData.status || "") === "in_progress"
+                                                        ? Appearance.colors.colPrimary
+                                                        : ((String(modelData.status || "") === "done" || String(modelData.status || "") === "skipped")
+                                                            ? root.colEmeraldAccent
+                                                            : Appearance.colors.colSubtext)
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                visible: bgAgentItem.stepList.length > 0 && bgAgentItem.logList.length > 0
+                                                Layout.fillWidth: true
+                                                height: 1
+                                                color: ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.65)
+                                            }
+
+                                            Repeater {
+                                                model: bgAgentItem.logList.slice(-8)
+                                                delegate: StyledText {
+                                                    required property var modelData
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    text: String(modelData || "")
+                                                    font.family: Appearance.font.family.monospace
+                                                    font.pixelSize: Appearance.font.pixelSize.small
+                                                    color: Appearance.colors.colOnLayer2
+                                                    wrapMode: Text.Wrap
+                                                    maximumLineCount: 2
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1578,7 +2056,7 @@ FocusScope {
                     text: QuickAgent.liveVoiceActive
                         ? Translation.tr("Your spoken conversation and answers stream right here.")
                         : Translation.tr('Tap Live above, say "Hey Agent", or ask below.')
-                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colSubtext
                     wrapMode: Text.Wrap
                 }
@@ -1597,9 +2075,9 @@ FocusScope {
                         delegate: RippleButton {
                             id: quickChip
                             required property var modelData
-                            implicitHeight: 28
+                            implicitHeight: 30
                             implicitWidth: chipText.implicitWidth + 20
-                            buttonRadius: 14
+                            buttonRadius: 15
                             colBackground: Appearance.colors.colLayer2
                             colBackgroundHover: Appearance.colors.colLayer2Hover
                             onClicked: QuickAgent.sendPrompt(quickChip.modelData.prompt)
@@ -1608,7 +2086,7 @@ FocusScope {
                                 id: chipText
                                 anchors.centerIn: parent
                                 text: quickChip.modelData.label
-                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.pixelSize: Appearance.font.pixelSize.small
                                 color: Appearance.colors.colOnLayer1
                             }
                         }
@@ -1756,7 +2234,7 @@ FocusScope {
                                     MaterialSymbol {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: msgDelegate.modelData.liveVoice ? "record_voice_over" : "mic"
-                                        iconSize: 11
+                                        iconSize: 13
                                         color: Appearance.colors.colSubtext
                                     }
 
@@ -1764,7 +2242,7 @@ FocusScope {
                                         text: msgDelegate.modelData.liveVoice
                                             ? Translation.tr("Live voice")
                                             : Translation.tr("Voice")
-                                        font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
+                                        font.pixelSize: Appearance.font.pixelSize.small
                                         color: Appearance.colors.colSubtext
                                     }
                                 }
@@ -1816,7 +2294,7 @@ FocusScope {
                                                     : "";
                                                 return tier.length > 0 ? `${base} (${tier})${dur}` : `${base}${dur}`;
                                             }
-                                            font.pixelSize: Appearance.font.pixelSize.smaller
+                                            font.pixelSize: Appearance.font.pixelSize.small
                                             font.weight: Font.DemiBold
                                             color: msgDelegate.modelData.error
                                                 ? Appearance.colors.colError
@@ -1884,7 +2362,7 @@ FocusScope {
                                             anchors.top: parent.top
                                             anchors.margins: 5
                                             text: msgDelegate.modelData.switchedNotice || ""
-                                            font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                            font.pixelSize: Appearance.font.pixelSize.small
                                             color: Appearance.colors.colOnSecondaryContainer
                                             wrapMode: Text.Wrap
                                         }
@@ -1983,7 +2461,7 @@ FocusScope {
                                                                 Layout.fillWidth: true
                                                                 text: segItem.segLang
                                                                 font.family: Appearance.font.family.monospace
-                                                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                                                font.pixelSize: Appearance.font.pixelSize.small
                                                                 font.weight: Font.DemiBold
                                                                 color: Appearance.colors.colSubtext
                                                             }
@@ -2021,7 +2499,7 @@ FocusScope {
                                                         wrapMode: TextEdit.WrapAnywhere
                                                         textFormat: TextEdit.PlainText
                                                         font.family: Appearance.font.family.monospace
-                                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                                        font.pixelSize: Appearance.font.pixelSize.small
                                                         color: Appearance.colors.colOnLayer1
                                                         selectedTextColor: Appearance.colors.colOnPrimary
                                                         selectionColor: Appearance.colors.colPrimary
@@ -2071,7 +2549,7 @@ FocusScope {
                                                             StyledText {
                                                                 Layout.fillWidth: true
                                                                 text: Translation.tr("Reasoning")
-                                                                font.pixelSize: Appearance.font.pixelSize.smallest ?? 11
+                                                                font.pixelSize: Appearance.font.pixelSize.small
                                                                 color: Appearance.colors.colSubtext
                                                             }
 
@@ -2089,7 +2567,7 @@ FocusScope {
                                                         x: 4
                                                         text: segItem.segContent
                                                         font.family: Appearance.font.family.reading
-                                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                                        font.pixelSize: Appearance.font.pixelSize.small
                                                         color: Appearance.colors.colSubtext
                                                         wrapMode: Text.Wrap
                                                     }
@@ -2131,7 +2609,7 @@ FocusScope {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: QuickAgent.voiceStatusNotice
-                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colOnSecondaryContainer
                     elide: Text.ElideRight
                 }
@@ -2170,7 +2648,7 @@ FocusScope {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: Translation.tr("Teach voice correction:")
-                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnSecondaryContainer
                         elide: Text.ElideRight
@@ -2231,7 +2709,7 @@ FocusScope {
                             id: teachBtnText
                             anchors.centerIn: parent
                             text: Translation.tr("Run")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: Font.DemiBold
                             color: Appearance.colors.colOnPrimary
                         }
@@ -2296,7 +2774,7 @@ FocusScope {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: Translation.tr("Screen snapshot attached")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.pixelSize: Appearance.font.pixelSize.small
                             color: Appearance.colors.colOnLayer1
                             elide: Text.ElideRight
                         }

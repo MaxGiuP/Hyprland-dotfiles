@@ -79,7 +79,7 @@ Loader {
                 text: HyprlandXkb.switchFailed ? "!" : root.abbreviateLayoutCode(HyprlandXkb.currentLayoutCode)
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: Font.Medium
-                font.family: "Google Sans, Roboto, sans-serif"
+                font.family: Appearance.font.family.main
                 font.letterSpacing: 0.5
                 color: root.color
 
@@ -113,7 +113,7 @@ Loader {
                 text: HyprlandXkb.switchFailed ? "!" : root.abbreviateLayoutCode(HyprlandXkb.currentLayoutCode)
                 font.pixelSize: Appearance.font.pixelSize.smallie
                 font.weight: Font.Medium
-                font.family: "Google Sans, Roboto, sans-serif"
+                font.family: Appearance.font.family.main
                 font.letterSpacing: 0.5
                 color: root.color
             }

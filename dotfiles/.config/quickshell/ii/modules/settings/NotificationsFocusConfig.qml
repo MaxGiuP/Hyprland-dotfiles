@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -8,6 +10,27 @@ ContentPage {
     id: root
     forceWidth: true
     baseWidth: 760
+
+    property var installedSoundThemes: ["freedesktop"]
+    readonly property var soundThemeChoices: {
+        const list = root.installedSoundThemes.slice()
+        const cur = (Config.options.sounds.theme ?? "").trim()
+        if (cur.length && list.indexOf(cur) < 0)
+            list.unshift(cur)
+        return list
+    }
+
+    Process {
+        id: soundThemeScanner
+        running: true
+        command: ["bash", "-c", "for d in /usr/share/sounds/*/index.theme \"$HOME/.local/share/sounds\"/*/index.theme; do [ -f \"$d\" ] && basename \"$(dirname \"$d\")\"; done | sort -u"]
+        stdout: StdioCollector { id: soundThemeOut }
+        onExited: {
+            const found = soundThemeOut.text.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 0)
+            if (found.length > 0)
+                root.installedSoundThemes = found
+        }
+    }
 
     property int currentTab: 0
     readonly property var tabs: [
@@ -110,17 +133,17 @@ ContentPage {
         title: Translation.tr("System sounds")
         description: Translation.tr("Uses the freedesktop sound-theme lookup directly")
 
-        MaterialTextField {
-            id: soundThemeField
+        RowLayout {
             Layout.fillWidth: true
-            placeholderText: Translation.tr("Sound theme")
-            text: Config.options.sounds.theme
-            onEditingFinished: {
-                const value = text.trim()
-                if (value.length > 0)
-                    Config.options.sounds.theme = value
-                else
-                    text = Config.options.sounds.theme
+            spacing: 10
+            MaterialSymbol { text: "music_note"; iconSize: 19; color: Appearance.colors.colOnLayer1 }
+            StyledText { Layout.fillWidth: true; text: Translation.tr("Sound theme"); color: Appearance.colors.colOnLayer1 }
+            StyledComboBox {
+                id: soundThemeCombo
+                Layout.preferredWidth: 240
+                model: root.soundThemeChoices
+                currentIndex: Math.max(0, root.soundThemeChoices.indexOf((Config.options.sounds.theme ?? "").trim()))
+                onActivated: index => Config.options.sounds.theme = root.soundThemeChoices[index]
             }
         }
 

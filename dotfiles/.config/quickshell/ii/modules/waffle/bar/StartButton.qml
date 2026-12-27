@@ -48,7 +48,7 @@ AppButton {
             {
                 text: Translation.tr("Settings"),
                 action: () => {
-                    GlobalStates.openOverlayWidget("settingsMenu");
+                    GlobalStates.openSettings(0);
                 }
             },
             {

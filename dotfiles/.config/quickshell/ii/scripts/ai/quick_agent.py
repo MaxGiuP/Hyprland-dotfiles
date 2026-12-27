@@ -1509,10 +1509,17 @@ def cmd_run_job(args: argparse.Namespace, state_path: Path) -> int:
     habit_hint = "" if auto_tier == "basic" else qa_memory.build_habit_hint(voice_profile)
     live_hint = (
         "[Live Voice Mode: You are in a real-time spoken voice conversation. "
+        "You are natively fluent in English, Italian (Italiano), and German (Deutsch) — "
+        "always match the language the user speaks and handle code-switching seamlessly. "
         "Keep spoken answers direct, natural, and concise (1-4 short sentences unless full detail or code is asked for). "
         "Your full response is also displayed in the left-sidebar transcript.]"
         if getattr(args, "live_voice", False)
-        else ""
+        else (
+            "[Language: Always respond fluently in the exact language the user used "
+            "(English, Italian / Italiano, or German / Deutsch), supporting code-switching seamlessly.]"
+            if getattr(args, "from_voice", False)
+            else ""
+        )
     )
     prefix_parts = [p for p in (habit_hint, live_hint) if p]
     llm_prompt = "\n".join([*prefix_parts, resolved_prompt]) if prefix_parts else resolved_prompt

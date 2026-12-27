@@ -27,8 +27,6 @@ ContentPage {
     // Parsing the entire reference file and laying out thousands of editor
     // lines during a Date & time visit used to block the first animation.
     property bool mapOpened: false
-    property bool editingJson: false
-    property bool invalidJson: false
     onCurrentSubTabChanged: if (currentSubTab === 2) mapOpened = true
     property var englishTranslations: ({})
     property var targetTranslations: ({})
@@ -48,11 +46,14 @@ ContentPage {
     readonly property bool nativeCanNtp: root.nativeTime.can_ntp === true
     readonly property bool nativeNtpEnabled: root.nativeTime.ntp === true
     readonly property bool nativeNtpSynchronized: root.nativeTime.ntp_synchronized === true
-    onRawTargetJsonChanged: {
-        if (editingJson && !rawJsonEditor.activeFocus) {
-            rawJsonEditor.text = rawTargetJson
-            invalidJson = false
-        }
+    function saveTranslation(key, value) {
+        const next = Object.assign({}, root.targetTranslations)
+        if (value.trim().length) next[key] = value
+        else delete next[key]
+        const formatted = root.prettyJson(next)
+        root.targetTranslations = next
+        root.rawTargetJson = formatted
+        targetTranslationFile.setText(formatted)
     }
 
     function selectedLocaleCode() {
@@ -115,8 +116,30 @@ ContentPage {
         })
     }
 
-    function setTimezone() {
-        const timezone = timezoneInput.text.trim()
+    property var availableTimezones: ["Europe/London", "Europe/Berlin", "Europe/Rome", "UTC"]
+    property string selectedTimezone: ""
+    readonly property var timezoneChoices: {
+        const list = root.availableTimezones.slice()
+        const cur = (root.nativeTimezone || "").trim()
+        if (cur.length && list.indexOf(cur) < 0)
+            list.unshift(cur)
+        return list
+    }
+
+    Process {
+        id: timezoneListProc
+        running: true
+        command: ["timedatectl", "list-timezones"]
+        stdout: StdioCollector { id: timezoneListOut }
+        onExited: {
+            const list = timezoneListOut.text.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 0)
+            if (list.length > 0)
+                root.availableTimezones = list
+        }
+    }
+
+    function setTimezone(tzOverride = "") {
+        const timezone = (tzOverride || root.selectedTimezone || "").trim()
         const validationError = root.timezoneValidationMessage(timezone)
         if (root.nativeTimeActionPending || validationError.length > 0) {
             if (validationError.length > 0) {
@@ -144,9 +167,8 @@ ContentPage {
     }
 
     function syncTimezoneField() {
-        if (!timezoneInput.activeFocus && !root.nativeTimeActionPending
-                && root.nativeTimezone.length > 0)
-            timezoneInput.text = root.nativeTimezone
+        if (!root.nativeTimeActionPending && root.nativeTimezone.length > 0)
+            root.selectedTimezone = root.nativeTimezone
     }
 
     readonly property var translationKeys: Object.keys(englishTranslations).sort((a, b) => a.localeCompare(b))
@@ -444,12 +466,6 @@ ContentPage {
                 }
             }
 
-            RippleButtonWithIcon {
-                Layout.fillWidth: true
-                materialIcon: "edit_document"
-                mainText: Translation.tr("Open translation file")
-                onClicked: Qt.openUrlExternally(`file://${root.targetTranslationPath()}`)
-            }
         }
 
         StyledText {
@@ -471,7 +487,7 @@ ContentPage {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Appearance.m3colors.m3onSurfaceVariant
-            text: Translation.tr("This shows the English text on the left and the %1 translation on the right.").arg(Translation.languageDisplayName(root.selectedLocaleCode()))
+            text: Translation.tr("English text on the left, %1 on the right. Edit a translation; it is saved when you leave the field. Clear it to fall back to English.").arg(Translation.languageDisplayName(root.selectedLocaleCode()))
         }
 
         MaterialTextField {
@@ -511,6 +527,7 @@ ContentPage {
 
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             spacing: 4
 
                             StyledText {
@@ -529,111 +546,20 @@ ContentPage {
 
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             spacing: 4
 
-                            StyledText {
-                                text: Translation.languageDisplayName(root.selectedLocaleCode())
-                                color: Appearance.m3colors.m3onSurfaceVariant
-                                font.pixelSize: Appearance.font.pixelSize.small
-                            }
-
-                            StyledText {
+                            MaterialTextArea {
+                                id: translatedField
                                 Layout.fillWidth: true
+                                wrapMode: TextEdit.Wrap
                                 text: root.targetTranslations[modelData] || ""
-                                color: Appearance.colors.colOnLayer1
-                                wrapMode: Text.Wrap
+                                placeholderText: Translation.languageDisplayName(root.selectedLocaleCode())
+                                Accessible.name: Translation.tr("Translation for %1").arg(modelData)
+                                onEditingFinished: if (text !== (root.targetTranslations[modelData] || "")) root.saveTranslation(modelData, text)
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-
-    ContentSection {
-        visible: root.currentSubTab === 2
-        icon: "code"
-        title: Translation.tr("Translation editor")
-
-        StyledText {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            color: Appearance.m3colors.m3onSurfaceVariant
-            text: Translation.tr("Edit the translation file for %1.").arg(Translation.languageDisplayName(root.selectedLocaleCode()))
-        }
-
-        RippleButtonWithIcon {
-            Layout.fillWidth: true
-            visible: !root.editingJson
-            materialIcon: "edit_document"
-            mainText: Translation.tr("Edit JSON")
-            onClicked: {
-                root.editingJson = true
-                rawJsonEditor.text = root.rawTargetJson
-                rawJsonEditor.forceActiveFocus()
-            }
-        }
-
-        ScrollView {
-            visible: root.editingJson
-            Layout.fillWidth: true
-            implicitHeight: 360
-            clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AsNeeded
-            ScrollBar.vertical.policy: ScrollBar.AlwaysOn
-
-            MaterialTextArea {
-                id: rawJsonEditor
-                width: parent.availableWidth
-                wrapMode: TextEdit.NoWrap
-                readOnly: false
-                selectByMouse: true
-                persistentSelection: true
-                font.family: Appearance.font.family.monospace
-                textFormat: TextEdit.PlainText
-                onTextChanged: root.invalidJson = false
-            }
-        }
-
-        StyledText {
-            visible: root.invalidJson
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            color: Appearance.m3colors.m3error
-            text: Translation.tr("Cannot save. Use a JSON object with text values.")
-        }
-
-        ConfigRow {
-            visible: root.editingJson
-            uniform: true
-
-            RippleButtonWithIcon {
-                Layout.fillWidth: true
-                materialIcon: "save"
-                mainText: Translation.tr("Save translation")
-                onClicked: {
-                    const parsed = root.parseJson(rawJsonEditor.text, null)
-                    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
-                            || Object.values(parsed).some(v => typeof v !== "string")) {
-                        root.invalidJson = true
-                        return
-                    }
-                    const formatted = root.prettyJson(parsed)
-                    targetTranslationFile.setText(formatted)
-                    root.rawTargetJson = formatted
-                    root.targetTranslations = parsed
-                    targetTranslationFile.reload()
-                }
-            }
-
-            RippleButtonWithIcon {
-                Layout.fillWidth: true
-                materialIcon: "restore"
-                mainText: Translation.tr("Reset editor from file")
-                onClicked: {
-                    rawJsonEditor.text = root.rawTargetJson
-                    root.invalidJson = false
-                    targetTranslationFile.reload()
                 }
             }
         }
@@ -717,37 +643,26 @@ ContentPage {
         ContentSubsection {
             title: Translation.tr("Time zone")
 
-            ConfigRow {
-                MaterialTextField {
-                    id: timezoneInput
-                    Layout.fillWidth: true
-                    maximumLength: 255
-                    placeholderText: Translation.tr("IANA time zone, e.g. Europe/London")
-                    enabled: NativeSettings.connected && root.nativeTimeAvailable
-                        && !root.nativeTimeActionPending
-                    onAccepted: root.setTimezone()
-                }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
 
-                RippleButtonWithIcon {
-                    Layout.fillHeight: true
-                    materialIcon: "save"
-                    mainText: root.nativeTimeActionPending
-                        ? Translation.tr("Applying…")
-                        : Translation.tr("Apply")
+                StyledComboBox {
+                    id: timezoneCombo
+                    Layout.fillWidth: true
+                    buttonIcon: "public"
                     enabled: NativeSettings.connected && root.nativeTimeAvailable
                         && !root.nativeTimeActionPending
-                        && root.timezoneValidationMessage(timezoneInput.text.trim()).length === 0
-                        && timezoneInput.text.trim() !== root.nativeTimezone
-                    onClicked: root.setTimezone()
+                    model: root.timezoneChoices
+                    currentIndex: Math.max(0, root.timezoneChoices.indexOf(root.selectedTimezone || root.nativeTimezone))
+                    onActivated: index => {
+                        const tz = root.timezoneChoices[index]
+                        root.selectedTimezone = tz
+                        if (tz && tz !== root.nativeTimezone)
+                            root.setTimezone(tz)
+                    }
                 }
             }
-
-            StyledText {
-                Layout.fillWidth: true
-                visible: timezoneInput.text.length > 0
-                    && root.timezoneValidationMessage(timezoneInput.text.trim()).length > 0
-                text: root.timezoneValidationMessage(timezoneInput.text.trim())
-                color: Appearance.colors.colError
                 font.pixelSize: Appearance.font.pixelSize.small
                 wrapMode: Text.Wrap
             }

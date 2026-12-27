@@ -117,15 +117,33 @@ Singleton {
     }
 
     function openSettings(page = 0, subTab = -1, sectionId = "", pin = false) {
-        root.settingsPageRequest = page
-        root.settingsSubTabRequest = subTab
-        root.settingsSectionRequest = sectionId
-        root.settingsNavigationSerial += 1
-        root.openOverlayWidget("settingsMenu", pin)
+        const clamped = Math.max(0, Math.min(page, SettingsCatalog.pages.length - 1))
+        const pageId = SettingsCatalog.pages[clamped]?.id ?? "home"
+        root.openSettingsPage(pageId, subTab, sectionId, pin)
     }
 
     function openSettingsPage(pageId, subTab = -1, sectionId = "", pin = false) {
-        root.openSettings(SettingsCatalog.indexOf(pageId), subTab, sectionId, pin)
+        const idx = SettingsCatalog.indexOf(pageId)
+        root.settingsPageRequest = idx
+        root.settingsSubTabRequest = subTab
+        root.settingsSectionRequest = sectionId
+        root.settingsNavigationSerial += 1
+
+        // If already running inside the standalone desktop Settings app,
+        // navigating via settingsNavigationSerial updates this window in place.
+        if (Quickshell.env("II_SETTINGS_APP") === "1")
+            return
+
+        // Never open Settings in the overlay — always launch/focus the desktop Settings window.
+        root.closeOverlayWidget("settingsMenu")
+        Quickshell.execDetached([
+            "bash",
+            Quickshell.shellPath("helpers/expansion_launcher_settings.sh"),
+            Quickshell.shellPath("settings.qml"),
+            String(pageId || "home"),
+            String(Number.isFinite(subTab) ? Math.trunc(subTab) : -1),
+            String(sectionId || "")
+        ])
     }
 
     function closeOverlayWidget(identifier) {

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Local wake-word detection, voice transcription, and UI control daemon for Quick Agent.
 
-Uses streaming Vosk EN for low-CPU wake-word detection ("Hey Agent", "Okay Agent",
-"Hey Antigravity", "Quick Agent") and local Faster-Whisper (base int8) for accurate
-command transcription. Communicates over line-delimited JSON on stdin/stdout.
+Uses streaming Vosk (EN/DE/IT) for low-CPU native wake-word detection ("Hey Agent",
+"Hello Assistant", "Okay Agent", "Hallo Agent", "Hallo Assistent", "Servus Agent",
+"Moin Agent", "Guten Tag Agent", "Ciao Agente", "Ehi Agente", "Salve Agente",
+"Ciao Assistente", "Ciao Gemini", "Hallo Gemini", "Hey Antigravity", "Ciao Antigravity")
+and local Faster-Whisper (large-v3-turbo multilingual) for fluent English, Italian,
+and German transcription. Communicates over line-delimited JSON on stdin/stdout.
 """
 
 from __future__ import annotations
@@ -31,12 +34,139 @@ SAMPLE_RATE = 16000
 CHUNK_SAMPLES = 1600  # 100ms at 16kHz
 CHUNK_BYTES = CHUNK_SAMPLES * 2  # s16le mono
 
+_WAKE_GREETING = (
+    # EN + IT (ehi/ei/ciao/salve/buongiorno/ok) + DE (hallo/hei/ey/servus/moin/na/guten tag) incl. common
+    # Vosk spellings of "hey" in each language model.
+    r"(?:hey+|hay|hei|heya|hi|hello|ehi|ehy|ei|ey|hai|aye|ay|ciao|salve|buongiorno|buonasera|hallo|hallöchen|"
+    r"servus|moin|guten\s+(?:tag|morgen|abend)|okay|okey|ok|yo)"
+)
+_WAKE_TARGET = (
+    # Agent: EN "agent", IT "agente" (a-GEN-te), DE "Agent"/"Ägent"/"Agenten", plus common Vosk mis-hearings.
+    r"(?:agent|agente|agenten|ägent|agend|agent[ei]|aged|ages|aging|ancient|eigent|egent|ajent|adgent|a\s+gente|a\s+gent|"
+    # Gemini: EN "jemini"/"jiminy"/"germany", IT "gemini/geminai", DE "gemini".
+    r"gemini|geminai|jemini|jiminy|jimini|germany|gemin[iy]|gi\s*mini|gè\s*mini|ge\s+mini|gem\s+in\s+i|"
+    # Antigravity: IT "antigravità", DE "Antigravitation".
+    r"antigravity|anti\s*gravity|antigravit[àa]|anti\s*gravit[àa]|antigravitation|anti\s*gravitation|"
+    r"assistant|assistent|assistente|assistenten|jarvis|computer|rechner)"
+)
+WAKE_GREETING_PREFIX_RE = re.compile(
+    rf"\b{_WAKE_GREETING}\b",
+    re.IGNORECASE,
+)
+
+WAKE_HANGOVER_CHUNKS = 4           # 400ms trailing silence before FinalResult() flush
+WAKE_GREETING_HANGOVER_CHUNKS = 3  # 300ms pause tolerance after greeting so "Ciao … Agente" / "Hallo … Agent" isn't split
+WAKE_MAX_ACTIVE_CHUNKS = 45        # 4.5s max continuous non-wake speech before lattice reset
+WAKE_PREROLL_ONSET_CHUNKS = 4      # 400ms pre-onset audio fed to Vosk so leading "H"/"Ci"/"Ha" isn't clipped
+WAKE_VERIFY_RING_CHUNKS = 28       # 2.8s audio ring buffer for fast Stage-2 CUDA Whisper verification
+WAKE_VERIFY_COOLDOWN_S = 0.35      # Cooldown after a rejected final grammar candidate to avoid redundant GPU checks
+WAKE_PARTIAL_VERIFY_INTERVAL_S = 0.20  # Throttle partial Stage-2 re-checks without wiping preroll
+STREAM_STALL_TIMEOUT_S = 2.0       # Restart ffmpeg & re-probe mic if PipeWire unlinks stream (0 bytes for >=2.0s)
+WAKE_GRAMMAR_MIN_WORD_CONF = 0.38
+WAKE_GRAMMAR_MIN_AVG_CONF = 0.55
+WAKE_GRAMMAR_FALLBACK_AVG_CONF = 0.72
+WAKE_VERIFY_PROMPT = (
+    "Hey Agent, Okay Agent, OK Agent, Quick Agent, Hey Gemini, Okay Gemini, "
+    "Hey Antigravity, Hey Assistant, Hallo Agent, Hallo Assistent, Servus Agent, "
+    "Moin Agent, Guten Tag Agent, Hallo Gemini, Ciao Agente, Ehi Agente, "
+    "Salve Agente, Ciao Assistente, Ciao Gemini, Ciao Antigravity."
+)
+WAKE_VERIFY_PROMPTS_BY_LANG: dict[str, str] = {
+    "en": "Hey Agent, Okay Agent, OK Agent, Quick Agent, Hey Gemini, Okay Gemini, Hey Antigravity, Hey Assistant.",
+    "de": "Hallo Agent, Hey Agent, Servus Agent, Moin Agent, Guten Tag Agent, Hallo Assistent, Hallo Gemini, Okay Agent.",
+    "it": "Ciao Agente, Ehi Agente, Salve Agente, Buongiorno Agente, Ok Agente, Ciao Assistente, Ciao Gemini, Ciao Antigravity.",
+}
+WAKE_GRAMMAR_PHRASES: dict[str, tuple[str, ...]] = {
+    "en": (
+        "hey agent",
+        "hay agent",
+        "hi agent",
+        "hello agent",
+        "okay agent",
+        "ok agent",
+        "quick agent",
+        "hey gemini",
+        "hi gemini",
+        "hello gemini",
+        "okay gemini",
+        "ok gemini",
+        "hey anti gravity",
+        "okay anti gravity",
+        "hey assistant",
+        "hello assistant",
+        "okay assistant",
+        "ok assistant",
+        "hey jarvis",
+        "hey computer",
+        "agent",
+        "[unk]",
+    ),
+    "de": (
+        "hallo agent",
+        "hey agent",
+        "hei agent",
+        "servus agent",
+        "moin agent",
+        "guten tag agent",
+        "guten morgen agent",
+        "okay agent",
+        "ok agent",
+        "schneller agent",
+        "hallo assistent",
+        "hey assistent",
+        "okay assistent",
+        "guten tag assistent",
+        "hallo gemini",
+        "hey gemini",
+        "okay gemini",
+        "hallo anti gravity",
+        "hey anti gravity",
+        "agent",
+        "[unk]",
+    ),
+    "it": (
+        "ciao agente",
+        "ehi agente",
+        "ei agente",
+        "salve agente",
+        "buongiorno agente",
+        "ok agente",
+        "okay agente",
+        "agente rapido",
+        "agente veloce",
+        "ciao assistente",
+        "ehi assistente",
+        "salve assistente",
+        "ciao gemini",
+        "ehi gemini",
+        "salve gemini",
+        "ciao anti gravity",
+        "ehi anti gravity",
+        "agente",
+        "[unk]",
+    ),
+}
+_WAKE_CORE = (
+    r"(?:"
+    rf"{_WAKE_GREETING}(?:\s*[,.:;!?-]\s*|\s+)(?:(?:quick|di|il|der|mein|mio|mia)(?:\s*[,.:;!?-]\s*|\s+))?{_WAKE_TARGET}"
+    r"|(?:okay|ok)\s+(?:a\s+)?gente"
+    r"|hai\s+gi[àa]\s+mini"
+    r"|o\s+gemini"
+    r"|quick\s+agent"
+    r"|agente\s+rapido"
+    r"|agente\s+veloce"
+    r"|schnell\s*agent"
+    r"|schneller\s+agent"
+    r"|(?:lieber|liebe)\s+agent"
+    r"|caro\s+agente"
+    r")"
+)
 WAKE_REGEX = re.compile(
-    r"^\s*(?:please\s+)?(?:(?:hey|hi|okay|ok|yo)\s+(?:quick\s+)?(?:agent|aged|ages|gemini|antigravity|anti\s+gravity|assistant)|quick\s+agent)\b[\s,.:;!?-]*",
+    rf"^\s*(?:(?:please|bitte|per\s+favore|per\s+piacere)\s+)?{_WAKE_CORE}\b[\s,.:;!?-]*",
     re.IGNORECASE,
 )
 WAKE_ANYWHERE_REGEX = re.compile(
-    r"\b(?:(?:hey|hi|okay|ok|yo)\s+(?:quick\s+)?(?:agent|aged|ages|gemini|antigravity|anti\s+gravity|assistant)|quick\s+agent)\b",
+    rf"\b{_WAKE_CORE}\b",
     re.IGNORECASE,
 )
 
@@ -46,6 +176,20 @@ SILENCE_HALLUCINATIONS = {
     "thanks for watching",
     "bye",
     "subtitles by the amara.org community",
+    # Italian silence hallucinations
+    "grazie",
+    "grazie mille",
+    "grazie per la visione",
+    "grazie per aver guardato",
+    "sottotitoli creati dalla comunità amara.org",
+    "sottotitoli di amara.org",
+    # German silence hallucinations
+    "danke",
+    "vielen dank",
+    "danke fürs zuschauen",
+    "vielen dank fürs zuschauen",
+    "untertitel der amara.org-community",
+    "untertitel von amara.org",
 }
 
 EXACT_CONTROLS: dict[str, set[str]] = {
@@ -59,6 +203,24 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "be quiet",
         "shut up",
         "quiet",
+        # Italian
+        "ferma",
+        "fermati",
+        "basta",
+        "annulla",
+        "interrompi",
+        "smetti di parlare",
+        "silenzio",
+        "zitto",
+        # German
+        "stopp",
+        "abbrechen",
+        "aufhören",
+        "hör auf",
+        "halt an",
+        "ruhe",
+        "sei leise",
+        "nicht mehr sprechen",
     },
     "close": {
         "close",
@@ -71,6 +233,23 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "dismiss",
         "never mind",
         "nevermind",
+        # Italian
+        "chiudi",
+        "chiudi pannello",
+        "chiudi finestra",
+        "chiudi agente",
+        "nascondi",
+        "lascia perdere",
+        "non importa",
+        # German
+        "schließen",
+        "schließe",
+        "fenster schließen",
+        "panel schließen",
+        "agent schließen",
+        "ausblenden",
+        "egal",
+        "vergiss es",
     },
     "open": {
         "open",
@@ -79,6 +258,17 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "open agent",
         "open quick agent",
         "show agent",
+        # Italian
+        "apri",
+        "apri pannello",
+        "apri agente",
+        "mostra agente",
+        # German
+        "öffnen",
+        "öffne",
+        "panel öffnen",
+        "agent öffnen",
+        "agent anzeigen",
     },
     "new_chat": {
         "new chat",
@@ -87,6 +277,19 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "clear conversation",
         "reset chat",
         "start over",
+        # Italian
+        "nuova chat",
+        "nuova conversazione",
+        "pulisci chat",
+        "cancella chat",
+        "ricomincia",
+        # German
+        "neuer chat",
+        "neues gespräch",
+        "neue unterhaltung",
+        "chat leeren",
+        "chat zurücksetzen",
+        "neu anfangen",
     },
     "copy": {
         "copy",
@@ -94,6 +297,15 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "copy answer",
         "copy response",
         "copy last answer",
+        # Italian
+        "copia",
+        "copia risposta",
+        "copia ultima risposta",
+        # German
+        "kopieren",
+        "kopiere",
+        "antwort kopieren",
+        "letzte antwort kopieren",
     },
     "speak_last": {
         "read that",
@@ -102,12 +314,30 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "speak that",
         "say that again",
         "repeat that",
+        # Italian
+        "leggi",
+        "leggilo",
+        "leggi la risposta",
+        "ripeti",
+        # German
+        "vorlesen",
+        "lies das vor",
+        "antwort vorlesen",
+        "wiederholen",
     },
     "open_terminal": {
         "open in terminal",
         "continue in terminal",
         "open terminal",
         "launch terminal",
+        # Italian
+        "apri nel terminale",
+        "continua nel terminale",
+        "apri terminale",
+        # German
+        "im terminal öffnen",
+        "im terminal fortsetzen",
+        "terminal öffnen",
     },
     "disable_wake": {
         "stop listening",
@@ -115,6 +345,14 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "disable wake word",
         "pause wake word",
         "turn off voice activation",
+        # Italian
+        "smetti di ascoltare",
+        "disattiva parola di attivazione",
+        "metti in pausa ascolto",
+        # German
+        "nicht mehr zuhören",
+        "aktivierungswort deaktivieren",
+        "zuhören pausieren",
     },
     "live_on": {
         "live",
@@ -133,6 +371,21 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "conversation mode",
         "hands free",
         "hands free mode",
+        # Italian
+        "modalità live",
+        "avvia live",
+        "avvia modalità live",
+        "inizia conversazione",
+        "conversazione live",
+        "voce live",
+        # German
+        "live modus",
+        "livemodus",
+        "live starten",
+        "live modus starten",
+        "gespräch starten",
+        "live gespräch",
+        "freisprechmodus",
     },
     "live_off": {
         "end call",
@@ -142,16 +395,36 @@ EXACT_CONTROLS: dict[str, set[str]] = {
         "hang up",
         "bye",
         "goodbye",
+        # Italian
+        "chiudi chiamata",
+        "termina chiamata",
+        "esci dalla modalità live",
+        "ferma modalità live",
+        "riaggancia",
+        "arrivederci",
+        # German
+        "anruf beenden",
+        "live modus beenden",
+        "auflegen",
+        "tschüss",
+        "auf wiedersehen",
     },
 }
 
 SWITCH_MODEL_RE = re.compile(
     r"^(?:switch|change|set)\s+(?:model\s+)?to\s+((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)$"
     r"|^use\s+((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)(?:\s+model)?$"
+    r"|^(?:passa|cambia(?:\s+modello)?)\s+a\s+((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)$"
+    r"|^usa\s+(?:il\s+modello\s+)?((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)$"
+    r"|^(?:wechsle|wechsel|schalte)(?:\s+modell)?\s+(?:zu|auf)\s+((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)$"
+    r"|^(?:nutze|benutze|verwende)\s+(?:das\s+modell\s+)?((?:auto|neon|carbon|helium|hydrogen|claude|sonnet|opus|ollama)(?:\s+(?:low|medium|high|xhigh))?)$"
 )
 LIVE_MODE_INTENT_RE = re.compile(
-    r"^(?:please\s+)?(?:start|open|launch|begin|enter|turn\s+on|enable|switch\s+to)\s+"
-    r"(?:a\s+|the\s+)?(?:gemini\s+)?(?:live\s+(?:voice|chat|mode|conversation|call|session)|voice\s+conversation|hands[-\s]?free\s+mode)$"
+    r"^(?:(?:please|bitte|per\s+favore)\s+)?"
+    r"(?:(?:start|open|launch|begin|enter|turn\s+on|enable|switch\s+to)\s+"
+    r"(?:a\s+|the\s+)?(?:gemini\s+)?(?:live\s+(?:voice|chat|mode|conversation|call|session)|voice\s+conversation|hands[-\s]?free\s+mode)"
+    r"|(?:avvia|inizia|apri|attiva|passa\s+alla)\s+(?:la\s+|una\s+)?(?:modalit[àa]\s+live|conversazione\s+(?:live|vocale)|voce\s+live)"
+    r"|(?:starte|öffne|aktiviere|wechsle\s+in\s+den)\s+(?:den\s+|ein\s+)?(?:live[-\s]?(?:modus|gespräch|chat|stimme)|sprachgespräch|freisprechmodus))$"
 )
 
 NON_WORD_RE = re.compile(r"[^\w\s]")
@@ -159,7 +432,10 @@ MULTI_SPACE_RE = re.compile(r"\s+")
 
 LIVE_CAPTIONS_DIR = Path.home() / ".local/state/quickshell/user/live-captions"
 VENV_PYTHON = LIVE_CAPTIONS_DIR / "venv/bin/python"
-VOSK_MODEL_DIR = LIVE_CAPTIONS_DIR / "models/vosk/en"
+VOSK_MODELS_ROOT = LIVE_CAPTIONS_DIR / "models/vosk"
+VOSK_MODEL_DIR = VOSK_MODELS_ROOT / "en"
+VOSK_WAKE_LANGS: tuple[str, ...] = ("en", "de", "it")
+WHISPER_FINETUNED_DIR = LIVE_CAPTIONS_DIR / "models/finetuned-whisper-ct2"
 WHISPER_TURBO_DIR = LIVE_CAPTIONS_DIR / "models/large-v3-turbo"
 WHISPER_DISTIL_DIR = LIVE_CAPTIONS_DIR / "models/distil-large-v3"
 WHISPER_SMALL_DIR = LIVE_CAPTIONS_DIR / "models/small"
@@ -168,8 +444,13 @@ WHISPER_TINY_DIR = LIVE_CAPTIONS_DIR / "models/tiny"
 WHISPER_HF_SMALL_GLOB = Path.home() / ".cache/huggingface/hub/models--Systran--faster-whisper-small/snapshots"
 
 WHISPER_INITIAL_PROMPT = (
-    "Hey Agent, Quick Agent, Antigravity, Jev, Hyprland, Quickshell, Brave, "
-    "terminal, settings, workspace, YouTube, Spotify, volume, mute, open, close."
+    "Hey Agent, Quick Agent, Hallo Agent, Hallo Assistent, Servus Agent, Moin Agent, "
+    "Guten Tag Agent, Ciao Agente, Ehi Agente, Salve Agente, Ciao Assistente, "
+    "Ciao Gemini, Hallo Gemini, Hey Antigravity, Ciao Antigravity, Antigravity, Jev, "
+    "Hyprland, Quickshell, Brave, Dolphin, Kitty, terminal, settings, workspace, "
+    "terminale, impostazioni, finestra, schermo, volume, silenzio, "
+    "Terminal, Einstellungen, Fenster, Bildschirm, Lautstärke, stumm, "
+    "YouTube, Spotify, IBKR, NORD, VFD."
 )
 
 
@@ -178,8 +459,13 @@ def _is_valid_whisper_dir(path: Path | None) -> bool:
 
 
 def resolve_whisper_model_path() -> Path | None:
-    """Return the highest-quality locally installed Faster-Whisper model directory."""
+    """Return the highest-quality locally installed Faster-Whisper model directory.
+
+    Prefers a user-specific fine-tuned CTranslate2 model when valid (`model.bin` present)
+    and falls back cleanly to stock `large-v3-turbo` / smaller local models.
+    """
     candidates: list[Path | None] = [
+        WHISPER_FINETUNED_DIR,
         WHISPER_TURBO_DIR,
         WHISPER_DISTIL_DIR,
         WHISPER_SMALL_DIR,
@@ -229,6 +515,90 @@ def detect_wake_phrase(text: str) -> bool:
     return bool(WAKE_ANYWHERE_REGEX.search(text or ""))
 
 
+def build_wake_grammar(lang: str) -> str:
+    """Return a JSON phrase-grammar string for a Vosk wake-word spotter."""
+    phrases = WAKE_GRAMMAR_PHRASES.get(str(lang or "").lower(), WAKE_GRAMMAR_PHRASES["en"])
+    return json.dumps(list(phrases), ensure_ascii=False)
+
+
+WAKE_BARE_TARGETS = frozenset({
+    "agent",
+    "agente",
+    "agenten",
+    "gemini",
+    "assistant",
+    "assistent",
+    "assistente",
+    "jarvis",
+})
+
+
+def extract_grammar_wake_match(
+    result_obj: dict[str, Any] | None,
+    *,
+    is_partial: bool = False,
+    min_word_conf: float = WAKE_GRAMMAR_MIN_WORD_CONF,
+    min_avg_conf: float = WAKE_GRAMMAR_MIN_AVG_CONF,
+    allow_bare_target: bool = False,
+) -> tuple[str, float] | None:
+    """Extract a wake phrase and confidence from a Vosk grammar result/partial JSON dict.
+
+    Strips `[unk]` tokens before matching `WAKE_ANYWHERE_REGEX` and filters out low-confidence
+    acoustic guesses using Vosk word confidence metadata when available. When
+    `allow_bare_target=True` (only safe when Stage-2 CUDA Whisper verifies the full audio),
+    a high-confidence bare wake target (e.g. `"agent"` when soft `"hey"` was absorbed) is also
+    forwarded for verification.
+    """
+    if not isinstance(result_obj, dict):
+        return None
+    raw_text = str(result_obj.get("partial" if is_partial else "text") or "").strip()
+    if not raw_text:
+        return None
+    tokens = [tok for tok in raw_text.split() if tok and tok.lower() != "[unk]"]
+    if not tokens:
+        return None
+    cleaned = " ".join(tokens)
+    match = WAKE_ANYWHERE_REGEX.search(cleaned)
+    bare_target_hit = False
+    if not match:
+        if allow_bare_target:
+            bare_tokens = [
+                NON_WORD_RE.sub("", t.lower()) for t in tokens if NON_WORD_RE.sub("", t.lower()) in WAKE_BARE_TARGETS
+            ]
+            if bare_tokens:
+                matched_tokens = {bare_tokens[0]}
+                bare_target_hit = True
+            else:
+                return None
+        else:
+            return None
+    else:
+        matched_tokens = set(NON_WORD_RE.sub("", match.group(0).lower()).split())
+
+    words_meta = result_obj.get("partial_result" if is_partial else "result")
+    confs: list[float] = []
+    if isinstance(words_meta, list):
+        for item in words_meta:
+            if not isinstance(item, dict):
+                continue
+            w = NON_WORD_RE.sub("", str(item.get("word") or "").lower()).strip()
+            if not w or w == "unk":
+                continue
+            if w in matched_tokens and isinstance(item.get("conf"), (int, float)):
+                confs.append(float(item["conf"]))
+    if confs:
+        avg_conf = sum(confs) / len(confs)
+        low_conf = min(confs)
+        req_word = max(min_word_conf, 0.85) if bare_target_hit else min_word_conf
+        req_avg = max(min_avg_conf, 0.85) if bare_target_hit else min_avg_conf
+        if low_conf < req_word or avg_conf < req_avg:
+            return None
+        return (cleaned, avg_conf)
+    if bare_target_hit:
+        return None
+    return (cleaned, 0.0)
+
+
 def strip_wake_phrase(text: str) -> str:
     raw = text or ""
     match = WAKE_ANYWHERE_REGEX.search(raw)
@@ -260,7 +630,7 @@ def classify_voice_action(text: str) -> dict[str, str]:
         return {"kind": "control", "action": "live_on", "arg": ""}
     match = SWITCH_MODEL_RE.match(norm)
     if match:
-        target = match.group(1) or match.group(2) or ""
+        target = next((g for g in match.groups() if g), "")
         return {"kind": "control", "action": "switch_model", "arg": target}
     return {"kind": "utterance", "text": raw}
 
@@ -370,6 +740,30 @@ BARGE_IN_STOP_WORDS = {
     "actually",
     "hey agent",
     "okay agent",
+    # Italian
+    "ferma",
+    "fermati",
+    "aspetta",
+    "basta",
+    "annulla",
+    "silenzio",
+    "ciao agente",
+    "ehi agente",
+    "salve agente",
+    "ciao assistente",
+    "ciao gemini",
+    # German
+    "stopp",
+    "warte",
+    "halt",
+    "abbrechen",
+    "ruhe",
+    "genug",
+    "hallo agent",
+    "hallo assistent",
+    "servus agent",
+    "moin agent",
+    "hallo gemini",
 }
 
 
@@ -778,15 +1172,121 @@ def stop_ffmpeg(proc: subprocess.Popen[bytes] | None) -> None:
         pass
 
 
+def compute_wake_gate(
+    idle_noise_floor: float,
+    *,
+    min_gate: float = 0.0005,
+    max_gate: float = 0.0026,
+) -> float:
+    """Adaptive RMS gate for wake-word speech onset.
+
+    Drops low in quiet rooms/headsets for soft speech sensitivity, while rising in noisier
+    rooms so steady fan/ambient hum never keeps the Vosk hangover open.
+    """
+    lo = max(0.0002, float(min_gate))
+    hi = max(lo, float(max_gate))
+    return max(lo, min(hi, float(idle_noise_floor) * 1.4))
+
+
+def order_wake_recognizers(
+    recs: dict[str, Any],
+    preferred_langs: list[str] | None = None,
+) -> list[tuple[str, Any]]:
+    """Order language wake recognizers so the user's most frequent languages check first."""
+    ordered: list[tuple[str, Any]] = []
+    seen: set[str] = set()
+    for lang in (preferred_langs or []):
+        code = str(lang or "").strip().lower()[:2]
+        if code in recs and code not in seen:
+            ordered.append((code, recs[code]))
+            seen.add(code)
+    for code, rec in recs.items():
+        if code not in seen:
+            ordered.append((code, rec))
+            seen.add(code)
+    return ordered
+
+
+def pick_best_wake_match(
+    candidates: list[tuple[str, str, float, bool]],
+) -> tuple[str, str, float, bool] | None:
+    """Select the strongest wake match across EN/DE/IT recognizers.
+
+    Full greeting+target phrases (`detect_wake_phrase(txt) == True`, e.g. 'ciao agente',
+    'hallo agent', 'hey agent') always outrank bare single-word target hits ('agent'),
+    and ties break by highest recognizer confidence so English never shadows Italian/German.
+    """
+    if not candidates:
+        return None
+    return max(
+        candidates,
+        key=lambda item: (
+            1 if detect_wake_phrase(item[1]) else 0,
+            round(float(item[2] or 0.0), 4),
+            0 if item[3] else 1,
+        ),
+    )
+
+
+def is_audio_stream_stalled(
+    last_data_at: float,
+    now_mono: float,
+    timeout_s: float = STREAM_STALL_TIMEOUT_S,
+) -> bool:
+    """Return True when an open ffmpeg/PipeWire capture stream has delivered 0 bytes for >= timeout_s."""
+    if last_data_at <= 0.0:
+        return False
+    return (now_mono - last_data_at) >= max(0.5, float(timeout_s))
+
+
+def build_whisper_transcribe_kwargs(
+    mic_source: str,
+    profile: dict[str, Any],
+    *,
+    beam_size: int = 5,
+    vad_filter: bool = True,
+    language: str | None = None,
+) -> dict[str, Any]:
+    """Build adaptive Faster-Whisper decode kwargs from learned per-mic VAD and user vocabulary."""
+    tuning = qa_memory.get_whisper_tuning(mic_source, profile)
+    prompt = qa_memory.build_whisper_prompt(profile)
+    kwargs: dict[str, Any] = {
+        "beam_size": int(beam_size),
+        "best_of": int(beam_size),
+        "temperature": (0.0, 0.2),
+        "vad_filter": bool(vad_filter),
+        "condition_on_previous_text": False,
+        "no_speech_threshold": float(tuning["no_speech_threshold"]),
+        "initial_prompt": prompt,
+        "language": language,
+    }
+    if vad_filter:
+        kwargs["vad_parameters"] = {
+            "threshold": float(tuning["vad_threshold"]),
+            "min_speech_duration_ms": int(tuning["min_speech_duration_ms"]),
+            "min_silence_duration_ms": int(tuning["min_silence_duration_ms"]),
+            "speech_pad_ms": int(tuning["speech_pad_ms"]),
+        }
+    hotwords = str(tuning.get("hotwords") or "").strip()
+    if hotwords:
+        kwargs["hotwords"] = hotwords
+    return kwargs
+
+
 def boost_chunk_for_vosk(samples_f32: Any, rms: float, prev_gain: float) -> tuple[bytes, float]:
-    """Smoothly boost quiet headset speech toward -21 dBFS (0.085 RMS) for Kaldi/Vosk."""
+    """Fast-attack, peak-safe AGC that lifts soft headset/distant speech toward -17 dBFS (0.14 RMS) for Kaldi/Vosk."""
     import numpy as np
 
-    if rms >= 0.0014:
-        target = min(7.0, max(1.0, 0.085 / max(rms, 1e-4)))
-        gain = 0.55 * prev_gain + 0.45 * target
+    if rms >= 0.0004:
+        target = min(24.0, max(1.0, 0.14 / max(rms, 1e-4)))
+        alpha = 0.85 if target > prev_gain else 0.35
+        gain = (1.0 - alpha) * prev_gain + alpha * target
+        peak = float(np.max(np.abs(samples_f32))) if len(samples_f32) > 0 else 0.0
+        if peak > 1e-4:
+            # Cap gain before plosive clipping while keeping soft speech fully amplified.
+            gain = min(gain, max(1.0, 0.92 / peak))
     else:
-        gain = max(1.0, prev_gain * 0.92)
+        gain = max(1.0, prev_gain * 0.90)
     boosted = np.clip(samples_f32 * gain, -0.98, 0.98)
     return (boosted * 32767.0).astype(np.int16).tobytes(), gain
 
@@ -799,10 +1299,16 @@ def start_ffmpeg(source: str) -> subprocess.Popen[bytes]:
             "-hide_banner",
             "-loglevel",
             "error",
+            "-fflags",
+            "nobuffer",
             "-f",
             "pulse",
+            "-sample_rate",
+            str(SAMPLE_RATE),
             "-channels",
             "1",
+            "-fragment_size",
+            str(CHUNK_BYTES // 2),
             "-i",
             source,
             "-af",
@@ -881,7 +1387,9 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     reader_thread = threading.Thread(target=stdin_reader, name="qa-voice-stdin", daemon=True)
     reader_thread.start()
 
-    vosk_model = None
+    vosk_models: dict[str, Any] = {}
+    vosk_recs: dict[str, Any] = {}
+    vosk_wake_recs: dict[str, Any] = {}
     vosk_rec = None
     whisper_model = None
     whisper_device = "cpu"
@@ -889,20 +1397,32 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     whisper_lock = threading.Lock()
 
     def load_vosk() -> bool:
-        nonlocal vosk_model, vosk_rec
-        if vosk_model is not None:
+        nonlocal vosk_rec
+        if vosk_recs:
             return True
-        if not VOSK_MODEL_DIR.is_dir():
-            return False
         try:
             from vosk import KaldiRecognizer, Model, SetLogLevel
 
             SetLogLevel(-1)
-            vosk_model = Model(str(VOSK_MODEL_DIR))
-            vosk_rec = KaldiRecognizer(vosk_model, SAMPLE_RATE)
-            return True
+            for lang in VOSK_WAKE_LANGS:
+                lang_dir = VOSK_MODELS_ROOT / lang
+                if not lang_dir.is_dir():
+                    continue
+                try:
+                    m = Model(str(lang_dir))
+                    vosk_models[lang] = m
+                    vosk_recs[lang] = KaldiRecognizer(m, SAMPLE_RATE)
+                    # Dedicated constrained phrase-grammar spotter for ~6x faster, higher-recall wake detection.
+                    w_rec = KaldiRecognizer(m, SAMPLE_RATE, build_wake_grammar(lang))
+                    w_rec.SetWords(True)
+                    w_rec.SetPartialWords(True)
+                    vosk_wake_recs[lang] = w_rec
+                except Exception as exc:
+                    emit({"type": "voice_error", "message": f"Failed to load Vosk {lang.upper()}: {exc}"})
+            vosk_rec = vosk_recs.get("en") or next(iter(vosk_recs.values()), None)
+            return bool(vosk_recs)
         except Exception as exc:
-            emit({"type": "voice_error", "message": f"Failed to load Vosk EN: {exc}"})
+            emit({"type": "voice_error", "message": f"Failed to load Vosk: {exc}"})
             return False
 
     def load_whisper() -> bool:
@@ -944,11 +1464,105 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                 return False
 
     def reset_vosk() -> None:
-        if vosk_rec is not None:
+        for rec in vosk_recs.values():
             try:
-                vosk_rec.Reset()
+                rec.Reset()
             except Exception:
                 pass
+        for rec in vosk_wake_recs.values():
+            try:
+                rec.Reset()
+            except Exception:
+                pass
+
+    def verify_wake_candidate(
+        candidate_text: str,
+        candidate_lang: str,
+        candidate_conf: float,
+        audio_chunks: list[bytes],
+        *,
+        verify_prompt: str | None = None,
+    ) -> tuple[bool, str, str, float | None]:
+        """Stage-2 verification of a fast Vosk grammar wake candidate.
+
+        Combines enrolled speaker verification (neural ONNX first, spectral fallback) with
+        already-warmed CUDA Faster-Whisper (~100ms, max_new_tokens=24) for near-zero false
+        positives across EN/DE/IT. Falls back to speaker-adjusted grammar confidence scoring
+        during initial warmup or on CPU-only systems.
+        """
+        prof = refresh_profile_if_changed()
+        audio_f32 = None
+        clip_peak = 0.0
+        spk_gate: dict[str, Any] = {"enrolled": False, "accepted": True, "similarity": None, "conf_delta": 0.0}
+        if len(audio_chunks) >= 3:
+            raw_audio = b"".join(audio_chunks[-WAKE_VERIFY_RING_CHUNKS:])
+            if len(raw_audio) >= CHUNK_BYTES * 3:
+                try:
+                    pcm_int16 = np.frombuffer(raw_audio, dtype=np.int16)
+                    raw_f32 = pcm_int16.astype(np.float32) / 32768.0
+                    clip_peak = float(np.sqrt(np.mean(raw_f32 * raw_f32)))
+                    audio_f32 = preprocess_audio(raw_f32)
+                    spk_gate = qa_memory.evaluate_wake_speaker_gate(audio_f32, prof, peak_rms=clip_peak)
+                except Exception:
+                    audio_f32 = None
+
+        spk_sim = spk_gate.get("similarity")
+        if spk_gate.get("enrolled") and not spk_gate.get("accepted"):
+            return (False, "", candidate_lang, spk_sim)
+
+        if whisper_model is not None and whisper_device == "cuda" and audio_f32 is not None:
+            try:
+                if whisper_lock.acquire(blocking=False):
+                    verify_lang = candidate_lang if candidate_lang in VOSK_WAKE_LANGS else None
+                    lang_prompt = WAKE_VERIFY_PROMPTS_BY_LANG.get(
+                        verify_lang or "",
+                        verify_prompt or WAKE_VERIFY_PROMPT,
+                    )
+                    verified_txt = ""
+                    det_lang = candidate_lang
+                    try:
+                        for attempt_lang, attempt_prompt in (
+                            (verify_lang, lang_prompt),
+                            (None, verify_prompt or WAKE_VERIFY_PROMPT),
+                        ):
+                            segments, info = whisper_model.transcribe(
+                                audio_f32,
+                                beam_size=1,
+                                best_of=1,
+                                temperature=0.0,
+                                vad_filter=False,
+                                condition_on_previous_text=False,
+                                no_speech_threshold=0.82,
+                                max_new_tokens=24,
+                                initial_prompt=attempt_prompt,
+                                language=attempt_lang,
+                            )
+                            txt_try = " ".join(
+                                seg.text.strip() for seg in segments if seg.text.strip()
+                            ).strip()
+                            lang_try = str(getattr(info, "language", "") or attempt_lang or candidate_lang).strip().lower()
+                            if txt_try and detect_wake_phrase(txt_try):
+                                verified_txt = txt_try
+                                det_lang = lang_try or candidate_lang
+                                break
+                            if attempt_lang is None:
+                                break
+                    finally:
+                        whisper_lock.release()
+                    if verified_txt and detect_wake_phrase(verified_txt):
+                        return (True, verified_txt, det_lang or candidate_lang, spk_sim)
+                    # High-confidence full multi-word Vosk wake phrase + speaker acceptance survives
+                    # ultra-short (<1.1s) clips where Whisper's 30s padding occasionally truncates.
+                    if detect_wake_phrase(candidate_text) and candidate_conf >= 0.85 and spk_gate.get("accepted", True):
+                        return (True, candidate_text, candidate_lang, spk_sim)
+                    return (False, "", candidate_lang, spk_sim)
+            except Exception:
+                pass
+        # Fallback when Whisper CUDA isn't warmed up yet or is busy — never accept bare targets unverified.
+        req_conf = max(0.58, min(0.84, WAKE_GRAMMAR_FALLBACK_AVG_CONF + float(spk_gate.get("conf_delta") or 0.0)))
+        if detect_wake_phrase(candidate_text) and candidate_conf >= req_conf:
+            return (True, candidate_text, candidate_lang, spk_sim)
+        return (False, "", candidate_lang, spk_sim)
 
     # Load Vosk immediately (~0.25s) so "Hey Agent" wake-word capture starts right away;
     # warm up heavy Faster-Whisper (large-v3-turbo CUDA) asynchronously in the background.
@@ -995,13 +1609,46 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     mode = "idle"  # "idle" | "recording"
     record_source = "manual"
     record_chunks: list[bytes] = []
-    preroll: deque[bytes] = deque(maxlen=18)
+    preroll: deque[bytes] = deque(maxlen=WAKE_VERIFY_RING_CHUNKS)
     speech_detected = False
     speech_onset_chunks = 0
     silence_chunks = 0
     noise_floor = 0.004
+    idle_noise_floor = 0.0005
     post_wake_chunks = 0
     idle_hangover = 0
+    wake_active_chunks = 0
+    wake_greeting_seen = False
+    last_wake_reject_at = 0.0
+    last_wake_fp_save_at = 0.0
+    last_partial_verify_at = 0.0
+
+    def record_wake_feedback(
+        *,
+        accepted: bool,
+        vosk_conf: float,
+        rms: float,
+        lang: str,
+        phrase: str,
+        speaker_sim: float | None = None,
+    ) -> None:
+        nonlocal last_wake_fp_save_at
+        prof_cur = refresh_profile_if_changed()
+        qa_memory.record_wake_outcome(
+            mic_source,
+            accepted=accepted,
+            vosk_conf=vosk_conf,
+            rms=rms,
+            lang=lang,
+            phrase=phrase,
+            speaker_sim=speaker_sim,
+            profile=prof_cur,
+        )
+        now_mono = time.monotonic()
+        if accepted or (now_mono - last_wake_fp_save_at) >= 15.0:
+            persist_profile()
+            if not accepted:
+                last_wake_fp_save_at = now_mono
     vosk_agc_gain = 1.0
     vosk_has_Pending = False
     peak_rms = 0.0
@@ -1013,6 +1660,9 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     next_ffmpeg_retry = 0.0
     next_idle_source_probe = 0.0
     cached_idle_source = ""
+    last_audio_data_at = 0.0
+    last_emitted_mic_available: bool | None = None
+    last_emitted_mic_source = ""
     mic_source = resolve_mic_source(allow_bluetooth=False)
     bt_capture_active = False
     bt_audio_gen = 0
@@ -1042,7 +1692,8 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     def ensure_audio_state() -> None:
         nonlocal ffmpeg_proc, pcm_buffer, mic_source, next_ffmpeg_retry
         nonlocal next_idle_source_probe, cached_idle_source
-        nonlocal bt_capture_active, bt_audio_gen
+        nonlocal bt_capture_active, bt_audio_gen, last_audio_data_at
+        nonlocal last_emitted_mic_available, last_emitted_mic_source
         # Keep the mic stream continuously hot during active Live Voice sessions (0ms turn-taking + barge-in)
         # and explicit recording; never grab a Bluetooth mic during background idle wake-word listening.
         if (live_mode and not live_muted) or mode == "recording":
@@ -1062,6 +1713,15 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             else:
                 desired_source = cached_idle_source
             need_mic = bool(desired_source)
+            mic_avail = bool(desired_source)
+            if mic_avail != last_emitted_mic_available or (desired_source or "") != last_emitted_mic_source:
+                last_emitted_mic_available = mic_avail
+                last_emitted_mic_source = desired_source or ""
+                emit({
+                    "type": "mic_status",
+                    "available": mic_avail,
+                    "source": last_emitted_mic_source,
+                })
         else:
             desired_source = ""
             need_mic = False
@@ -1078,14 +1738,17 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     bt_capture_active = True
                 try:
                     ffmpeg_proc = start_ffmpeg(mic_source)
+                    last_audio_data_at = time.monotonic()
                 except Exception as exc:
                     ffmpeg_proc = None
+                    last_audio_data_at = 0.0
                     next_ffmpeg_retry = time.monotonic() + 2.0
                     emit({"type": "voice_error", "message": f"Microphone capture failed: {exc}"})
         else:
             if ffmpeg_proc is not None:
                 stop_ffmpeg(ffmpeg_proc)
                 ffmpeg_proc = None
+                last_audio_data_at = 0.0
                 pcm_buffer.clear()
                 preroll.clear()
                 idle_hangover = 0
@@ -1106,7 +1769,6 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         cur_noise = noise_floor
         cur_mic = mic_source
         prof = refresh_profile_if_changed()
-        dynamic_prompt = qa_memory.build_whisper_prompt(prof)
 
         # Extract Vosk fallback text before resetting.
         vosk_fallback = ""
@@ -1134,6 +1796,8 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         ensure_audio_state()
 
         transcript = ""
+        detected_lang = ""
+        vad_retried = False
         audio_f32 = None
         if raw_audio and len(raw_audio) >= CHUNK_BYTES * 2:
             pcm_int16 = np.frombuffer(raw_audio, dtype=np.int16)
@@ -1142,36 +1806,26 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             if whisper_model is not None:
                 beam = 5 if whisper_device == "cuda" else 3
                 try:
-                    segments, _ = whisper_model.transcribe(
-                        audio_f32,
+                    vad_kwargs = build_whisper_transcribe_kwargs(
+                        cur_mic,
+                        prof,
                         beam_size=beam,
-                        best_of=beam,
-                        temperature=(0.0, 0.2),
                         vad_filter=True,
-                        vad_parameters={
-                            "threshold": 0.35,
-                            "min_speech_duration_ms": 120,
-                            "min_silence_duration_ms": 400,
-                            "speech_pad_ms": 300,
-                        },
-                        condition_on_previous_text=False,
-                        no_speech_threshold=0.65,
-                        initial_prompt=dynamic_prompt,
-                        language="en",
                     )
+                    segments, info = whisper_model.transcribe(audio_f32, **vad_kwargs)
+                    detected_lang = str(getattr(info, "language", "") or "").strip().lower()
                     transcript = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
                     # If gentle VAD filtered out a soft/Bluetooth utterance with clear audio energy, retry once without VAD.
                     if not transcript and cur_peak >= 0.015 and len(audio_f32) >= int(SAMPLE_RATE * 0.4):
-                        segments, _ = whisper_model.transcribe(
-                            audio_f32,
+                        vad_retried = True
+                        retry_kwargs = build_whisper_transcribe_kwargs(
+                            cur_mic,
+                            prof,
                             beam_size=beam,
-                            temperature=(0.0, 0.2),
                             vad_filter=False,
-                            condition_on_previous_text=False,
-                            no_speech_threshold=0.65,
-                            initial_prompt=dynamic_prompt,
-                            language="en",
                         )
+                        segments, info = whisper_model.transcribe(audio_f32, **retry_kwargs)
+                        detected_lang = str(getattr(info, "language", "") or "").strip().lower()
                         transcript = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
                 except Exception:
                     transcript = vosk_fallback
@@ -1185,6 +1839,14 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         cleaned = qa_memory.apply_corrections(cleaned, prof)
 
         if is_whisper_hallucination(cleaned, cur_peak):
+            qa_memory.record_transcription_outcome(
+                cur_mic,
+                vad_retried=vad_retried,
+                empty=True,
+                lang=detected_lang,
+                profile=prof,
+            )
+            persist_profile()
             if live_mode and not live_muted and not tts_active:
                 mode = "recording"
                 record_source = "live"
@@ -1200,24 +1862,45 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             ensure_audio_state()
             return
 
-        # Reject ultra-quiet distant non-speaker hallucinations once speaker profile is enrolled.
-        sim = qa_memory.speaker_similarity(audio_f32, prof) if audio_f32 is not None else None
-        if sim is not None and sim < 0.42 and cur_peak < 0.022 and cur_source == "wake":
+        # Reject quiet/distant non-speaker hallucinations once speaker profile is enrolled.
+        spk_gate = (
+            qa_memory.evaluate_wake_speaker_gate(audio_f32, prof, peak_rms=cur_peak)
+            if audio_f32 is not None
+            else {"enrolled": False, "accepted": True, "similarity": None}
+        )
+        sim = spk_gate.get("similarity")
+        if cur_source == "wake" and spk_gate.get("enrolled") and not spk_gate.get("accepted"):
+            record_wake_feedback(
+                accepted=False,
+                vosk_conf=0.0,
+                rms=cur_peak,
+                lang=detected_lang,
+                phrase="",
+                speaker_sim=sim,
+            )
             emit({"type": "listening_stopped", "reason": "empty"})
             ensure_audio_state()
             return
 
-        emit({"type": "transcript", "text": cleaned, "source": cur_source})
+        emit({"type": "transcript", "text": cleaned, "source": cur_source, "language": detected_lang})
 
-        # Learn per-mic acoustics + speaker timbre from confirmed speech.
+        # Learn per-mic acoustics, VAD tuning, and speaker timbre from confirmed speech.
+        qa_memory.record_transcription_outcome(
+            cur_mic,
+            vad_retried=vad_retried,
+            empty=False,
+            lang=detected_lang,
+            profile=prof,
+        )
         qa_memory.record_mic_sample(cur_mic, cur_noise, cur_peak, prof)
         if audio_f32 is not None and cur_peak >= 0.015:
             qa_memory.update_speaker_profile(audio_f32, prof)
 
-        # Spoken self-correction ("No, I meant open Dolphin") teaches the profile automatically.
+        # Spoken self-correction ("No, I meant open Dolphin") teaches the profile and relabels the last clip.
         spoken_fix = qa_memory.extract_spoken_correction(cleaned)
         if spoken_fix and last_emitted_text and (time.monotonic() - last_emitted_at) <= 60.0:
             learned = qa_memory.learn_correction(last_emitted_text, spoken_fix, prof)
+            qa_memory.update_last_sample_transcript(spoken_fix, expected_text=last_emitted_text)
             persist_profile()
             cleaned = qa_memory.apply_corrections(spoken_fix, prof)
             if learned:
@@ -1225,6 +1908,15 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                 emit({"type": "learned", "message": f'Learned: "{wrong_s}" → "{right_s}"'})
         else:
             qa_memory.record_vocabulary(cleaned, prof, weight=1)
+            if audio_f32 is not None and cur_peak >= 0.012:
+                qa_memory.save_training_sample(
+                    audio_f32,
+                    cleaned,
+                    lang=detected_lang,
+                    source=cur_source,
+                    speaker_sim=sim,
+                    profile=prof,
+                )
             persist_profile()
 
         classified = classify_voice_action(cleaned)
@@ -1242,12 +1934,13 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                 "type": "utterance",
                 "text": classified["text"],
                 "source": cur_source,
+                "language": detected_lang,
             })
         ensure_audio_state()
 
     def handle_command(cmd_obj: dict[str, Any]) -> None:
         nonlocal wake_enabled, wake_muted, live_mode, live_muted, tts_active, barge_in_chunks
-        nonlocal mode, record_source, record_chunks
+        nonlocal mode, record_source, record_chunks, vosk_rec
         nonlocal speech_detected, speech_onset_chunks, silence_chunks, noise_floor
         nonlocal post_wake_chunks, peak_rms, last_partial, finish_requested
 
@@ -1255,6 +1948,9 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         if cmd == "listen":
             if live_mode and live_muted:
                 return
+            pref_lang = str(cmd_obj.get("lang") or "").strip().lower()[:2]
+            if pref_lang in vosk_recs:
+                vosk_rec = vosk_recs[pref_lang]
             reset_vosk()
             mode = "recording"
             record_source = str(cmd_obj.get("source") or ("live" if live_mode else "manual"))
@@ -1343,8 +2039,10 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         "type": "ready",
         "wake_enabled": wake_enabled,
         "vosk_ready": vosk_ready,
+        "vosk_languages": sorted(vosk_recs.keys()),
         "whisper_ready": whisper_ready,
         "whisper_model": whisper_model_name,
+        "whisper_finetuned": whisper_model_name == WHISPER_FINETUNED_DIR.name,
         "whisper_device": whisper_device,
     })
     ensure_audio_state()
@@ -1392,16 +2090,27 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                 continue
 
             if not ready:
+                if is_audio_stream_stalled(last_audio_data_at, time.monotonic()):
+                    stop_ffmpeg(ffmpeg_proc)
+                    ffmpeg_proc = None
+                    last_audio_data_at = 0.0
+                    cached_idle_source = ""
+                    next_idle_source_probe = 0.0
+                    pcm_buffer.clear()
                 continue
 
             data = os.read(ffmpeg_proc.stdout.fileno(), CHUNK_BYTES * 2)
             if not data:
                 stop_ffmpeg(ffmpeg_proc)
                 ffmpeg_proc = None
+                last_audio_data_at = 0.0
+                cached_idle_source = ""
+                next_idle_source_probe = 0.0
                 consecutive_ffmpeg_failures += 1
                 next_ffmpeg_retry = time.monotonic() + 1.0
                 continue
 
+            last_audio_data_at = time.monotonic()
             consecutive_ffmpeg_failures = 0
             pcm_buffer.extend(data)
 
@@ -1458,76 +2167,315 @@ def run_daemon(initial_wake_enabled: bool) -> int:
 
                     if not (wake_enabled and not wake_muted and not live_mode):
                         break
-                    if vosk_rec is None:
+                    active_wake_recs = vosk_wake_recs or vosk_recs
+                    if not active_wake_recs:
                         continue
 
-                    # Adaptive low-threshold gate (0.0014 handles quiet boomless headset mics like WH-1000XM6)
-                    # followed by 18 chunks (1.8s) of real trailing silence fed into Kaldi so right-context
-                    # lookahead decodes the end of "Agent", then FinalResult() + Reset() so stale background
-                    # words can NEVER corrupt the next wake phrase!
-                    if rms >= 0.0014:
-                        idle_hangover = 18
+                    # Adaptive low-threshold gate calibrated per microphone with 400ms pre-onset preroll,
+                    # real audio preserved through trailing hangover, preferred-language recognizer ordering,
+                    # and fast constrained-grammar Vosk spotters + speaker-gated CUDA Whisper confirmation.
+                    prof_idle = refresh_profile_if_changed()
+                    cuda_verifier_ready = whisper_model is not None and whisper_device == "cuda"
+                    adaptive_wake = qa_memory.get_adaptive_wake_params(
+                        mic_source,
+                        prof_idle,
+                        cuda_verifier_ready=cuda_verifier_ready,
+                    )
+                    wake_gate = compute_wake_gate(
+                        idle_noise_floor,
+                        min_gate=adaptive_wake["min_wake_gate"],
+                        max_gate=adaptive_wake["max_wake_gate"],
+                    )
+                    wake_min_word_conf = float(adaptive_wake["min_word_conf"])
+                    wake_min_avg_conf = float(adaptive_wake["min_avg_conf"])
+                    ordered_wake_recs = order_wake_recognizers(
+                        active_wake_recs,
+                        adaptive_wake["preferred_langs"],
+                    )
+                    wake_verify_prompt = str(adaptive_wake["verify_prompt"] or WAKE_VERIFY_PROMPT)
+                    onset_chunks: list[bytes] = []
+                    if rms >= wake_gate:
+                        if not vosk_has_Pending:
+                            # Inject up to WAKE_PREROLL_ONSET_CHUNKS of pre-onset audio (excluding current chunk).
+                            pre_list = list(preroll)[:-1][-WAKE_PREROLL_ONSET_CHUNKS:]
+                            for pre_raw in pre_list:
+                                pre_samples = np.frombuffer(pre_raw, dtype=np.int16).astype(np.float32) / 32768.0
+                                pre_rms = float(np.sqrt(np.mean(pre_samples * pre_samples)))
+                                pre_boosted, vosk_agc_gain = boost_chunk_for_vosk(
+                                    pre_samples, max(pre_rms, 0.0008), vosk_agc_gain
+                                )
+                                onset_chunks.append(pre_boosted)
+                            wake_active_chunks = 0
+                            wake_greeting_seen = False
+                        idle_hangover = (
+                            WAKE_GREETING_HANGOVER_CHUNKS if wake_greeting_seen else WAKE_HANGOVER_CHUNKS
+                        )
                         vosk_has_Pending = True
+                        wake_active_chunks += 1
+                        # Prevent sustained background noise (e.g. a fan turning on) from latching the gate open.
+                        if wake_active_chunks >= 25 and not wake_greeting_seen:
+                            idle_noise_floor = max(0.0004, min(0.004, idle_noise_floor * 0.96 + rms * 0.04))
                         vosk_chunk, vosk_agc_gain = boost_chunk_for_vosk(samples, rms, vosk_agc_gain)
                     elif idle_hangover > 0:
+                        idle_noise_floor = max(0.0004, min(0.004, idle_noise_floor * 0.96 + rms * 0.04))
                         idle_hangover -= 1
-                        vosk_agc_gain = max(1.0, vosk_agc_gain * 0.92)
-                        vosk_chunk = b"\x00\x00" * CHUNK_SAMPLES
+                        # Feed real gently-scaled audio during hangover so quiet trailing consonants aren't chopped.
+                        vosk_chunk, vosk_agc_gain = boost_chunk_for_vosk(samples, max(rms, 0.0006), vosk_agc_gain)
                     else:
+                        idle_noise_floor = max(0.0004, min(0.004, idle_noise_floor * 0.96 + rms * 0.04))
                         if vosk_has_Pending:
+                            verify_window_len = min(
+                                WAKE_VERIFY_RING_CHUNKS,
+                                max(10, wake_active_chunks + WAKE_PREROLL_ONSET_CHUNKS + 4),
+                            )
                             vosk_has_Pending = False
+                            wake_active_chunks = 0
+                            wake_greeting_seen = False
                             vosk_agc_gain = 1.0
-                            try:
-                                f_obj = json.loads(vosk_rec.FinalResult() or "{}")
-                                f_txt = str(f_obj.get("text") or "").strip()
-                            except Exception:
-                                f_txt = ""
+                            matched_txt = ""
+                            matched_lang = ""
+                            matched_conf = 0.0
+                            flush_candidates: list[tuple[str, str, float, bool]] = []
+                            for lang_code, rec in ordered_wake_recs:
+                                try:
+                                    f_obj = json.loads(rec.FinalResult() or "{}")
+                                except Exception:
+                                    f_obj = {}
+                                hit = (
+                                    extract_grammar_wake_match(
+                                        f_obj,
+                                        is_partial=False,
+                                        min_word_conf=wake_min_word_conf,
+                                        min_avg_conf=wake_min_avg_conf,
+                                        allow_bare_target=cuda_verifier_ready,
+                                    )
+                                    if active_wake_recs is vosk_wake_recs
+                                    else (
+                                        (str(f_obj.get("text") or "").strip(), 1.0)
+                                        if detect_wake_phrase(str(f_obj.get("text") or "").strip())
+                                        else None
+                                    )
+                                )
+                                if hit is not None:
+                                    flush_candidates.append((lang_code, hit[0], hit[1], False))
+                            best_flush = pick_best_wake_match(flush_candidates)
+                            if best_flush is not None:
+                                matched_lang, matched_txt, matched_conf, _ = best_flush
                             reset_vosk()
-                            if f_txt and detect_wake_phrase(f_txt) and not is_antigravity_in_use():
-                                remainder = strip_wake_phrase(f_txt)
-                                idle_hangover = 0
-                                preroll.clear()
-                                wake_muted = True
-                                ensure_audio_state()
-                                emit({"type": "wake_live", "wake_text": f_txt, "remainder": remainder})
+                            if matched_txt and (time.monotonic() - last_wake_reject_at) >= WAKE_VERIFY_COOLDOWN_S:
+                                verify_audio = list(preroll)[-verify_window_len:]
+                                verified_ok, verified_txt, verified_lang, verified_sim = (
+                                    verify_wake_candidate(
+                                        matched_txt,
+                                        matched_lang,
+                                        matched_conf,
+                                        verify_audio,
+                                        verify_prompt=wake_verify_prompt,
+                                    )
+                                    if active_wake_recs is vosk_wake_recs
+                                    else (True, matched_txt, matched_lang, None)
+                                )
+                                if not verified_ok:
+                                    record_wake_feedback(
+                                        accepted=False,
+                                        vosk_conf=matched_conf,
+                                        rms=rms,
+                                        lang=matched_lang,
+                                        phrase=matched_txt,
+                                        speaker_sim=verified_sim,
+                                    )
+                                    last_wake_reject_at = time.monotonic()
+                                    preroll.clear()
+                                elif not is_antigravity_in_use():
+                                    record_wake_feedback(
+                                        accepted=True,
+                                        vosk_conf=matched_conf,
+                                        rms=rms,
+                                        lang=verified_lang,
+                                        phrase=verified_txt,
+                                        speaker_sim=verified_sim,
+                                    )
+                                    remainder = strip_wake_phrase(verified_txt)
+                                    if verified_lang in vosk_recs:
+                                        vosk_rec = vosk_recs[verified_lang]
+                                    idle_hangover = 0
+                                    preroll.clear()
+                                    wake_muted = True
+                                    ensure_audio_state()
+                                    emit({
+                                        "type": "wake_live",
+                                        "wake_text": verified_txt,
+                                        "wake_lang": verified_lang,
+                                        "remainder": remainder,
+                                    })
                         continue
 
-                    accepted = vosk_rec.AcceptWaveform(vosk_chunk)
-                    if accepted:
-                        obj = json.loads(vosk_rec.Result() or "{}")
-                        txt = str(obj.get("text") or "").strip()
-                        if idle_hangover == 0:
-                            vosk_has_Pending = False
-                            reset_vosk()
-                    else:
-                        obj = json.loads(vosk_rec.PartialResult() or "{}")
-                        txt = str(obj.get("partial") or "").strip()
-                        if idle_hangover == 0 and vosk_has_Pending:
-                            vosk_has_Pending = False
+                    matched_txt = ""
+                    matched_lang = ""
+                    matched_conf = 0.0
+                    matched_is_partial = False
+                    all_accepted = True
+                    using_grammar = active_wake_recs is vosk_wake_recs
+                    chunk_candidates: list[tuple[str, str, float, bool]] = []
+                    for lang_code, rec in ordered_wake_recs:
+                        for pre_chunk in onset_chunks:
+                            rec.AcceptWaveform(pre_chunk)
+                        accepted = rec.AcceptWaveform(vosk_chunk)
+                        if not accepted:
+                            all_accepted = False
                             try:
-                                f_obj = json.loads(vosk_rec.FinalResult() or "{}")
-                                f_txt = str(f_obj.get("text") or "").strip()
-                                if f_txt:
-                                    txt = f_txt
+                                obj = json.loads(rec.PartialResult() or "{}")
                             except Exception:
-                                pass
-                            reset_vosk()
+                                obj = {}
+                            cand_raw = str(obj.get("partial") or "").strip()
+                        else:
+                            try:
+                                obj = json.loads(rec.Result() or "{}")
+                            except Exception:
+                                obj = {}
+                            cand_raw = str(obj.get("text") or "").strip()
+                        if cand_raw:
+                            hit = (
+                                extract_grammar_wake_match(
+                                    obj,
+                                    is_partial=not accepted,
+                                    min_word_conf=wake_min_word_conf,
+                                    min_avg_conf=wake_min_avg_conf,
+                                    allow_bare_target=(cuda_verifier_ready and accepted),
+                                )
+                                if using_grammar
+                                else (
+                                    (cand_raw, 1.0)
+                                    if detect_wake_phrase(cand_raw)
+                                    else None
+                                )
+                            )
+                            if hit is not None:
+                                chunk_candidates.append((lang_code, hit[0], hit[1], not accepted))
+                                continue
+                            cand_clean = " ".join(t for t in cand_raw.split() if t.lower() != "[unk]")
+                            if not wake_greeting_seen and cand_clean and WAKE_GREETING_PREFIX_RE.search(cand_clean):
+                                wake_greeting_seen = True
+                                if idle_hangover > WAKE_GREETING_HANGOVER_CHUNKS:
+                                    idle_hangover = WAKE_GREETING_HANGOVER_CHUNKS
+                    best_chunk = pick_best_wake_match(chunk_candidates)
+                    if best_chunk is not None:
+                        matched_lang, matched_txt, matched_conf, matched_is_partial = best_chunk
 
-                    if txt and detect_wake_phrase(txt):
-                        if is_antigravity_in_use():
+                    if not matched_txt and vosk_has_Pending and (
+                        idle_hangover == 0 or wake_active_chunks >= WAKE_MAX_ACTIVE_CHUNKS
+                    ):
+                        vosk_has_Pending = False
+                        wake_active_chunks = 0
+                        wake_greeting_seen = False
+                        if not all_accepted:
+                            end_candidates: list[tuple[str, str, float, bool]] = []
+                            for lang_code, rec in ordered_wake_recs:
+                                try:
+                                    f_obj = json.loads(rec.FinalResult() or "{}")
+                                except Exception:
+                                    f_obj = {}
+                                hit = (
+                                    extract_grammar_wake_match(
+                                        f_obj,
+                                        is_partial=False,
+                                        min_word_conf=wake_min_word_conf,
+                                        min_avg_conf=wake_min_avg_conf,
+                                        allow_bare_target=cuda_verifier_ready,
+                                    )
+                                    if using_grammar
+                                    else (
+                                        (str(f_obj.get("text") or "").strip(), 1.0)
+                                        if detect_wake_phrase(str(f_obj.get("text") or "").strip())
+                                        else None
+                                    )
+                                )
+                                if hit is not None:
+                                    end_candidates.append((lang_code, hit[0], hit[1], False))
+                            best_end = pick_best_wake_match(end_candidates)
+                            if best_end is not None:
+                                matched_lang, matched_txt, matched_conf, matched_is_partial = best_end
+                        reset_vosk()
+
+                    if matched_txt:
+                        now_mono = time.monotonic()
+                        if matched_is_partial:
+                            if (now_mono - last_partial_verify_at) < WAKE_PARTIAL_VERIFY_INTERVAL_S or (now_mono - last_wake_reject_at) < WAKE_VERIFY_COOLDOWN_S:
+                                continue
+                        elif (now_mono - last_wake_reject_at) < WAKE_VERIFY_COOLDOWN_S:
                             vosk_has_Pending = False
+                            wake_active_chunks = 0
+                            wake_greeting_seen = False
                             reset_vosk()
+                            continue
+                        verify_window_len = min(
+                            WAKE_VERIFY_RING_CHUNKS,
+                            max(10, wake_active_chunks + WAKE_PREROLL_ONSET_CHUNKS + 4),
+                        )
+                        verify_audio = list(preroll)[-verify_window_len:]
+                        verified_ok, verified_txt, verified_lang, verified_sim = (
+                            verify_wake_candidate(
+                                matched_txt,
+                                matched_lang,
+                                matched_conf,
+                                verify_audio,
+                                verify_prompt=wake_verify_prompt,
+                            )
+                            if using_grammar
+                            else (True, matched_txt, matched_lang, None)
+                        )
+                        if not verified_ok:
+                            if matched_is_partial:
+                                # Keep preroll and Vosk state intact so an in-progress wake phrase
+                                # ("Hey Ag...") can still complete and pass on FinalResult.
+                                last_partial_verify_at = time.monotonic()
+                                continue
+                            record_wake_feedback(
+                                accepted=False,
+                                vosk_conf=matched_conf,
+                                rms=rms,
+                                lang=matched_lang,
+                                phrase=matched_txt,
+                                speaker_sim=verified_sim,
+                            )
+                            vosk_has_Pending = False
+                            wake_active_chunks = 0
+                            wake_greeting_seen = False
+                            vosk_agc_gain = 1.0
+                            idle_hangover = 0
+                            reset_vosk()
+                            last_wake_reject_at = time.monotonic()
                             preroll.clear()
                             continue
-                        remainder = strip_wake_phrase(txt)
                         vosk_has_Pending = False
+                        wake_active_chunks = 0
+                        wake_greeting_seen = False
                         vosk_agc_gain = 1.0
                         idle_hangover = 0
                         reset_vosk()
+                        if is_antigravity_in_use():
+                            preroll.clear()
+                            continue
+                        record_wake_feedback(
+                            accepted=True,
+                            vosk_conf=matched_conf,
+                            rms=rms,
+                            lang=verified_lang,
+                            phrase=verified_txt,
+                            speaker_sim=verified_sim,
+                        )
+                        remainder = strip_wake_phrase(verified_txt)
+                        if verified_lang in vosk_recs:
+                            vosk_rec = vosk_recs[verified_lang]
                         preroll.clear()
                         wake_muted = True
                         ensure_audio_state()
-                        emit({"type": "wake_live", "wake_text": txt, "remainder": remainder})
+                        emit({
+                            "type": "wake_live",
+                            "wake_text": verified_txt,
+                            "wake_lang": verified_lang,
+                            "remainder": remainder,
+                        })
                         break
                 else:
                     preroll.append(chunk)
@@ -1616,14 +2564,91 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     return 0
 
 
-def main() -> int:
+def process_learn_correction(
+    heard: str,
+    intended: str,
+    *,
+    expected_text: str | None = None,
+    profile_path: Path | None = None,
+    samples_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Learn a speech correction, relabel the matching saved audio clip, and persist the profile."""
+    path = profile_path if profile_path is not None else qa_memory.default_profile_path()
+    sdir = samples_dir if samples_dir is not None else qa_memory.default_samples_dir()
+    prof = qa_memory.load_profile(path)
+    heard_clean = (heard or "").strip()
+    intended_clean = (intended or "").strip()
+    expected_clean = (expected_text if expected_text is not None else heard_clean).strip()
+    learned = qa_memory.learn_correction(heard_clean, intended_clean, prof)
+    relabelled = qa_memory.update_last_sample_transcript(
+        intended_clean,
+        expected_text=expected_clean or None,
+        samples_dir=sdir,
+    )
+    qa_memory.save_profile(prof, path)
+    return {
+        "ok": True,
+        "heard": heard_clean,
+        "intended": intended_clean,
+        "expected_text": expected_clean,
+        "learned": learned,
+        "relabelled": relabelled,
+        "stats": qa_memory.profile_stats(prof),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Quick Agent local voice daemon")
     parser.add_argument("--daemon", action="store_true", help="Run persistent JSONL voice daemon")
     parser.add_argument("--wake-enabled", default="true", help="Initial wake-word state (true/false)")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--learn-correction",
+        nargs="+",
+        metavar="TEXT",
+        help="Learn a speech correction: either HEARD INTENDED, or INTENDED paired with --expected-text HEARD",
+    )
+    parser.add_argument(
+        "--expected-text",
+        default=None,
+        metavar="TEXT",
+        help="Expected original transcript of the saved audio clip to relabel (also supplies HEARD when --learn-correction has 1 argument)",
+    )
+    parser.add_argument("--profile-file", default="", help="Override voice_profile.json path")
+    parser.add_argument("--samples-dir", default="", help="Override voice_samples directory path")
+    args = parser.parse_args(argv)
+
+    if args.learn_correction is not None:
+        if len(args.learn_correction) == 2:
+            heard, intended = args.learn_correction[0], args.learn_correction[1]
+            expected = args.expected_text if args.expected_text is not None else heard
+        elif len(args.learn_correction) == 1:
+            if not (args.expected_text or "").strip():
+                parser.error("--learn-correction with 1 argument requires --expected-text.")
+            heard = args.expected_text
+            intended = args.learn_correction[0]
+            expected = args.expected_text
+        else:
+            parser.error(
+                "--learn-correction accepts 1 argument (INTENDED, with --expected-text) or 2 arguments (HEARD INTENDED)."
+            )
+
+        path = Path(args.profile_file).expanduser() if args.profile_file else None
+        sdir = Path(args.samples_dir).expanduser() if args.samples_dir else None
+        result = process_learn_correction(
+            heard,
+            intended,
+            expected_text=expected,
+            profile_path=path,
+            samples_dir=sdir,
+        )
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+
+    if args.expected_text is not None:
+        parser.error("--expected-text requires --learn-correction.")
 
     if not args.daemon:
-        parser.error("Use --daemon to start the voice daemon.")
+        parser.error("Use --daemon to start the voice daemon or --learn-correction to process a speech correction.")
     return run_daemon(_parse_bool(args.wake_enabled))
 
 

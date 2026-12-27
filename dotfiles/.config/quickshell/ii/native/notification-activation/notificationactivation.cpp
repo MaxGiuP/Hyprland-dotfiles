@@ -1,3 +1,4 @@
+#include <QDateTime>
 #include "notificationactivation.hpp"
 
 #include <QDBusConnection>
@@ -376,6 +377,10 @@ bool NotificationActivation::invokeAction(
 
 QString NotificationActivation::grantHyprlandActivation(int seconds) {
     const int clampedSeconds = qBound(1, seconds, 10);
+    // Seed from wall-clock time so tokens never repeat across shell restarts
+    // (the compositor-side Lua state outlives this process).
+    if (this->nextGrantId == 0)
+        this->nextGrantId = static_cast<quint64>(QDateTime::currentMSecsSinceEpoch());
     const QString token = QString::number(++this->nextGrantId);
     const QByteArray command = QStringLiteral(
         "/eval if _G.notification_activation_grant then _G.notification_activation_grant(%1, \"%2\") end"

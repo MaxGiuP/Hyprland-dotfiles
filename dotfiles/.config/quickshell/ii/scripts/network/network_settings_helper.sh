@@ -20,7 +20,7 @@ unescape_nm() {
 emit_card() {
     local dev="$1"
     local query_dev
-    local type state connection hwaddr ip gateway dns
+    local type state connection hwaddr ip gateway dns ip6 speed duplex carrier mtu driver
 
     query_dev="$(unescape_nm "$dev")"
     type="$(nmcli -g GENERAL.TYPE device show "$query_dev" 2>/dev/null | head -1 || true)"
@@ -31,8 +31,20 @@ emit_card() {
     ip="${ip%%/*}"
     gateway="$(nmcli -g IP4.GATEWAY device show "$query_dev" 2>/dev/null | head -1 || true)"
     dns="$(nmcli -g IP4.DNS device show "$query_dev" 2>/dev/null | paste -sd ', ' - || true)"
+    ip6="$(nmcli -g IP6.ADDRESS device show "$query_dev" 2>/dev/null | grep -v '^fe80:' | head -1 || true)"
+    if [[ -z "$ip6" ]]; then
+        ip6="$(nmcli -g IP6.ADDRESS device show "$query_dev" 2>/dev/null | head -1 || true)"
+    fi
+    ip6="${ip6%%/*}"
+    speed="$(cat "/sys/class/net/${query_dev}/speed" 2>/dev/null || true)"
+    [[ "$speed" =~ ^[0-9]+$ ]] || speed=""
+    duplex="$(cat "/sys/class/net/${query_dev}/duplex" 2>/dev/null || true)"
+    carrier="$(cat "/sys/class/net/${query_dev}/carrier" 2>/dev/null || true)"
+    mtu="$(nmcli -g GENERAL.MTU device show "$query_dev" 2>/dev/null | head -1 || cat "/sys/class/net/${query_dev}/mtu" 2>/dev/null || true)"
+    driver="$(basename "$(readlink -f "/sys/class/net/${query_dev}/device/driver" 2>/dev/null)" 2>/dev/null || true)"
+    [[ "$driver" == "driver" ]] && driver=""
 
-    printf 'CARD\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    printf 'CARD\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$(sanitize "$(unescape_nm "$dev")")" \
         "$(sanitize "$type")" \
         "$(sanitize "$state")" \
@@ -40,7 +52,13 @@ emit_card() {
         "$(sanitize "$(unescape_nm "$hwaddr")")" \
         "$(sanitize "$ip")" \
         "$(sanitize "$gateway")" \
-        "$(sanitize "$dns")"
+        "$(sanitize "$dns")" \
+        "$(sanitize "$(unescape_nm "$ip6")")" \
+        "$(sanitize "$speed")" \
+        "$(sanitize "$duplex")" \
+        "$(sanitize "$carrier")" \
+        "$(sanitize "$mtu")" \
+        "$(sanitize "$driver")"
 }
 
 emit_wifi_record() {
@@ -243,6 +261,23 @@ activate_connection() {
     "${cmd[@]}"
 }
 
+renew_device() {
+    local dev="${1-}"
+    local conn
+    conn="$(nmcli -g GENERAL.CONNECTION device show "$dev" 2>/dev/null | head -1 || true)"
+    if [[ -n "$conn" && "$conn" != "--" ]]; then
+        nmcli connection up "$conn"
+    else
+        nmcli device connect "$dev"
+    fi
+}
+
+set_autoconnect() {
+    local uuid="${1-}"
+    local enabled="${2-yes}"
+    nmcli connection modify uuid "$uuid" connection.autoconnect "$enabled"
+}
+
 main() {
     local mode="${1-}"
     shift || true
@@ -255,6 +290,8 @@ main() {
         connect-wifi) connect_wifi "${1-}" "${2-}" "${3-}" "${4-}" ;;
         disconnect-device) disconnect_device "${1-}" ;;
         connect-device) connect_device "${1-}" ;;
+        renew-device) renew_device "${1-}" ;;
+        set-autoconnect) set_autoconnect "${1-}" "${2-}" ;;
         assign-connection) assign_connection "${1-}" "${2-}" ;;
         activate-connection) activate_connection "${1-}" "${2-}" ;;
         *)

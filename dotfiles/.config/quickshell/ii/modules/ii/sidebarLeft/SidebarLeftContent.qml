@@ -376,7 +376,7 @@ Item {
                     visible: QuickAgent.liveVoiceActive && (root.currentSurface !== "agent" || root.currentSubpage !== "" || root.quickToolsOpen)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    implicitHeight: 38
+                    implicitHeight: 40
                     color: Appearance.colors.colTertiaryContainer
 
                     RowLayout {
@@ -416,7 +416,7 @@ Item {
                                 StyledText {
                                     text: QuickAgent.liveCallDurationText
                                     font.family: Appearance.font.family.monospace
-                                    font.pixelSize: Appearance.font.pixelSize.smallest ?? 10
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.Bold
                                     color: Appearance.colors.colOnTertiaryContainer
                                 }
@@ -431,10 +431,29 @@ Item {
                                             : (QuickAgent.lastTranscribedText.length > 0
                                                 ? QuickAgent.lastTranscribedText
                                                 : Translation.tr("Gemini 4 Live active · Tap to view")))
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.Medium
                                     color: Appearance.colors.colOnTertiaryContainer
                                     elide: Text.ElideRight
+                                }
+
+                                Rectangle {
+                                    visible: typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor && AgentProcessMonitor.effectiveWorkingAgents > 0
+                                    implicitHeight: 22
+                                    implicitWidth: crossTabAgentTxt.implicitWidth + 10
+                                    radius: 11
+                                    color: Appearance.colors.colPrimaryContainer
+
+                                    StyledText {
+                                        id: crossTabAgentTxt
+                                        anchors.centerIn: parent
+                                        text: (typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor)
+                                            ? `⚙ ${AgentProcessMonitor.effectiveWorkingAgents}`
+                                            : ""
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                        font.weight: Font.Bold
+                                        color: Appearance.colors.colOnPrimaryContainer
+                                    }
                                 }
                             }
                         }

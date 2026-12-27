@@ -287,11 +287,14 @@ RowLayout {
     Layout.fillWidth: true
     spacing: 10
 
-    DesktopThemeLabeledField {
-        id: gtk3CursorSizeField
-        Layout.preferredWidth: 180
-        label: Translation.tr("Cursor size")
-        text: `${DesktopThemeSettings.gtk3CursorSize}`
+    ConfigSpinBox {
+        id: gtk3CursorSizeSpin
+        icon: "mouse"
+        text: Translation.tr("Cursor size")
+        from: 16
+        to: 96
+        stepSize: 2
+        value: Number(DesktopThemeSettings.gtk3CursorSize || 24)
     }
 
     DesktopThemeLabeledCombo {
@@ -340,7 +343,7 @@ RippleButtonWithIcon {
         fontFamily: gtk3FontFamilyCombo.combo.model[gtk3FontFamilyCombo.combo.currentIndex]?.value ?? DesktopThemeSettings.parseGtkFontFamily(DesktopThemeSettings.gtk3Font),
         fontWeight: gtk3WeightCombo.combo.model[gtk3WeightCombo.combo.currentIndex]?.value ?? DesktopThemeSettings.parseGtkFontWeight(DesktopThemeSettings.gtk3Font),
         fontSize: gtk3FontSizeSpin.value,
-        cursorSize: Number(gtk3CursorSizeField.text.trim() || "24"),
+        cursorSize: gtk3CursorSizeSpin.value,
         preferDark: gtk3DarkSwitch.checked
     })
 }
@@ -432,11 +435,14 @@ RowLayout {
     Layout.fillWidth: true
     spacing: 10
 
-    DesktopThemeLabeledField {
-        id: gtk4CursorSizeField
-        Layout.preferredWidth: 180
-        label: Translation.tr("Cursor size")
-        text: `${DesktopThemeSettings.gtk4CursorSize}`
+    ConfigSpinBox {
+        id: gtk4CursorSizeSpin
+        icon: "mouse"
+        text: Translation.tr("Cursor size")
+        from: 16
+        to: 96
+        stepSize: 2
+        value: Number(DesktopThemeSettings.gtk4CursorSize || 24)
     }
 
     DesktopThemeLabeledCombo {
@@ -487,7 +493,7 @@ ConfigRow {
             fontFamily: gtk4FontFamilyCombo.combo.model[gtk4FontFamilyCombo.combo.currentIndex]?.value ?? DesktopThemeSettings.parseGtkFontFamily(DesktopThemeSettings.gtk4Font),
             fontWeight: gtk4WeightCombo.combo.model[gtk4WeightCombo.combo.currentIndex]?.value ?? DesktopThemeSettings.parseGtkFontWeight(DesktopThemeSettings.gtk4Font),
             fontSize: gtk4FontSizeSpin.value,
-            cursorSize: Number(gtk4CursorSizeField.text.trim() || "24"),
+            cursorSize: gtk4CursorSizeSpin.value,
             preferDark: gtk4DarkSwitch.checked
         })
     }
@@ -512,26 +518,4 @@ ConfigRow {
 }
         }
 
-        ContentSubsection {
-title: Translation.tr("Advanced GTK values")
-
-StyledText {
-    Layout.fillWidth: true
-    wrapMode: Text.Wrap
-    color: Appearance.m3colors.m3onSurfaceVariant
-    text: Translation.tr("Preset lists handle the common cases. Keep the exact font strings here, and use file shortcuts above when you need to hand-edit edge cases.")
-}
-
-ConfigRow {
-    uniform: true
-    DesktopThemeLabeledField {
-        label: Translation.tr("GTK 3 current theme")
-        text: DesktopThemeSettings.gtk3Theme
-    }
-    DesktopThemeLabeledField {
-        label: Translation.tr("GTK 4 current theme")
-        text: DesktopThemeSettings.gtk4Theme
-    }
-}
-        }
 }

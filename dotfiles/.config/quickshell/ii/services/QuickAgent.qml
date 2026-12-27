@@ -21,6 +21,8 @@ Singleton {
 
     property bool running: false
     property bool unreadDone: false
+    property bool unreadError: false
+    property int runStartedEpoch: 0
     property bool modelsLoading: false
     property bool stateInitialized: false
     property string selectedModel: "auto"
@@ -70,12 +72,15 @@ Singleton {
     property string attachedImagePath: ""
     property bool capturingScreen: false
     property bool voiceDaemonReady: false
+    property bool wakeMicAvailable: true
+    property string activeWakeMicSource: ""
     property bool voiceListening: false
     property bool voiceTranscribing: false
     property string voiceListeningSource: ""
     property real voiceLevel: 0
     property string voicePartialText: ""
     property string lastTranscribedText: ""
+    property string lastDetectedLanguage: "auto"
     property string voiceStatusNotice: ""
     property bool liveVoiceActive: false
     property bool liveMicMuted: false
@@ -124,10 +129,63 @@ Singleton {
     property int learnedVoiceSamples: 0
     property int learnedCorrections: 0
     property int learnedAliases: 0
+    property var delegatedAgents: []
+    readonly property int activeDelegatedCount: {
+        let count = 0;
+        const list = root.delegatedAgents || [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].status === "working")
+                count += 1;
+        }
+        return count;
+    }
+    property int activeLiveToolCalls: 0
     readonly property bool speaking: ttsProc.running || root.geminiLiveSpeaking
     property bool _bargeInActive: false
     property var _pendingVoiceCmds: []
     property bool _voiceDaemonStartedOnce: false
+
+    function _upsertDelegatedAgent(job) {
+        if (!job || typeof job !== "object" || !job.jobId)
+            return;
+        const jid = String(job.jobId);
+        const existing = Array.isArray(root.delegatedAgents) ? root.delegatedAgents.slice() : [];
+        let replaced = false;
+        let prevStatus = "";
+        for (let i = 0; i < existing.length; ++i) {
+            if (existing[i] && String(existing[i].jobId) === jid) {
+                prevStatus = String(existing[i].status || "");
+                existing[i] = job;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            existing.unshift(job);
+        }
+        const working = [];
+        const finished = [];
+        for (let k = 0; k < existing.length; ++k) {
+            const item = existing[k];
+            if (!item)
+                continue;
+            if (item.status === "working")
+                working.push(item);
+            else if (finished.length < 4)
+                finished.push(item);
+        }
+        root.delegatedAgents = working.concat(finished);
+        if (!replaced || prevStatus !== String(job.status || "")) {
+            if (typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor) {
+                AgentProcessMonitor.refresh();
+            }
+        }
+    }
+
+    function dismissFinishedDelegatedAgents() {
+        const list = Array.isArray(root.delegatedAgents) ? root.delegatedAgents : [];
+        root.delegatedAgents = list.filter(j => j && j.status === "working");
+    }
 
     Component.onCompleted: {
         syncState();
@@ -160,11 +218,16 @@ Singleton {
         }
     }
 
+    function acknowledgeUnread() {
+        root.unreadDone = false;
+        root.unreadError = false;
+    }
+
     Connections {
         target: GlobalStates
         function onSidebarLeftOpenChanged() {
             if (GlobalStates.sidebarLeftOpen) {
-                root.unreadDone = false;
+                root.acknowledgeUnread();
                 root.syncState();
                 root.refreshGeminiKeyStatus();
                 if (root.availableModels.length <= 1 && !root.modelsLoading) {
@@ -251,7 +314,7 @@ Singleton {
         GlobalStates.sidebarLeftTabRequest = "agent";
         GlobalStates.sidebarLeftNavigationSerial += 1;
         GlobalStates.openSidebarLeft();
-        root.unreadDone = false;
+        root.acknowledgeUnread();
     }
 
     function toggleHomeSurface() {
@@ -267,13 +330,19 @@ Singleton {
             return;
 
         const prevRunning = root.running;
+        const nextRunning = Boolean(st.running);
         root.selectedModel = String(st.selectedModel || "auto");
         root.activeModelId = String(st.activeModelId || "");
         root.activeModelLabel = String(st.activeModelLabel || root.modelLabelFor(root.selectedModel));
         root.conversationId = String(st.conversationId || "");
         root.statusText = String(st.statusText || "");
         root.lastSwitchNotice = String(st.lastSwitchNotice || "");
-        root.running = Boolean(st.running);
+        root.running = nextRunning;
+        if (nextRunning && (!prevRunning || root.runStartedEpoch <= 0)) {
+            root.runStartedEpoch = Number(st.startedAt) || Math.floor(Date.now() / 1000);
+        } else if (!nextRunning) {
+            root.runStartedEpoch = 0;
+        }
         root.messages = Array.isArray(st.messages) ? st.messages : [];
         if (!root.lastTranscribedText && root.messages.length > 0) {
             for (let i = root.messages.length - 1; i >= 0; --i) {
@@ -299,12 +368,12 @@ Singleton {
             const fromVoice = Boolean(st.lastCompletedFromVoice);
             const fromLive = Boolean(st.lastCompletedLiveVoice) || root.liveVoiceActive;
             if (isError) {
-                root._notifyIfHidden("Quick Agent error", replyText || "Agent failed.");
+                root._notifyIfHidden("Quick Agent error", replyText || "Agent failed.", true);
                 if (root.liveVoiceActive && !root.liveMicMuted) {
                     liveTurnResumeTimer.restart();
                 }
             } else {
-                root._notifyIfHidden(`Quick Agent (${root.activeModelLabel})`, replyText);
+                root._notifyIfHidden(`Quick Agent (${root.activeModelLabel})`, replyText, false);
                 if ((fromLive || (root.voiceReplyEnabled && fromVoice)) && replyText.trim().length > 0) {
                     root.speakText(replyText, fromLive);
                 } else if (root.liveVoiceActive && !root.liveMicMuted) {
@@ -313,6 +382,7 @@ Singleton {
             }
         } else if (prevRunning && !root.running && !GlobalStates.sidebarLeftOpen) {
             root.unreadDone = true;
+            root.unreadError = Boolean(st.lastCompletedError);
         }
     }
 
@@ -641,7 +711,7 @@ Singleton {
         geminiLiveProc.running = true;
     }
 
-    function stopLiveVoice() {
+    function stopLiveVoice(closeSidebar = true) {
         if (!root.liveVoiceActive)
             return;
         liveTurnResumeTimer.stop();
@@ -674,6 +744,9 @@ Singleton {
         }
         root.syncState();
         root._showVoiceNotice("Live voice conversation ended.");
+        if (closeSidebar) {
+            GlobalStates.closeSidebarLeft();
+        }
     }
 
     function toggleLiveVoice() {
@@ -757,7 +830,8 @@ Singleton {
         root._bargeInActive = false;
         ttsProc.pendingText = cleaned;
         const maxChars = (isLive || root.liveVoiceActive) ? "900" : "420";
-        ttsProc.command = ["timeout", "90s", "python3", "-B", root.ttsScriptPath, "--max-chars", maxChars];
+        const langHint = root.lastDetectedLanguage || "auto";
+        ttsProc.command = ["timeout", "90s", "python3", "-B", root.ttsScriptPath, "--max-chars", maxChars, "--lang", langHint];
         ttsProc.stdinEnabled = true;
         ttsProc.running = true;
     }
@@ -934,9 +1008,10 @@ Singleton {
             return;
 
         root.stopSpeaking();
-        root.unreadDone = false;
+        root.acknowledgeUnread();
         root.lastSwitchNotice = "";
         root.statusText = attachImg.length > 0 ? "Analyzing screen…" : "Thinking…";
+        root.runStartedEpoch = Math.floor(Date.now() / 1000);
         root.running = true;
         root.attachedImagePath = "";
 
@@ -969,7 +1044,8 @@ Singleton {
 
     function newChat() {
         root.stopSpeaking();
-        root.unreadDone = false;
+        root.acknowledgeUnread();
+        root.runStartedEpoch = 0;
         root.lastTranscribedText = "";
         root.voicePartialText = "";
         root.attachedImagePath = "";
@@ -999,10 +1075,11 @@ Singleton {
         GlobalStates.closeSidebarLeft();
     }
 
-    function _notifyIfHidden(title, body) {
+    function _notifyIfHidden(title, body, isError = false) {
         if (GlobalStates.sidebarLeftOpen)
             return;
         root.unreadDone = true;
+        root.unreadError = Boolean(isError);
         const preview = String(body ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
         Quickshell.execDetached([
             "notify-send",
@@ -1116,6 +1193,9 @@ Singleton {
                     root.voiceListeningSource = "live";
                     root.liveScreenShare = Boolean(ev.screen_share);
                     root.liveCallSeconds = Math.max(root.liveCallSeconds, Number(ev.uptime_s || 0));
+                    if (Array.isArray(ev.delegated_agents)) {
+                        root.delegatedAgents = ev.delegated_agents;
+                    }
                     if (ev.label)
                         root.activeModelLabel = String(ev.label);
                     if (voiceDaemonProc.running) {
@@ -1167,12 +1247,18 @@ Singleton {
                     if (heard.length > 0) {
                         root.lastTranscribedText = heard;
                     }
+                    const detLang = String(ev.language || "").trim().toLowerCase();
+                    if (detLang) {
+                        root.lastDetectedLanguage = detLang;
+                    }
                 } else if (ev.type === "assistant_delta" || ev.type === "state_updated") {
                     root.syncState();
                 } else if (ev.type === "turn_complete") {
                     root.voicePartialText = "";
-                    root.running = false;
-                    root.statusText = "";
+                    if (root.activeLiveToolCalls <= 0) {
+                        root.running = false;
+                        root.statusText = "";
+                    }
                     root.syncState();
                     if (root._pendingLiveEnd) {
                         root._pendingLiveEnd = false;
@@ -1205,13 +1291,37 @@ Singleton {
                     if (needRestart) {
                         root._pendingLiveConfigRestart = true;
                     }
+                } else if (ev.type === "agent_started" || ev.type === "agent_progress") {
+                    if (ev.job) {
+                        root._upsertDelegatedAgent(ev.job);
+                    }
+                } else if (ev.type === "agent_finished") {
+                    if (ev.job) {
+                        root._upsertDelegatedAgent(ev.job);
+                    }
+                    if (!GlobalStates.sidebarLeftOpen) {
+                        root.unreadDone = true;
+                        if (ev.job && ev.job.status === "error")
+                            root.unreadError = true;
+                    }
+                    root.syncState();
                 } else if (ev.type === "tool_active") {
-                    root.running = true;
-                    const tname = String(ev.name || "tool").replace(/_/g, " ");
-                    root.statusText = `Running ${tname}…`;
+                    const rawTool = String(ev.name || "tool");
+                    if (rawTool !== "delegate_pc_task") {
+                        root.activeLiveToolCalls += 1;
+                        root.running = true;
+                        const tname = rawTool.replace(/_/g, " ");
+                        root.statusText = `Running ${tname}…`;
+                    }
                 } else if (ev.type === "tool_done") {
-                    root.running = false;
-                    root.statusText = "";
+                    const rawDone = String(ev.name || "tool");
+                    if (rawDone !== "delegate_pc_task") {
+                        root.activeLiveToolCalls = Math.max(0, root.activeLiveToolCalls - 1);
+                        if (root.activeLiveToolCalls === 0) {
+                            root.running = false;
+                            root.statusText = "";
+                        }
+                    }
                     root.syncState();
                 } else if (ev.type === "closed") {
                     if (root.liveVoiceActive) {
@@ -1224,6 +1334,7 @@ Singleton {
                             root._sendVoiceCmd({ cmd: "set_live", enabled: false });
                             root._sendVoiceCmd({ cmd: "mute_wake", muted: false });
                         }
+                        GlobalStates.closeSidebarLeft();
                     }
                 } else if (ev.type === "live_error") {
                     if (ev.code === "no_api_key") {
@@ -1321,7 +1432,7 @@ Singleton {
                             : "Gemini API key saved to keyring.");
                         root.refreshModels();
                         if (root.liveVoiceActive && root.liveEngine === "local") {
-                            root.stopLiveVoice();
+                            root.stopLiveVoice(false);
                             Qt.callLater(() => root.startLiveVoice());
                         }
                         return;
@@ -1408,8 +1519,14 @@ Singleton {
 
                 if (ev.type === "ready") {
                     root.voiceDaemonReady = true;
+                } else if (ev.type === "mic_status") {
+                    root.wakeMicAvailable = Boolean(ev.available);
+                    root.activeWakeMicSource = String(ev.source || "");
                 } else if (ev.type === "wake_live") {
                     const rem = String(ev.remainder || "").trim();
+                    const wakeLang = String(ev.wake_lang || "").trim().toLowerCase();
+                    if (wakeLang)
+                        root.lastDetectedLanguage = wakeLang;
                     root._pendingWakeRemainder = rem;
                     root.startLiveVoice();
                 } else if (ev.type === "barge_in") {
@@ -1441,6 +1558,10 @@ Singleton {
                     if (heard.length > 0) {
                         root.lastTranscribedText = heard;
                     }
+                    const detLang = String(ev.language || "").trim().toLowerCase();
+                    if (detLang) {
+                        root.lastDetectedLanguage = detLang;
+                    }
                 } else if (ev.type === "listening_stopped") {
                     root.voiceListening = false;
                     root.voiceTranscribing = false;
@@ -1469,6 +1590,10 @@ Singleton {
                     root.voiceLevel = 0;
                     root.voicePartialText = "";
                     const spokenText = String(ev.text || "").trim();
+                    const uttLang = String(ev.language || "").trim().toLowerCase();
+                    if (uttLang) {
+                        root.lastDetectedLanguage = uttLang;
+                    }
                     if (spokenText.length > 0) {
                         root.lastTranscribedText = spokenText;
                         root.openHomeSurface();

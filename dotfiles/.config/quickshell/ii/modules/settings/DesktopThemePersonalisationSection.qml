@@ -1,9 +1,11 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 ContentSection {
     component DesktopThemeCursorPreview: Item {
@@ -322,34 +324,52 @@ ContentSubsection {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
+            readonly property var timeSlots: {
+                const slots = []
+                for (let h = 0; h < 24; h++) {
+                    const hh = h < 10 ? "0" + h : "" + h
+                    slots.push(hh + ":00"); slots.push(hh + ":30")
+                }
+                const cur = (Config.options.background.dynamic.morningTime ?? "06:00").trim()
+                if (cur.length && slots.indexOf(cur) < 0) slots.unshift(cur)
+                return slots
+            }
             StyledText {
                 text: Translation.tr("Morning starts")
                 color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
-            MaterialTextField {
+            StyledComboBox {
                 Layout.fillWidth: true
-                text: Config.options.background.dynamic.morningTime ?? "06:00"
-                placeholderText: "06:00"
-                onAccepted: Config.options.background.dynamic.morningTime = text
-                onEditingFinished: Config.options.background.dynamic.morningTime = text
+                model: parent.timeSlots
+                currentIndex: Math.max(0, parent.timeSlots.indexOf((Config.options.background.dynamic.morningTime ?? "06:00").trim()))
+                onActivated: index => Config.options.background.dynamic.morningTime = parent.timeSlots[index]
             }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
+            readonly property var timeSlots: {
+                const slots = []
+                for (let h = 0; h < 24; h++) {
+                    const hh = h < 10 ? "0" + h : "" + h
+                    slots.push(hh + ":00"); slots.push(hh + ":30")
+                }
+                const cur = (Config.options.background.dynamic.dayTime ?? "10:30").trim()
+                if (cur.length && slots.indexOf(cur) < 0) slots.unshift(cur)
+                return slots
+            }
             StyledText {
                 text: Translation.tr("Day starts")
                 color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
-            MaterialTextField {
+            StyledComboBox {
                 Layout.fillWidth: true
-                text: Config.options.background.dynamic.dayTime ?? "10:30"
-                placeholderText: "10:30"
-                onAccepted: Config.options.background.dynamic.dayTime = text
-                onEditingFinished: Config.options.background.dynamic.dayTime = text
+                model: parent.timeSlots
+                currentIndex: Math.max(0, parent.timeSlots.indexOf((Config.options.background.dynamic.dayTime ?? "10:30").trim()))
+                onActivated: index => Config.options.background.dynamic.dayTime = parent.timeSlots[index]
             }
         }
     }
@@ -361,34 +381,52 @@ ContentSubsection {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
+            readonly property var timeSlots: {
+                const slots = []
+                for (let h = 0; h < 24; h++) {
+                    const hh = h < 10 ? "0" + h : "" + h
+                    slots.push(hh + ":00"); slots.push(hh + ":30")
+                }
+                const cur = (Config.options.background.dynamic.eveningTime ?? "17:30").trim()
+                if (cur.length && slots.indexOf(cur) < 0) slots.unshift(cur)
+                return slots
+            }
             StyledText {
                 text: Translation.tr("Evening starts")
                 color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
-            MaterialTextField {
+            StyledComboBox {
                 Layout.fillWidth: true
-                text: Config.options.background.dynamic.eveningTime ?? "17:30"
-                placeholderText: "17:30"
-                onAccepted: Config.options.background.dynamic.eveningTime = text
-                onEditingFinished: Config.options.background.dynamic.eveningTime = text
+                model: parent.timeSlots
+                currentIndex: Math.max(0, parent.timeSlots.indexOf((Config.options.background.dynamic.eveningTime ?? "17:30").trim()))
+                onActivated: index => Config.options.background.dynamic.eveningTime = parent.timeSlots[index]
             }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
+            readonly property var timeSlots: {
+                const slots = []
+                for (let h = 0; h < 24; h++) {
+                    const hh = h < 10 ? "0" + h : "" + h
+                    slots.push(hh + ":00"); slots.push(hh + ":30")
+                }
+                const cur = (Config.options.background.dynamic.nightTime ?? "21:30").trim()
+                if (cur.length && slots.indexOf(cur) < 0) slots.unshift(cur)
+                return slots
+            }
             StyledText {
                 text: Translation.tr("Night starts")
                 color: Appearance.m3colors.m3onSurfaceVariant
                 font.pixelSize: Appearance.font.pixelSize.small
             }
-            MaterialTextField {
+            StyledComboBox {
                 Layout.fillWidth: true
-                text: Config.options.background.dynamic.nightTime ?? "21:30"
-                placeholderText: "21:30"
-                onAccepted: Config.options.background.dynamic.nightTime = text
-                onEditingFinished: Config.options.background.dynamic.nightTime = text
+                model: parent.timeSlots
+                currentIndex: Math.max(0, parent.timeSlots.indexOf((Config.options.background.dynamic.nightTime ?? "21:30").trim()))
+                onActivated: index => Config.options.background.dynamic.nightTime = parent.timeSlots[index]
             }
         }
     }
@@ -412,23 +450,51 @@ ContentSubsection {
         onValueChanged: Config.options.background.dynamic.intervalSeconds = value * 60
     }
 
-    ColumnLayout {
+    Rectangle {
         Layout.fillWidth: true
-        spacing: 4
+        implicitHeight: dynFolderRow.implicitHeight + 14
+        radius: Appearance.rounding.normal
+        color: Appearance.colors.colLayer2
 
-        StyledText {
-            text: Translation.tr("Dynamic folder")
-            color: Appearance.m3colors.m3onSurfaceVariant
-            font.pixelSize: Appearance.font.pixelSize.small
+        FolderDialog {
+            id: dynamicFolderDialog
+            title: Translation.tr("Choose dynamic wallpaper folder")
+            currentFolder: Config.options.background.dynamic.directory
+                ? "file://" + Config.options.background.dynamic.directory
+                : "file://" + (Quickshell.env("HOME") || "/")
+            onAccepted: {
+                const path = FileUtils.trimFileProtocol(selectedFolder.toString())
+                if (path.length)
+                    Config.options.background.dynamic.directory = path
+            }
         }
 
-        MaterialTextField {
-            id: dynamicWallpaperDirectoryField
-            Layout.fillWidth: true
-            text: Config.options.background.dynamic.directory
-            placeholderText: `${Directories.pictures}/Wallpapers/dynamic-system`
-            onAccepted: Config.options.background.dynamic.directory = text
-            onEditingFinished: Config.options.background.dynamic.directory = text
+        RowLayout {
+            id: dynFolderRow
+            anchors { fill: parent; leftMargin: 12; rightMargin: 8; topMargin: 7; bottomMargin: 7 }
+            spacing: 10
+
+            MaterialSymbol { text: "folder"; iconSize: 19; color: Appearance.colors.colOnLayer2 }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                StyledText {
+                    text: Translation.tr("Dynamic folder")
+                    color: Appearance.colors.colOnLayer2
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    elide: Text.ElideMiddle
+                    text: Config.options.background.dynamic.directory || `${Directories.pictures}/Wallpapers/dynamic-system`
+                    color: Appearance.m3colors.m3onSurfaceVariant
+                    font.pixelSize: Appearance.font.pixelSize.small
+                }
+            }
+            RippleButtonWithIcon {
+                materialIcon: "folder_open"
+                mainText: Translation.tr("Choose folder")
+                onClicked: dynamicFolderDialog.open()
+            }
         }
     }
 
@@ -680,22 +746,11 @@ Repeater {
 }
         }
 
-        ConfigRow {
-uniform: true
-
-RippleButtonWithIcon {
-    Layout.fillWidth: true
-    materialIcon: "wallpaper"
-    mainText: Translation.tr("Change wallpaper")
-    onClicked: Wallpapers.openFallbackPicker(Appearance.m3colors.darkmode)
-}
-
-RippleButtonWithIcon {
-    Layout.fillWidth: true
-    materialIcon: "bottom_app_bar"
-    mainText: Translation.tr("Open shell interface files")
-    onClicked: Qt.openUrlExternally(`file://${Directories.config}/illogical-impulse`)
-}
+        RippleButtonWithIcon {
+            Layout.fillWidth: true
+            materialIcon: "wallpaper"
+            mainText: Translation.tr("Change wallpaper")
+            onClicked: Wallpapers.openFallbackPicker(Appearance.m3colors.darkmode)
         }
 
         // ── Wallpaper folder thumbnails ────────────────────────────────────

@@ -52,10 +52,37 @@ Item {
     function selectWindow(delta) { windowSearch.selectNext(delta); }
     Menu {
         id: windowMenu
+        font.family: Appearance.font.family.main
+        font.pixelSize: Appearance.font.pixelSize.small
+        palette.window: Appearance.m3colors.m3surfaceContainerHigh
+        palette.windowText: Appearance.m3colors.m3onSurface
+        palette.base: Appearance.m3colors.m3surfaceContainerHigh
+        palette.text: Appearance.m3colors.m3onSurface
+        palette.button: Appearance.m3colors.m3surfaceContainerHighest
+        palette.buttonText: Appearance.m3colors.m3onSurface
+        palette.highlight: Appearance.m3colors.m3secondaryContainer
+        palette.highlightedText: Appearance.m3colors.m3onSecondaryContainer
+        palette.mid: Appearance.m3colors.m3outlineVariant
+        background: Rectangle {
+            implicitWidth: 210
+            radius: Appearance.rounding.small
+            color: Appearance.m3colors.m3surfaceContainerHigh
+            border.width: 1
+            border.color: Appearance.colors.colOutlineVariant
+        }
         MenuItem { text: Translation.tr("Focus"); onTriggered: { WindowActions.focus(root.contextWindow.address); GlobalStates.overviewOpen = false; } }
         Menu {
             id: workspaceMenu
             title: Translation.tr("Move to workspace")
+            font: windowMenu.font
+            palette: windowMenu.palette
+            background: Rectangle {
+                implicitWidth: 120
+                radius: Appearance.rounding.small
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                border.width: 1
+                border.color: Appearance.colors.colOutlineVariant
+            }
             Instantiator {
                 model: 20
                 delegate: MenuItem {
@@ -70,6 +97,15 @@ Item {
         Menu {
             id: monitorMenu
             title: Translation.tr("Move to monitor")
+            font: windowMenu.font
+            palette: windowMenu.palette
+            background: Rectangle {
+                implicitWidth: 160
+                radius: Appearance.rounding.small
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                border.width: 1
+                border.color: Appearance.colors.colOutlineVariant
+            }
             Instantiator {
                 model: HyprlandData.monitors
                 delegate: MenuItem {

@@ -68,7 +68,8 @@ def main():
                 return
             os.execv(player, [player, f"/proc/self/fd/{memory_file(audio)}"])
 
-    command = ["espeak-ng", "-v", lang, "-s", "138"]
+    voice_lang = "en-gb+f3" if lang == "en" else lang
+    command = ["espeak-ng", "-v", voice_lang, "-s", "138"]
     if args.output:
         command.extend(["-w", str(args.output)])
     os.execvp(command[0], command + ["--stdin"])

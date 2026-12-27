@@ -133,3 +133,69 @@ def test_live_collect_schema():
     assert summary["totalAgents"] >= summary["workingAgents"] >= 0
     assert isinstance(payload["agents"], list)
     assert isinstance(payload["processes"], list)
+    # Voice call transport daemon/attach bridges must never be counted as working coding agents
+    assert not any(str(a.get("id", "")).startswith("gemini-live:") for a in payload["agents"])
+
+
+def test_transcript_extracts_task_summary_steps_and_verbose_log(tmp_path: Path):
+    now = time.time()
+    tr = _write_transcript(
+        tmp_path,
+        [
+            {
+                "type": "USER_INPUT",
+                "status": "DONE",
+                "created_at": "2026-12-22T18:10:00Z",
+                "content": "<USER_REQUEST>\nFix audio scene switching in Quickshell sidebar\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ntime\n</ADDITIONAL_METADATA>",
+            },
+            {
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "model": "gemini-4-carbon-high",
+                "created_at": "2026-12-22T18:10:04Z",
+                "thinking": "Inspect AudioScenes.qml and check where profile switching drops sink state.",
+                "tool_calls": [
+                    {
+                        "name": "update_steps",
+                        "args": {
+                            "steps": [
+                                {"status": "done", "title": "Inspect AudioScenes service"},
+                                {"status": "in_progress", "title": "Patch sink switching"},
+                                {"status": "pending", "title": "Run pytest suite"},
+                            ]
+                        },
+                    },
+                    {"name": "read_file", "args": {"Path": "/home/linmax/.config/quickshell/ii/services/AudioScenes.qml"}},
+                ],
+            },
+            {
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "model": "gemini-4-carbon-high",
+                "created_at": "2026-12-22T18:10:12Z",
+                "thinking": "Found stale sink name lookup; applying patch and running tests.",
+                "tool_calls": [
+                    {"name": "edit_file", "args": {"Path": "/home/linmax/.config/quickshell/ii/services/AudioScenes.qml"}},
+                    {"name": "run_command", "args": {"toolSummary": "Run audio scenes tests", "CommandLine": "pytest -q"}},
+                ],
+            },
+        ],
+    )
+    res = mod.analyze_brain_transcript("99999999-2222-3333-4444-555555555555", tr, now, has_live_owner=True)
+    assert res is not None
+    assert res["taskSummary"] == "Fix audio scene switching in Quickshell sidebar"
+    assert res["toolCount"] == 4
+    assert len(res["steps"]) == 3
+    assert res["steps"][0] == {"status": "done", "title": "Inspect AudioScenes service"}
+    assert res["steps"][1] == {"status": "in_progress", "title": "Patch sink switching"}
+    joined_verbose = "\n".join(res["verboseLog"])
+    assert "Reading AudioScenes.qml" in joined_verbose
+    assert "Editing AudioScenes.qml" in joined_verbose
+    assert "Running: Run audio scenes tests" in joined_verbose
+    assert "Inspect AudioScenes.qml" in joined_verbose
+
+
+def test_live_spawned_ancestor_tagging():
+    assert mod.is_spawned_by_live([106024, 101770, 1254, 1], {101770}) is True
+    assert mod.is_spawned_by_live([62496, 17279, 1], {101770}) is False
+

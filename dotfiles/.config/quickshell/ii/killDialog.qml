@@ -49,6 +49,22 @@ ApplicationWindow {
     height: 300
     color: Appearance.m3colors.m3background
 
+    // Basic-style Qt controls must inherit the Material 3 shell palette.
+    palette.window: Appearance.m3colors.m3background
+    palette.windowText: Appearance.m3colors.m3onSurface
+    palette.base: Appearance.m3colors.m3surfaceContainer
+    palette.alternateBase: Appearance.m3colors.m3surfaceContainerHighest
+    palette.text: Appearance.m3colors.m3onSurface
+    palette.button: Appearance.m3colors.m3surfaceContainerHighest
+    palette.buttonText: Appearance.m3colors.m3onSurface
+    palette.highlight: Appearance.m3colors.m3primary
+    palette.highlightedText: Appearance.m3colors.m3onPrimary
+    palette.placeholderText: Appearance.m3colors.m3onSurfaceVariant
+    palette.mid: Appearance.m3colors.m3outline
+    palette.dark: Appearance.m3colors.m3outline
+    palette.light: Appearance.m3colors.m3surfaceContainerHighest
+    palette.link: Appearance.m3colors.m3primary
+
     component ConflictingProgramGroup: ColumnLayout {
         id: conflictGroup
         required property list<string> programs

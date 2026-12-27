@@ -51,9 +51,10 @@ Item { // Notification item area
     function handleLeftClick() {
         const notificationId = notificationObject.notificationId;
         const wasPopup = notificationObject.popup;
+        const deferDismiss = Notifications.defersPopupDismissalOnActivate(notificationId, false);
         if (!Notifications.activateNotification(notificationId, root)) return;
 
-        if (wasPopup)
+        if (wasPopup && !deferDismiss)
             Notifications.timeoutNotification(notificationId);
     }
 
@@ -296,7 +297,7 @@ Item { // Notification item area
 
                             NotificationActionButton {
                                 id: openAppButton
-                                visible: Notifications.canActivateNotification(notificationObject.notificationId)
+                                visible: Notifications.canActivateNotification(notificationObject.notificationId, true)
                                 Layout.fillWidth: true
                                 buttonText: Translation.tr("Open App")
                                 urgency: notificationObject.urgency
@@ -305,14 +306,14 @@ Item { // Notification item area
                                     : (contentItem.implicitWidth + leftPadding + rightPadding)
 
                                 onClicked: {
-                                    const hasLiveDefaultAction = Notifications.liveActionForNotification(
+                                    const deferDismiss = Notifications.defersPopupDismissalOnActivate(
                                         notificationObject.notificationId,
-                                        "default"
-                                    ) !== null;
-                                    if (Notifications.activateNotification(notificationObject.notificationId, openAppButton)) {
+                                        true
+                                    );
+                                    if (Notifications.activateNotification(notificationObject.notificationId, openAppButton, true)) {
                                         // A live action closes itself after the activation
                                         // token arrives and also honours resident=true.
-                                        if (!hasLiveDefaultAction)
+                                        if (!deferDismiss)
                                             root.destroyWithAnimation();
                                     }
                                 }

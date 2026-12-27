@@ -765,6 +765,9 @@ static uint16_t get_wanted_context(const struct settings *settings)
 {
 	uint16_t context;
 
+	if (!settings)
+		return 0;
+
 	/* Stick with contexts specified in TMAP. Anything else is probably crapshoot due
 	 * to interesting device firmware behavior.
 	 *
@@ -862,6 +865,7 @@ static void parse_settings(struct settings *s, const struct spa_dict *settings,
 	s->latency = -1;
 	s->delay = -1;
 	s->framing = -1;
+	*debug_ctx = SPA_LOG_DEBUG_INIT(NULL, SPA_LOG_LEVEL_TRACE);
 
 	if (!settings)
 		return;
@@ -960,7 +964,7 @@ static int codec_select_config(const struct media_codec *codec, uint32_t flags,
 
 	parse_settings(&d->settings, settings, &debug_ctx);
 
-	if (spa_atou32(spa_dict_lookup(settings, "bluez5.bap.metadata"), &metadata_len, 0))
+	if (settings && spa_atou32(spa_dict_lookup(settings, "bluez5.bap.metadata-len"), &metadata_len, 0))
 		metadata = spa_dict_lookup(settings, "bluez5.bap.metadata");
 	if (!metadata)
 		metadata_len = 0;

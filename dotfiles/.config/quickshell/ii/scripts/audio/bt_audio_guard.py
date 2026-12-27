@@ -53,14 +53,50 @@ def device_supports_le_audio(path: str) -> bool:
     return bool(res and res.returncode == 0 and BAP_ASCS_UUID in res.stdout.lower())
 
 
+def set_preferred_bearer(path: str, bearer: str) -> None:
+    if not path or bearer not in ("le", "bredr", "last-seen"):
+        return
+    res = run(["busctl", "get-property", "org.bluez", path, "org.bluez.Device1", "PreferredBearer"], timeout=2)
+    if res and res.returncode == 0 and f'"{bearer}"' in res.stdout:
+        return
+    run(["busctl", "set-property", "org.bluez", path, "org.bluez.Device1", "PreferredBearer", "s", bearer], timeout=2)
+
+
+def is_bearer_connected(path: str, bearer_iface: str) -> bool:
+    if not path:
+        return False
+    res = run(["busctl", "get-property", "org.bluez", path, bearer_iface, "Connected"], timeout=2)
+    return bool(res and res.returncode == 0 and "true" in res.stdout.lower())
+
+
 def ensure_le_preferred_bearer(path: str) -> bool:
-    """Pin LE Audio headsets to PreferredBearer='le' so Classic BR/EDR never hijacks GATT PACS/ASCS."""
+    """Return True if device advertises LE Audio BAP; only pin PreferredBearer='le' when LE is usable."""
     if not device_supports_le_audio(path):
         return False
-    res = run(["busctl", "get-property", "org.bluez", path, "org.bluez.Device1", "PreferredBearer"], timeout=2)
-    if res and res.returncode == 0 and '"le"' not in res.stdout:
-        run(["busctl", "set-property", "org.bluez", path, "org.bluez.Device1", "PreferredBearer", "s", "le"], timeout=2)
+    if is_bearer_connected(path, "org.bluez.Bearer.LE1"):
+        set_preferred_bearer(path, "le")
     return True
+
+
+def connect_best_bearer(path: str) -> str:
+    """Try LE Audio (LE1) first on BAP-capable headsets; fall back immediately to BREDR1 + PreferredBearer='bredr' if LE fails (e.g. auth failure / multipoint)."""
+    if not path:
+        return ""
+    if device_supports_le_audio(path):
+        set_preferred_bearer(path, "le")
+        run(["busctl", "call", "--timeout=8", "org.bluez", path, "org.bluez.Bearer.LE1", "Connect"], timeout=10)
+        if is_bearer_connected(path, "org.bluez.Bearer.LE1"):
+            return "le"
+        # LE failed (e.g. org.bluez.Reason.Authentication or Classic-only mode on headset):
+        # unlock PreferredBearer -> 'bredr' so both bt-audio-guard and manual UI clicks connect cleanly.
+        log(f"{path}: LE1 connect did not come up; falling back to Classic BREDR1")
+        set_preferred_bearer(path, "bredr")
+        run(["busctl", "call", "--timeout=10", "org.bluez", path, "org.bluez.Bearer.BREDR1", "Connect"], timeout=12)
+        run(["busctl", "call", "--timeout=8", "org.bluez", path, "org.bluez.Device1", "ConnectProfile", "s", A2DP_SINK_UUID], timeout=10)
+        return "bredr"
+
+    run(["busctl", "call", "--timeout=10", "org.bluez", path, "org.bluez.Device1", "Connect"], timeout=12)
+    return "bredr"
 
 
 def log(msg: str) -> None:
@@ -213,6 +249,123 @@ def enforce_disabled_adapters() -> None:
             run(["busctl", "set-property", "org.bluez", path, "org.bluez.Adapter1", "Powered", "b", "false"])
 
 
+def ensure_adapters_pairable() -> None:
+    """Keep powered, enabled adapters pairable so BlueZ never rejects UI pairing requests."""
+    off = disabled_adapters()
+    for path, addr, powered in list_adapters():
+        if addr in off or not powered:
+            continue
+        p = run(["busctl", "get-property", "org.bluez", path, "org.bluez.Adapter1", "Pairable"], timeout=2)
+        if p and p.returncode == 0 and "false" in p.stdout.lower():
+            log(f"enabling Pairable on adapter {addr} ({path})")
+            run(["busctl", "set-property", "org.bluez", path, "org.bluez.Adapter1", "PairableTimeout", "u", "0"], timeout=2)
+            run(["busctl", "set-property", "org.bluez", path, "org.bluez.Adapter1", "Pairable", "b", "true"], timeout=2)
+
+
+def _trust_device_async(dev_path: str) -> None:
+    def _worker() -> None:
+        run(["busctl", "set-property", "org.bluez", dev_path, "org.bluez.Device1", "Trusted", "b", "true"], timeout=3)
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def start_bluez_agent() -> None:
+    """Register a persistent auto-accept org.bluez.Agent1 default pairing agent on system D-Bus."""
+    AGENT_PATH = "/org/quickshell/bt_agent"
+    AGENT_IFACE = "org.bluez.Agent1"
+
+    def _run_loop() -> None:
+        try:
+            import dbus
+            import dbus.mainloop.glib
+            import dbus.service
+            from gi.repository import GLib
+        except Exception as exc:
+            log(f"bluez agent unavailable (missing dbus/glib): {exc}")
+            return
+
+        class AutoAcceptBluezAgent(dbus.service.Object):
+            @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+            def Release(self) -> None:
+                log("bluez agent released")
+
+            @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="s")
+            def RequestPinCode(self, device: str) -> str:
+                log(f"bluez agent RequestPinCode -> 0000 for {device}")
+                _trust_device_async(str(device))
+                return "0000"
+
+            @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+            def DisplayPinCode(self, device: str, pincode: str) -> None:
+                log(f"bluez agent DisplayPinCode {pincode} for {device}")
+
+            @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="u")
+            def RequestPasskey(self, device: str):
+                log(f"bluez agent RequestPasskey -> 0 for {device}")
+                _trust_device_async(str(device))
+                return dbus.UInt32(0)
+
+            @dbus.service.method(AGENT_IFACE, in_signature="ouq", out_signature="")
+            def DisplayPasskey(self, device: str, passkey, entered) -> None:
+                log(f"bluez agent DisplayPasskey {int(passkey):06d} (entered={int(entered)}) for {device}")
+
+            @dbus.service.method(AGENT_IFACE, in_signature="ou", out_signature="")
+            def RequestConfirmation(self, device: str, passkey) -> None:
+                log(f"bluez agent auto-confirmed passkey {int(passkey):06d} for {device}")
+                _trust_device_async(str(device))
+
+            @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="")
+            def RequestAuthorization(self, device: str) -> None:
+                log(f"bluez agent auto-authorized {device}")
+                _trust_device_async(str(device))
+
+            @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+            def AuthorizeService(self, device: str, uuid: str) -> None:
+                log(f"bluez agent auto-authorized service {uuid} for {device}")
+
+            @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+            def Cancel(self) -> None:
+                log("bluez agent pairing request canceled")
+
+        dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+        bus = dbus.SystemBus()
+        agent = AutoAcceptBluezAgent(bus, AGENT_PATH)  # keep reference alive
+
+        def register_agent() -> bool:
+            try:
+                mgr_obj = bus.get_object("org.bluez", "/org/bluez")
+                mgr = dbus.Interface(mgr_obj, "org.bluez.AgentManager1")
+                try:
+                    mgr.RegisterAgent(dbus.ObjectPath(AGENT_PATH), "DisplayYesNo")
+                except dbus.DBusException as reg_exc:
+                    if reg_exc.get_dbus_name() != "org.bluez.Error.AlreadyExists":
+                        raise
+                mgr.RequestDefaultAgent(dbus.ObjectPath(AGENT_PATH))
+                log(f"bluez default pairing agent registered at {AGENT_PATH}")
+                return True
+            except Exception as exc:
+                log(f"bluez agent registration failed: {exc}")
+                return False
+
+        def on_name_owner_changed(name: str, old_owner: str, new_owner: str) -> None:
+            if name == "org.bluez" and new_owner:
+                log("org.bluez restarted; re-registering default pairing agent")
+                GLib.timeout_add(500, lambda: (register_agent(), False)[1])
+
+        bus.add_signal_receiver(
+            on_name_owner_changed,
+            signal_name="NameOwnerChanged",
+            dbus_interface="org.freedesktop.DBus",
+            bus_name="org.freedesktop.DBus",
+            path="/org/freedesktop/DBus",
+            arg0="org.bluez",
+        )
+        register_agent()
+        _ = agent
+        GLib.MainLoop().run()
+
+    threading.Thread(target=_run_loop, name="bluez-agent", daemon=True).start()
+
+
 def should_auto_reconnect(disconnect_at: float, last_stack_event: float) -> bool:
     return last_stack_event > 0 and abs(disconnect_at - last_stack_event) <= STACK_EVENT_WINDOW_S
 
@@ -230,6 +383,7 @@ class Guard:
 
     def watch_stack(self, now: float) -> None:
         enforce_disabled_adapters()
+        ensure_adapters_pairable()
         pid = bluetoothd_pid()
         powered = adapters_powered()
         if pid != self.bt_pid or powered != self.powered:
@@ -255,14 +409,7 @@ class Guard:
             elif now >= float(job["next"]):
                 job["next"] = now + CONNECT_RETRY_S
                 dev_path = str(job["path"])
-                if ensure_le_preferred_bearer(dev_path):
-                    subprocess.Popen(["busctl", "call", "--timeout=12", "org.bluez", dev_path,
-                                      "org.bluez.Bearer.LE1", "Connect"],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                else:
-                    subprocess.Popen(["busctl", "call", "--timeout=12", "org.bluez", dev_path,
-                                      "org.bluez.Device1", "Connect"],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                threading.Thread(target=connect_best_bearer, args=(dev_path,), daemon=True).start()
 
     def set_profile(self, card: str, profile: str, why: str) -> None:
         log(f"{card}: -> {profile} ({why})")
@@ -275,14 +422,8 @@ class Guard:
         path = str((card.get("properties") or {}).get("api.bluez5.path") or "")
         if not path:
             return
-        if ensure_le_preferred_bearer(path):
-            log(f"{card.get('name')}: audio profile missing, reconnecting LE Audio via BlueZ LE1")
-            run(["busctl", "call", "--timeout=10", "org.bluez", path, "org.bluez.Bearer.LE1",
-                 "Connect"], timeout=12)
-        else:
-            log(f"{card.get('name')}: audio profile missing, reconnecting A2DP via BlueZ")
-            run(["busctl", "call", "--timeout=10", "org.bluez", path, "org.bluez.Device1",
-                 "ConnectProfile", "s", A2DP_SINK_UUID], timeout=12)
+        log(f"{card.get('name')}: audio profile missing, reconnecting best bearer")
+        connect_best_bearer(path)
 
     def announce(self, card_name: str, addr: str, sinks: list[dict[str, Any]], sources: list[dict[str, Any]] | None = None) -> bool:
         mac = addr.replace(":", "_").upper()
@@ -296,9 +437,10 @@ class Guard:
             if movable_sink_input(si):
                 run(["pactl", "move-sink-input", str(si.get("index")), name])
         if sources:
+            prefixes = (f"BLUEZ_INPUT.{mac}", f"BLUEZ_INPUT.{addr.upper()}")
             bt_src = next(
                 (s for s in sources
-                 if str(s.get("name", "")).upper().startswith(f"BLUEZ_INPUT.{mac}")
+                 if str(s.get("name", "")).upper().startswith(prefixes)
                  and not str(s.get("name", "")).endswith(".monitor")),
                 None,
             )
@@ -327,8 +469,13 @@ class Guard:
             profile = str(card.get("active_profile") or "")
             profiles = card.get("profiles") or {}
             st = self.cards.get(name)
-            if path and name not in self.cards:
-                ensure_le_preferred_bearer(path)
+            if path:
+                # Keep PreferredBearer aligned with the live bearer so Bluetooth UI reconnects never get
+                # trapped on LE1 when the headset is currently operating in Classic BR/EDR mode.
+                if profile.startswith("bap"):
+                    set_preferred_bearer(path, "le")
+                elif profile.startswith("a2dp"):
+                    set_preferred_bearer(path, "bredr")
             if st is None:
                 # Cards present at startup are left alone (respect existing routing).
                 st = CardState(announced=not self.started)
@@ -349,6 +496,7 @@ class Guard:
                 # Upgrade LE Audio bap-sink -> permanent 48kHz+32kHz bap-duplex once so dictation never switches profiles.
                 if profile == "bap-sink" and best_a2dp_profile(profiles) == "bap-duplex":
                     self.set_profile(name, "bap-duplex", "enable permanent 48kHz+32kHz LE Audio full-duplex")
+                    st.announced = False
                 # LDAC/AAC plays silence on WH-1000XM6 -> switch away.
                 codec = str(((sink or {}).get("properties") or {}).get("api.bluez5.codec", "")).lower()
                 if codec in ("ldac", "aac") and now - st.last_codec_fix > 1.0:
@@ -400,6 +548,7 @@ class Guard:
 
 
 def main() -> int:
+    start_bluez_agent()
     guard = Guard()
     log("started")
     wake = threading.Event()

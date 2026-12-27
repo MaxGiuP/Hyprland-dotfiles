@@ -49,6 +49,29 @@ FINAL_STAGE_WORDS = (
 TEST_CMD_WORDS = ("pytest", "cargo test", "npm test", "vitest", "jest", "unittest", "ctest")
 BUILD_CMD_WORDS = ("cargo build", "cargo check", "npm run build", "make", "ninja", "cmake", "makepkg", "tsc")
 PUSH_CMD_WORDS = ("git push", "git commit", "restart_quickshell.sh")
+USER_REQUEST_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.S | re.I)
+STRIP_XML_BLOCKS_RE = re.compile(
+    r"<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|SYSTEM_MESSAGE)>.*?</\1>",
+    re.S | re.I,
+)
+
+
+def extract_user_task_summary(raw_content: str | None) -> str:
+    if not raw_content or not isinstance(raw_content, str):
+        return ""
+    m = USER_REQUEST_RE.search(raw_content)
+    body = m.group(1) if m else STRIP_XML_BLOCKS_RE.sub(" ", raw_content)
+    body = re.sub(r"\[Attached screenshot file:[^\]]*\]", " ", body)
+    cleaned = " ".join(body.split()).strip()
+    if len(cleaned) > 160:
+        return cleaned[:159].rstrip() + "…"
+    return cleaned
+
+
+def is_spawned_by_live(ancestors: list[int], live_pids: set[int]) -> bool:
+    if not ancestors or not live_pids:
+        return False
+    return any(pid in live_pids for pid in ancestors)
 
 
 def parse_iso_epoch(raw: str | None) -> float | None:
@@ -210,6 +233,19 @@ def analyze_brain_transcript(
             model_label = compact_model_name(str(o.get("model")))
             break
 
+    task_summary = ""
+    for o in reversed(turn_objs):
+        if o.get("type") == "USER_INPUT" and o.get("content"):
+            task_summary = extract_user_task_summary(str(o.get("content")))
+            if task_summary:
+                break
+    if not task_summary:
+        for o in reversed(objs):
+            if o.get("type") == "USER_INPUT" and o.get("content"):
+                task_summary = extract_user_task_summary(str(o.get("content")))
+                if task_summary:
+                    break
+
     # Determine whether this conversation is actively working right now
     is_finished_turn = (
         last_type == "PLANNER_RESPONSE"
@@ -253,7 +289,30 @@ def analyze_brain_transcript(
 
     tools_used_in_turn: list[str] = []
     commands_in_turn: list[str] = []
+    verbose_log: list[str] = []
+    kind_icons = {
+        "command": "⚡",
+        "editing": "✏️",
+        "reading": "📖",
+        "subagent": "🤖",
+        "searching": "🔍",
+        "planning": "📋",
+    }
+
+    def _append_verbose(entry: str) -> None:
+        txt = " ".join((entry or "").split()).strip()
+        if txt and (not verbose_log or verbose_log[-1] != txt):
+            verbose_log.append(txt)
+
     for o in turn_objs:
+        otype = str(o.get("type") or "")
+        if otype == "PLANNER_RESPONSE":
+            thought = str(o.get("thinking") or "").strip()
+            if thought:
+                first_line = thought.splitlines()[0].strip()
+                if len(first_line) > 125:
+                    first_line = first_line[:124].rstrip() + "…"
+                _append_verbose(f"💭 {first_line}")
         for tc in (o.get("tool_calls") or []):
             if not isinstance(tc, dict):
                 continue
@@ -266,6 +325,28 @@ def analyze_brain_transcript(
                     commands_in_turn.append(
                         (str(targs.get("toolSummary") or "") + " " + str(targs.get("CommandLine") or "")).lower()
                     )
+            if tname and tname != "update_steps":
+                kind, detail = summarize_tool_call(tc)
+                prefix = kind_icons.get(kind, "🔧")
+                _append_verbose(f"{prefix} {detail}")
+        if otype == "PLANNER_RESPONSE" and not (o.get("tool_calls") or []):
+            final_txt = str(o.get("response") or o.get("content") or "").strip()
+            if final_txt:
+                first_final = final_txt.splitlines()[0].strip()
+                if len(first_final) > 135:
+                    first_final = first_final[:134].rstrip() + "…"
+                _append_verbose(f"✓ {first_final}")
+
+    verbose_log = verbose_log[-14:]
+    clean_steps: list[dict[str, str]] = []
+    if latest_steps:
+        for s in latest_steps[:10]:
+            st_title = str(s.get("title") or "").strip()
+            if st_title:
+                clean_steps.append({
+                    "status": str(s.get("status") or "pending").strip(),
+                    "title": st_title,
+                })
 
     progress = 0.0
     step_text = ""
@@ -298,9 +379,9 @@ def analyze_brain_transcript(
     else:
         if state == "working":
             has_edits = any(t in ("edit_file", "write_file") for t in tools_used_in_turn)
-            recent_cmd = commands_in_turn[-1] if commands_in_turn else ""
             has_push = any(any(w in c for w in PUSH_CMD_WORDS) for c in commands_in_turn[-2:])
             has_tests = any(any(w in c for w in TEST_CMD_WORDS) for c in commands_in_turn[-2:])
+            tcount = len(tools_used_in_turn)
             if has_push:
                 progress = 0.90
                 nearly_finished = True
@@ -310,13 +391,16 @@ def analyze_brain_transcript(
                 nearly_finished = True
                 stage_label = "Verifying tests"
             elif has_edits:
-                progress = 0.55
+                progress = round(min(0.74, 0.48 + 0.03 * tcount), 2)
                 stage_label = "Editing & building"
-            elif len(tools_used_in_turn) >= 3:
-                progress = 0.35
+            elif tcount >= 3:
+                progress = round(min(0.46, 0.24 + 0.035 * tcount), 2)
                 stage_label = "Analyzing workspace"
+            elif tcount >= 1:
+                progress = round(min(0.26, 0.14 + 0.04 * tcount), 2)
+                stage_label = "Inspecting context"
             else:
-                progress = 0.18
+                progress = 0.12
                 stage_label = "Starting task"
         else:
             progress = 0.0 if is_canceled else 1.0
@@ -354,6 +438,10 @@ def analyze_brain_transcript(
         "turnStartedAt": int(turn_started_at) if state == "working" else 0,
         "turnElapsedSec": turn_elapsed,
         "lastUpdateAgeSec": last_active_age,
+        "taskSummary": task_summary,
+        "toolCount": len(tools_used_in_turn),
+        "steps": clean_steps,
+        "verboseLog": verbose_log,
     }
 
 
@@ -558,10 +646,13 @@ def collect() -> dict[str, Any]:
             stack.extend(children_map.get(c, []))
         return out
 
-    # 1. Discover live Agents
+    # 1. Discover live Agents (excluding voice-call transport bridges so only real task/coding agents count)
     agents: list[dict[str, Any]] = []
     claimed_convs: set[str] = set()
     agent_root_pids: dict[int, dict[str, Any]] = {}
+    live_daemon_pids: set[int] = {
+        pid for pid, info in procs.items() if "quick_agent_gemini_live.py" in info["cmdline"]
+    }
 
     home = Path.home()
     cli_brain_dir = home / ".gemini/antigravity-cli/brain"
@@ -600,6 +691,8 @@ def collect() -> dict[str, Any]:
                 if tr_path.exists():
                     meta = analyze_brain_transcript(conv_id, tr_path, now_mono, has_live_owner=True)
 
+            ancs = ancestors_of(pid)
+            from_live = is_spawned_by_live(ancs, live_daemon_pids)
             desc = descendants_of(pid)
             tree_cpu = round(info["cpuPct"] + sum(procs[d]["cpuPct"] for d in desc if d in procs), 1)
             state = meta["state"] if meta else ("working" if tree_cpu >= 0.8 else "waiting")
@@ -608,11 +701,12 @@ def collect() -> dict[str, Any]:
 
             agent_obj = {
                 "id": f"agy:{pid}",
-                "provider": "Antigravity CLI",
-                "shortProvider": "agy",
-                "icon": "auto_awesome",
+                "provider": "Live System Agent" if from_live else "Antigravity CLI",
+                "shortProvider": "Live Agent" if from_live else "agy",
+                "icon": "engineering" if from_live else "auto_awesome",
                 "pid": pid,
-                "ancestors": ancestors_of(pid),
+                "ancestors": ancs,
+                "spawnedByLive": from_live,
                 "convId": conv_id,
                 "model": (meta["model"] if meta and meta["model"] else "Gemini"),
                 "state": state,
@@ -626,50 +720,32 @@ def collect() -> dict[str, Any]:
                 "sessionStartedAt": info["startedAt"],
                 "sessionElapsedSec": info["elapsedSec"],
                 "cpuPct": tree_cpu,
+                "taskSummary": meta["taskSummary"] if meta else "",
+                "toolCount": meta["toolCount"] if meta else 0,
+                "steps": meta["steps"] if meta else [],
+                "verboseLog": meta["verboseLog"] if meta else [],
             }
             agents.append(agent_obj)
             agent_root_pids[pid] = agent_obj
             continue
 
-        # B) Quickshell Gemini 4 Live / QuickAgent one-shot runs
+        # B) Skip Live Voice transport processes (`quick_agent_gemini_live.py` daemon & `--attach` bridge);
+        #    Live Voice already has its own stage card, and only delegated/sidebar task workers should count as agents.
         if "quick_agent_gemini_live.py" in cmd:
-            desc = descendants_of(pid)
-            tree_cpu = round(info["cpuPct"] + sum(procs[d]["cpuPct"] for d in desc if d in procs), 1)
-            mode_label = "Live Translate" if "--mode translate" in cmd else "Gemini 4 Live"
-            agent_obj = {
-                "id": f"gemini-live:{pid}",
-                "provider": mode_label,
-                "shortProvider": "Live",
-                "icon": "graphic_eq",
-                "pid": pid,
-                "ancestors": ancestors_of(pid),
-                "convId": "",
-                "model": "Gemini 4 Live",
-                "state": "working",
-                "statusText": "Live voice conversation active",
-                "stageLabel": "Streaming real-time audio",
-                "stepText": "",
-                "progress": 0.5,
-                "nearlyFinished": False,
-                "startedAt": info["startedAt"],
-                "elapsedSec": info["elapsedSec"],
-                "sessionStartedAt": info["startedAt"],
-                "sessionElapsedSec": info["elapsedSec"],
-                "cpuPct": tree_cpu,
-            }
-            agents.append(agent_obj)
-            agent_root_pids[pid] = agent_obj
             continue
 
         if "quick_agent.py" in cmd and "quick_agent_voice.py" not in cmd and "quick_agent_gemini_live.py" not in cmd:
-            if "--list-models" not in cmd and "--gemini-key-status" not in cmd:
+            if "--list-models" not in cmd and "--gemini-key-status" not in cmd and "--state-read" not in cmd:
+                ancs = ancestors_of(pid)
+                from_live = is_spawned_by_live(ancs, live_daemon_pids)
                 agent_obj = {
                     "id": f"quick-agent:{pid}",
-                    "provider": "Sidebar Agent",
-                    "shortProvider": "Sidebar",
-                    "icon": "smart_toy",
+                    "provider": "Live System Agent" if from_live else "Sidebar Agent",
+                    "shortProvider": "Live Agent" if from_live else "Sidebar",
+                    "icon": "engineering" if from_live else "smart_toy",
                     "pid": pid,
-                    "ancestors": ancestors_of(pid),
+                    "ancestors": ancs,
+                    "spawnedByLive": from_live,
                     "convId": "",
                     "model": "Auto Router",
                     "state": "working",
@@ -683,6 +759,10 @@ def collect() -> dict[str, Any]:
                     "sessionStartedAt": info["startedAt"],
                     "sessionElapsedSec": info["elapsedSec"],
                     "cpuPct": info["cpuPct"],
+                    "taskSummary": "",
+                    "toolCount": 0,
+                    "steps": [],
+                    "verboseLog": [],
                 }
                 agents.append(agent_obj)
                 agent_root_pids[pid] = agent_obj
@@ -691,6 +771,8 @@ def collect() -> dict[str, Any]:
         # C) Other CLI Coding Agents (Claude Code, Codex, Hermes, Gemini CLI, OpenCode, Aider)
         cli_prov = detect_cli_provider(exe, info["args"])
         if cli_prov:
+            ancs = ancestors_of(pid)
+            from_live = is_spawned_by_live(ancs, live_daemon_pids)
             desc = descendants_of(pid)
             tree_cpu = round(info["cpuPct"] + sum(procs[d]["cpuPct"] for d in desc if d in procs), 1)
             has_active_child = any(
@@ -711,7 +793,8 @@ def collect() -> dict[str, Any]:
                 "shortProvider": cli_prov.split()[0],
                 "icon": "terminal",
                 "pid": pid,
-                "ancestors": ancestors_of(pid),
+                "ancestors": ancs,
+                "spawnedByLive": from_live,
                 "convId": "",
                 "model": cli_prov,
                 "state": "working" if is_working else "waiting",
@@ -729,6 +812,10 @@ def collect() -> dict[str, Any]:
                 "sessionStartedAt": info["startedAt"],
                 "sessionElapsedSec": info["elapsedSec"],
                 "cpuPct": tree_cpu,
+                "taskSummary": "",
+                "toolCount": 0,
+                "steps": [],
+                "verboseLog": [],
             }
             agents.append(agent_obj)
             agent_root_pids[pid] = agent_obj
@@ -783,6 +870,11 @@ def collect() -> dict[str, Any]:
                         "sessionStartedAt": meta["turnStartedAt"],
                         "sessionElapsedSec": meta["turnElapsedSec"],
                         "cpuPct": 0.0,
+                        "spawnedByLive": False,
+                        "taskSummary": meta["taskSummary"],
+                        "toolCount": meta["toolCount"],
+                        "steps": meta["steps"],
+                        "verboseLog": meta["verboseLog"],
                     }
                 )
 

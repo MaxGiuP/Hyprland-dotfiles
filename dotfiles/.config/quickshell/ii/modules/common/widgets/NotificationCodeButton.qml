@@ -19,16 +19,24 @@ RippleButton {
     colBackground: Appearance.colors.colPrimaryContainer
     colBackgroundHover: Appearance.colors.colPrimaryContainerHover
     colRipple: Appearance.colors.colPrimaryContainerActive
-    buttonText: feedback > 0 ? Translation.tr("Copied")
-        : feedback < 0 ? Translation.tr("Try again") : Translation.tr("Copy code")
-    onClicked: Notifications.copyCode(notification.notificationId)
+    buttonText: feedback === 2 ? Translation.tr("Inserted")
+        : feedback === 1 ? Translation.tr("Copied")
+        : feedback < 0 ? Translation.tr("Try again") : Translation.tr("Insert code")
+    onClicked: Notifications.insertCode(notification.notificationId)
+    altAction: () => Notifications.copyCode(notification.notificationId)
     onNotificationChanged: feedback = 0
 
     Connections {
         target: Notifications
         enabled: root.visible
+        function onCodeInsertResult(id, ok) {
+            if (id !== root.notification?.notificationId) return;
+            root.feedback = ok ? 2 : -1;
+            reset.restart();
+        }
         function onCodeCopyResult(id, ok) {
             if (id !== root.notification?.notificationId) return;
+            if (root.feedback === 2 && ok) return;
             root.feedback = ok ? 1 : -1;
             reset.restart();
         }
@@ -44,7 +52,7 @@ RippleButton {
         spacing: 5
         MaterialSymbol {
             Layout.leftMargin: 4
-            text: root.feedback > 0 ? "check" : root.feedback < 0 ? "refresh" : "content_copy"
+            text: root.feedback > 0 ? "check" : root.feedback < 0 ? "refresh" : "input"
             iconSize: 15
             color: Appearance.colors.colOnPrimaryContainer
         }

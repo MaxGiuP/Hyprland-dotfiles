@@ -86,14 +86,5 @@ Item {
             onQueryEdited: value => root.host.updateSearchQuery(value)
             onResultSelected: result => root.host.applyNavigation(result.pageIndex,result.subTab,result.sectionId)
         }
-        IconToolbarButton {
-            Layout.preferredWidth: 38
-            Layout.preferredHeight: 38
-            text: root.host.configPathCopied ? "check" : "code"
-            Accessible.name: Translation.tr("Open config file")
-            downAction: () => root.host.openConfigFile()
-            altAction: () => root.host.copyConfigPath()
-            StyledToolTip { text: Translation.tr("Open config file\nRight-click to copy path") }
-        }
     }
 }

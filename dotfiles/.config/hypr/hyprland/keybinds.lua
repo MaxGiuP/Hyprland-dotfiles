@@ -345,7 +345,7 @@ bind([[Super]], [[X]], [[exec]], [[code]], { description = [[Open VS Code]] })
 bind([[Ctrl+Super]], [[V]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "pavucontrol-qt" "pavucontrol"]], nil) -- Volume mixer
 bind([[Super]], [[I]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_quickshell_settings.sh]], nil) -- Settings app
 bind([[]], [[XF86Tools]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_quickshell_settings.sh]], nil) -- Settings app
-bind([[Ctrl+Shift]], [[Escape]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "plasma-systemmonitor" "gnome-system-monitor --page-name Processes" "command -v btop && kitty -1 fish -c btop"]], nil) -- Task manager
+bind([[Ctrl+Shift]], [[Escape]], [[exec]], [[bash ~/.config/quickshell/ii/helpers/expansion_launcher_settings.sh ~/.config/quickshell/ii/settings.qml system-tools 0 ""]], { description = [[Native Process Manager]] }) -- Task manager
 
 -- # Cursed stuff
 -- ## Make window not amogus large

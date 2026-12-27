@@ -5,6 +5,7 @@ import qs.modules.common.functions
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material as MaterialStyle
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
@@ -21,6 +22,10 @@ Item {
     id: root
     focus: true
     activeFocusOnTab: true
+    MaterialStyle.Material.theme: Appearance.m3colors.darkmode ? MaterialStyle.Material.Dark : MaterialStyle.Material.Light
+    MaterialStyle.Material.accent: Appearance.colors.colPrimary
+    MaterialStyle.Material.background: Appearance.colors.colLayer0
+    MaterialStyle.Material.foreground: Appearance.m3colors.m3onSurface
     property int sidebarWidth: Appearance.sizes.sidebarWidth
     property int sidebarPadding: 10
     property bool showAudioOutputDialog: false

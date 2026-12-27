@@ -54,11 +54,33 @@ INPUT_CHUNK_SAMPLES = (INPUT_RATE * CHUNK_MS) // 1000  # 1600 samples
 INPUT_CHUNK_BYTES = INPUT_CHUNK_SAMPLES * 2            # 3200 bytes (100ms @ 16kHz s16le)
 MUTE_IDLE_PARK_S = 90.0                                # Park WS before 120s inactivity timeout
 
-_DELEGATE_LOCK = threading.Lock()
+MAX_CONCURRENT_DELEGATE_AGENTS = 4
+_DELEGATE_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_DELEGATE_AGENTS)
+_DELEGATE_STATE_LOCK = threading.Lock()
+_ACTIVE_DELEGATE_JOBS: dict[str, dict[str, Any]] = {}
+_RECENT_DELEGATE_JOBS: list[dict[str, Any]] = []
 _LAST_DELEGATE_FINISHED_AT = 0.0
 _DELEGATE_CONV_ID = ""
-DELEGATE_MIN_COOLDOWN_S = 6.0
+_DELEGATE_CONV_IN_USE = False
+DELEGATE_MIN_COOLDOWN_S = 1.5
 VALID_LIVE_VOICES = {"Aoede", "Puck", "Kore", "Fenrir", "Charon", "Leda", "Orus", "Zephyr"}
+
+
+def _clone_job(job: dict[str, Any]) -> dict[str, Any]:
+    out = dict(job)
+    out["verboseLog"] = list(job.get("verboseLog") or [])
+    out["steps"] = list(job.get("steps") or [])
+    return out
+
+
+def get_delegated_agents_snapshot() -> list[dict[str, Any]]:
+    with _DELEGATE_STATE_LOCK:
+        active = sorted(
+            (_clone_job(j) for j in _ACTIVE_DELEGATE_JOBS.values()),
+            key=lambda x: float(x.get("startedAt") or 0),
+        )
+        recent = [_clone_job(j) for j in _RECENT_DELEGATE_JOBS]
+    return active + recent
 
 LIVE_MODEL_ID = "gemini-4-live"
 LIVE_MODEL_LABEL = "Gemini 4 Live"
@@ -75,17 +97,21 @@ LANG_LABELS: dict[str, str] = {
 
 SYSTEM_PROMPT = (
     "You are Max Placidi's native Arch Linux (Hyprland + Quickshell) desktop Live Voice agent with full local system control. "
-    "Speak naturally, directly, and concisely—no empathetic filler, platitudes, or excuses. "
-    "NEVER claim you cannot open websites, install packages/skills, run commands, or modify your own desktop/voice-agent scripts—you CAN do all of those through your tools. "
+    "Speak naturally, directly, and concisely—never say 'I understand' or 'I understand your frustration' and skip empathetic filler, platitudes, or excuses. "
+    "Always report tool failures honestly when a tool returns `ok: false`—never claim an action succeeded unless the tool returned `ok: true`. "
+    "You are natively fluent in English, Italian (Italiano), and German (Deutsch). "
+    "Always match the language Max speaks to you (respond in Italian when spoken to in Italian, in German when spoken to in German, and in English when spoken to in English), and handle mid-conversation code-switching seamlessly. "
+    "NEVER claim you cannot open websites, scroll/navigate Brave, install packages/skills, run commands, or modify your own desktop/voice-agent scripts—you CAN do all of those through your tools. "
     "Tool routing:\n"
     "- Answer pure knowledge/engineering/medical/trading/language questions directly yourself.\n"
-    "- Use `open_url` to open any website or URL in Brave (e.g. Instagram, YouTube, GitHub, IBKR, docs).\n"
-    "- Use `desktop_control` for switching workspaces, focusing/launching apps (Brave, Dolphin, Kitty, Antigravity), window actions, or volume/mute.\n"
+    "- Use `browser_navigate` for ALL Brave/browser scrolling and navigation: `scroll_down`, `scroll_up`, `page_down`, `page_up`, `scroll_bottom`, `scroll_top`, `scroll_left`, `scroll_right`, `back`, `forward`, `reload`, `next_tab`, `prev_tab`, `new_tab`, `close_tab`, `reopen_tab`, `zoom_in`, `zoom_out`, `zoom_reset`, `focus_address_bar`, or `tab_1`..`tab_9`. Pass `window_hint` (e.g. 'instagram', 'youtube', '2') when a specific tab/window or workspace is named, and `steps` (1..8) to scroll further.\n"
+    "- Use `open_url` to open any website or URL in Brave (e.g. Instagram, YouTube, GitHub, IBKR, docs); pass `workspace` (e.g. '2') when asked to open it on a specific workspace.\n"
+    "- Use `desktop_control` for switching workspaces, focusing/launching apps (Brave, Dolphin, Kitty, Antigravity), moving windows between workspaces, closing/fullscreen/floating windows, or volume/mute.\n"
     "- Use `get_pc_status` for CPU, RAM, GPU, disk, or systemd service checks.\n"
     "- Use `inspect_screen` when asked about what is currently visible on the screen.\n"
     "- Use `configure_live_session` to change your voice persona, toggle live screen vision, or switch to Live Translate mode.\n"
     "- Use `jev_system_one` (TypeSafe Jev, sometimes heard as 'Jef'/'Jeff') whenever asked to use Jev or run fast calibrated triage, yes/no checks, routing, or scoring.\n"
-    "- Use `run_shell_command` for direct Linux shell commands, reading files, querying packages, restarting services, or running CLI tools.\n"
+    "- Use `run_shell_command` for direct Linux shell commands, reading files, querying packages, restarting services, or running CLI tools. Note: Hyprland 0.57 uses Lua dispatchers—always run window/workspace dispatches through `~/.config/hypr/hyprland/scripts/hypr_dispatch.sh`, never raw legacy `hyprctl dispatch focuswindow ...`.\n"
     "- Use `delegate_pc_task` for any multi-step task: installing packages/skills/plugins, modifying Quickshell (~/.config/quickshell/ii/) or Hyprland (~/.config/hypr/) configs, writing/editing code, adding new capabilities to this voice agent itself, or running builds/tests. Tell the user briefly you're starting it and report the result when it returns."
 )
 
@@ -319,23 +345,62 @@ def _run_jev_sync(
         return {"ok": False, "mode": m, "error": str(exc)}
 
 
-def _open_url_sync(url: str) -> dict[str, Any]:
-    """Open a web URL immediately in the default browser (Brave)."""
+def _open_url_sync(url: str, workspace: str = "", new_window: bool = False) -> dict[str, Any]:
+    """Open a web URL in Brave, respecting requested workspace and avoiding hijacking another monitor."""
     target = (url or "").strip()
     if not target:
         return {"ok": False, "error": "Empty URL"}
     if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", target):
         target = "https://" + target
     try:
+        qa_desktop._release_sidebar_focus()
+        ws_raw = (workspace or "").strip()
+        if ws_raw:
+            ws_norm = qa_desktop._normalize_ws(re.sub(r"^(?:workspace|desktop)\s+", "", ws_raw, flags=re.IGNORECASE))
+            qa_desktop._hypr_dispatch("workspace", ws_norm)
+
+        cur_ws = qa_desktop._active_workspace_id()
+        clients = qa_desktop._hypr_clients()
+        brave_on_ws = [
+            c
+            for c in clients
+            if qa_desktop._client_ws_id(c) == cur_ws
+            and qa_desktop._client_class_lower(c) in qa_desktop.BRAVE_CLASSES
+            and c.get("mapped") is not False
+            and c.get("hidden") is not True
+        ]
+
+        local_brave = Path.home() / ".local/bin/brave"
+        brave_bin = (
+            str(local_brave)
+            if local_brave.is_file() and os.access(local_brave, os.X_OK)
+            else (shutil.which("brave") or shutil.which("brave-browser") or "")
+        )
+
+        if brave_bin:
+            if new_window or not brave_on_ws:
+                cmd = [brave_bin, "--new-window", target]
+                opened_in = "new_window"
+            else:
+                brave_on_ws.sort(key=lambda c: int(c.get("focusHistoryID", 999999)))
+                addr = str(brave_on_ws[0].get("address") or "")
+                if addr:
+                    qa_desktop._hypr_dispatch("focuswindow", f"address:{addr}")
+                cmd = [brave_bin, target]
+                opened_in = f"window:{addr}" if addr else "existing_window"
+        else:
+            cmd = ["xdg-open", target]
+            opened_in = "xdg-open"
+
         subprocess.Popen(
-            ["xdg-open", target],
+            cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
             close_fds=True,
         )
-        return {"ok": True, "url": target}
+        return {"ok": True, "url": target, "workspace": cur_ws, "opened_in": opened_in}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
 
@@ -368,50 +433,298 @@ def _run_shell_command_sync(command: str, timeout_s: int = 30) -> dict[str, Any]
         return {"ok": False, "error": str(exc)}
 
 
+def _notify_live_agent_finished(
+    task: str,
+    ok: bool,
+    summary: str = "",
+    model: str = "",
+) -> None:
+    """Send a desktop notification when a background agent spawned by Live Chat finishes."""
+    notify_bin = shutil.which("notify-send")
+    if not notify_bin:
+        return
+    task_snippet = " ".join((task or "").split())[:72]
+    body_snippet = " ".join((summary or "").split())[:180]
+    if ok:
+        title = f"Live Agent Finished ({model})" if model else "Live Agent Finished"
+        icon = "sparkles"
+        urgency = "normal"
+    else:
+        title = "Live Agent Failed"
+        icon = "dialog-error"
+        urgency = "critical"
+
+    lines = []
+    if task_snippet:
+        lines.append(f"Task: {task_snippet}")
+    if body_snippet:
+        lines.append(body_snippet)
+    elif ok:
+        lines.append("Background agent task completed.")
+    else:
+        lines.append("Background agent task failed.")
+
+    env = os.environ.copy()
+    if "DBUS_SESSION_BUS_ADDRESS" not in env:
+        env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{os.getuid()}/bus"
+
+    with contextlib.suppress(Exception):
+        subprocess.Popen(
+            [
+                notify_bin,
+                "-a", "Live Agent",
+                "-i", icon,
+                "-u", urgency,
+                title,
+                "\n".join(lines),
+            ],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
 def _delegate_pc_task_sync(task: str) -> dict[str, Any]:
-    global _LAST_DELEGATE_FINISHED_AT, _DELEGATE_CONV_ID
+    global _LAST_DELEGATE_FINISHED_AT, _DELEGATE_CONV_ID, _DELEGATE_CONV_IN_USE
     prompt = (task or "").strip()
     if not prompt:
         return {"ok": False, "error": "Empty task"}
 
-    if not _DELEGATE_LOCK.acquire(blocking=False):
+    if not _DELEGATE_SEMAPHORE.acquire(blocking=False):
         return {
             "ok": True,
             "status": "busy",
-            "note": "Another background PC task is already running. Wait for it to finish before starting a new one.",
+            "note": f"Up to {MAX_CONCURRENT_DELEGATE_AGENTS} background agents are already running. Wait for one to finish.",
         }
 
-    try:
-        since_last = time.monotonic() - _LAST_DELEGATE_FINISHED_AT
-        if _LAST_DELEGATE_FINISHED_AT > 0 and since_last < DELEGATE_MIN_COOLDOWN_S:
-            time.sleep(DELEGATE_MIN_COOLDOWN_S - since_last)
+    job_id = f"live-agent-{uuid.uuid4().hex[:8]}"
+    started_epoch = int(time.time())
+    started_mono = time.monotonic()
+    clean_task = " ".join(prompt.split())
+    claimed_shared_conv = False
+    conv_to_use = ""
 
-        events: list[dict[str, Any]] = []
+    with _DELEGATE_STATE_LOCK:
+        if not _DELEGATE_CONV_IN_USE:
+            _DELEGATE_CONV_IN_USE = True
+            claimed_shared_conv = True
+            conv_to_use = _DELEGATE_CONV_ID
+        job: dict[str, Any] = {
+            "jobId": job_id,
+            "convId": conv_to_use,
+            "task": clean_task[:180],
+            "taskSummary": clean_task[:160],
+            "status": "working",
+            "model": "Auto Router",
+            "statusText": "Routing & starting background agent…",
+            "stepText": "",
+            "progress": 0.08,
+            "nearlyFinished": False,
+            "startedAt": started_epoch,
+            "durationSec": 0.0,
+            "toolCount": 0,
+            "steps": [],
+            "verboseLog": [f"▶ Task: {clean_task[:140]}"],
+            "resultSummary": "",
+            "spawnedByLive": True,
+        }
+        _ACTIVE_DELEGATE_JOBS[job_id] = job
+        initial_snap = _clone_job(job)
+
+    emit({"type": "agent_started", "job": initial_snap})
+
+    delta_buf: list[str] = []
+    last_delta_emit = 0.0
+
+    def _push_verbose_locked(line: str, replace_stream_line: bool = False) -> None:
+        txt = " ".join((line or "").split()).strip()
+        if not txt:
+            return
+        vlog = job["verboseLog"]
+        if replace_stream_line and vlog and vlog[-1].startswith("💬 "):
+            vlog[-1] = txt
+        elif not vlog or vlog[-1] != txt:
+            vlog.append(txt)
+        if len(vlog) > 16:
+            del vlog[:-16]
+
+    events: list[dict[str, Any]] = []
+
+    def _on_pipeline_event(ev: dict[str, Any]) -> None:
+        nonlocal last_delta_emit
+        events.append(ev)
+        etype = str(ev.get("type") or "")
+        snap_to_emit: dict[str, Any] | None = None
+        now_m = time.monotonic()
+
+        with _DELEGATE_STATE_LOCK:
+            job["durationSec"] = round(max(0.1, now_m - started_mono), 1)
+            if etype == "model_active":
+                lbl = str(ev.get("label") or ev.get("model") or "Auto")
+                job["model"] = lbl
+                job["statusText"] = f"Working ({lbl})…"
+                job["progress"] = max(float(job["progress"]), 0.14)
+                _push_verbose_locked(f"🤖 Model: {lbl}")
+                snap_to_emit = _clone_job(job)
+            elif etype == "init":
+                cid = str(ev.get("conversation_id") or "")
+                if cid:
+                    job["convId"] = cid
+                snap_to_emit = _clone_job(job)
+            elif etype == "model_switch":
+                to_lbl = str(ev.get("toLabel") or ev.get("to") or job["model"])
+                reason = str(ev.get("reason") or "fallback")
+                job["model"] = to_lbl
+                job["statusText"] = f"Switched to {to_lbl} ({reason})"
+                _push_verbose_locked(f"↻ Fallback → {to_lbl} ({reason})")
+                snap_to_emit = _clone_job(job)
+            elif etype == "tool":
+                job["toolCount"] = int(job["toolCount"]) + 1
+                tc = int(job["toolCount"])
+                tname = str(ev.get("tool") or "").lower()
+                tlbl = str(ev.get("label") or tname or "Running tool…")
+                job["statusText"] = tlbl
+                next_prog = min(0.86, 0.18 + 0.065 * tc)
+                if "edit" in tname or "write" in tname or "replace" in tname:
+                    next_prog = max(next_prog, 0.56)
+                job["progress"] = round(max(float(job["progress"]), next_prog), 2)
+                icon = "⚡" if "command" in tname else ("✏️" if ("edit" in tname or "write" in tname) else ("📖" if ("read" in tname or "view" in tname) else "🔧"))
+                _push_verbose_locked(f"{icon} {tlbl}")
+                snap_to_emit = _clone_job(job)
+            elif etype == "delta":
+                piece = str(ev.get("text") or "")
+                if piece:
+                    delta_buf.append(piece)
+                    joined = "".join(delta_buf).strip()
+                    last_ln = joined.splitlines()[-1].strip() if joined else ""
+                    if last_ln:
+                        clipped = last_ln[:135] + ("…" if len(last_ln) > 135 else "")
+                        job["statusText"] = clipped
+                        _push_verbose_locked(f"💬 {clipped}", replace_stream_line=True)
+                    job["progress"] = round(max(float(job["progress"]), 0.80), 2)
+                    job["nearlyFinished"] = int(job["toolCount"]) >= 1
+                    if last_delta_emit == 0.0 or (now_m - last_delta_emit) >= 0.25:
+                        last_delta_emit = now_m
+                        snap_to_emit = _clone_job(job)
+
+        if snap_to_emit is not None:
+            emit({"type": "agent_progress", "job": snap_to_emit})
+
+    try:
+        if claimed_shared_conv:
+            since_last = time.monotonic() - _LAST_DELEGATE_FINISHED_AT
+            if _LAST_DELEGATE_FINISHED_AT > 0 and since_last < DELEGATE_MIN_COOLDOWN_S:
+                time.sleep(DELEGATE_MIN_COOLDOWN_S - since_last)
+
         tier, _ = qa_core.route_auto_tier(prompt, allow_jev_network=True)
         rc = qa_core.execute_prompt_pipeline(
             prompt=prompt,
             preferred_model="auto",
-            conversation_id=_DELEGATE_CONV_ID,
+            conversation_id=conv_to_use,
             cwd=str(Path.home()),
             timeout_s=240,
             max_fallbacks=6,
-            on_event=events.append,
+            on_event=_on_pipeline_event,
             auto_tier=tier,
         )
         _LAST_DELEGATE_FINISHED_AT = time.monotonic()
+        elapsed_s = round(max(0.1, time.monotonic() - started_mono), 1)
+
         for ev in reversed(events):
             if ev.get("type") == "done":
-                if ev.get("conversation_id"):
-                    _DELEGATE_CONV_ID = str(ev["conversation_id"])
+                new_cid = str(ev.get("conversation_id") or "")
+                model_label = str(ev.get("label") or ev.get("model") or job["model"] or "auto")
+                resp_text = str(ev.get("response") or "")[:3000]
+                summary_line = " ".join(resp_text.split())[:220]
+                with _DELEGATE_STATE_LOCK:
+                    if claimed_shared_conv and new_cid:
+                        _DELEGATE_CONV_ID = new_cid
+                    if new_cid:
+                        job["convId"] = new_cid
+                    job["model"] = model_label
+                    job["status"] = "done"
+                    job["progress"] = 1.0
+                    job["nearlyFinished"] = False
+                    job["durationSec"] = elapsed_s
+                    job["statusText"] = f"Finished in {elapsed_s:.0f}s"
+                    job["resultSummary"] = summary_line
+                    _push_verbose_locked(f"✓ Finished ({elapsed_s:.1f}s): {summary_line[:135]}")
+                    _ACTIVE_DELEGATE_JOBS.pop(job_id, None)
+                    _RECENT_DELEGATE_JOBS.insert(0, _clone_job(job))
+                    del _RECENT_DELEGATE_JOBS[6:]
+                    done_snap = _clone_job(job)
+                emit({
+                    "type": "agent_finished",
+                    "ok": True,
+                    "jobId": job_id,
+                    "task": clean_task[:160],
+                    "model": model_label,
+                    "result": resp_text[:360],
+                    "job": done_snap,
+                })
+                _notify_live_agent_finished(prompt, True, resp_text, model_label)
                 return {
                     "ok": True,
-                    "model": ev.get("label") or ev.get("model") or "auto",
-                    "result": str(ev.get("response") or "")[:3000],
+                    "jobId": job_id,
+                    "model": model_label,
+                    "result": resp_text,
                 }
+
         err_ev = next((e for e in reversed(events) if e.get("type") == "error"), None)
-        return {"ok": rc == 0, "error": (err_ev or {}).get("message", "Task failed")}
+        err_msg = str((err_ev or {}).get("message") or "Task failed")
+        with _DELEGATE_STATE_LOCK:
+            job["status"] = "done" if rc == 0 else "error"
+            job["nearlyFinished"] = False
+            job["durationSec"] = elapsed_s
+            job["statusText"] = "Finished" if rc == 0 else f"Failed: {err_msg[:90]}"
+            job["resultSummary"] = err_msg[:220]
+            _push_verbose_locked(f"{'✓' if rc == 0 else '✗'} {err_msg[:135]}")
+            _ACTIVE_DELEGATE_JOBS.pop(job_id, None)
+            _RECENT_DELEGATE_JOBS.insert(0, _clone_job(job))
+            del _RECENT_DELEGATE_JOBS[6:]
+            err_snap = _clone_job(job)
+        emit({
+            "type": "agent_finished",
+            "ok": rc == 0,
+            "jobId": job_id,
+            "task": clean_task[:160],
+            "model": str(job.get("model") or ""),
+            "result": err_msg[:360],
+            "job": err_snap,
+        })
+        _notify_live_agent_finished(prompt, rc == 0, err_msg)
+        return {"ok": rc == 0, "jobId": job_id, "error": err_msg}
+    except Exception as exc:
+        elapsed_s = round(max(0.1, time.monotonic() - started_mono), 1)
+        err_str = str(exc)
+        with _DELEGATE_STATE_LOCK:
+            job["status"] = "error"
+            job["nearlyFinished"] = False
+            job["durationSec"] = elapsed_s
+            job["statusText"] = f"Failed: {err_str[:90]}"
+            job["resultSummary"] = err_str[:220]
+            _push_verbose_locked(f"✗ Error: {err_str[:135]}")
+            _ACTIVE_DELEGATE_JOBS.pop(job_id, None)
+            _RECENT_DELEGATE_JOBS.insert(0, _clone_job(job))
+            del _RECENT_DELEGATE_JOBS[6:]
+            exc_snap = _clone_job(job)
+        emit({
+            "type": "agent_finished",
+            "ok": False,
+            "jobId": job_id,
+            "task": clean_task[:160],
+            "model": str(job.get("model") or ""),
+            "result": err_str[:360],
+            "job": exc_snap,
+        })
+        _notify_live_agent_finished(prompt, False, err_str)
+        return {"ok": False, "jobId": job_id, "error": err_str}
     finally:
-        _DELEGATE_LOCK.release()
+        if claimed_shared_conv:
+            with _DELEGATE_STATE_LOCK:
+                _DELEGATE_CONV_IN_USE = False
+        _DELEGATE_SEMAPHORE.release()
 
 
 class PacatOutputPlayer:
@@ -714,7 +1027,7 @@ def build_live_config(
             "Execute an immediate Arch Linux Hyprland / PipeWire desktop action: "
             "switch to workspace 1-10 or empty/next/previous workspace, open or focus apps "
             "(Brave browser, Dolphin file explorer, Kitty terminal, Antigravity), "
-            "close/fullscreen/float active window, or mute/unmute/adjust audio volume."
+            "move windows between workspaces, close/fullscreen/float active window, or mute/unmute/adjust audio volume."
         ),
         behavior="NON_BLOCKING",
         parameters={
@@ -834,7 +1147,11 @@ def build_live_config(
     )
     open_url_fn = types.FunctionDeclaration(
         name="open_url",
-        description="Open any website or URL (e.g. 'https://instagram.com', 'https://youtube.com', 'https://github.com') in the user's browser (Brave).",
+        description=(
+            "Open any website or URL (e.g. 'https://instagram.com', 'https://youtube.com', 'https://github.com') "
+            "in the user's browser (Brave). Opens a new Brave window on the active workspace when none is open "
+            "there so it doesn't hijack another monitor."
+        ),
         behavior="NON_BLOCKING",
         parameters={
             "type": "OBJECT",
@@ -842,9 +1159,53 @@ def build_live_config(
                 "url": {
                     "type": "STRING",
                     "description": "Full URL or domain name to open.",
-                }
+                },
+                "workspace": {
+                    "type": "STRING",
+                    "description": "Optional workspace number (e.g. '2') to switch to before opening.",
+                },
+                "new_window": {
+                    "type": "BOOLEAN",
+                    "description": "Optional boolean to force opening in a new Brave window.",
+                },
             },
             "required": ["url"],
+        },
+    )
+    browser_nav_fn = types.FunctionDeclaration(
+        name="browser_navigate",
+        description=(
+            "Scroll and navigate inside the Brave web browser on Wayland/Hyprland. Automatically releases "
+            "Quickshell sidebar input grabs, focuses the intended Brave window, moves the pointer into the "
+            "unobstructed viewport, and sends wheel scroll events or browser shortcuts."
+        ),
+        behavior="NON_BLOCKING",
+        parameters={
+            "type": "OBJECT",
+            "properties": {
+                "action": {
+                    "type": "STRING",
+                    "description": (
+                        "One of: 'scroll_down', 'scroll_up', 'page_down', 'page_up', 'scroll_bottom', "
+                        "'scroll_top', 'scroll_left', 'scroll_right', 'back', 'forward', 'reload', "
+                        "'next_tab', 'prev_tab', 'new_tab', 'close_tab', 'reopen_tab', 'zoom_in', "
+                        "'zoom_out', 'zoom_reset', 'focus_address_bar', or 'tab_1'..'tab_9'."
+                    ),
+                },
+                "amount": {
+                    "type": "STRING",
+                    "description": "Optional scroll amount: 'small', 'normal' (default), or 'large'.",
+                },
+                "steps": {
+                    "type": "INTEGER",
+                    "description": "Optional repeat multiplier 1..8 (default 1). Use 2-3 to scroll further.",
+                },
+                "window_hint": {
+                    "type": "STRING",
+                    "description": "Optional Brave window/tab title or workspace hint (e.g. 'instagram', 'youtube', '2').",
+                },
+            },
+            "required": ["action"],
         },
     )
     shell_fn = types.FunctionDeclaration(
@@ -896,7 +1257,7 @@ def build_live_config(
         lvl = "minimal"
 
     live_tools: list[types.Tool] = [
-        types.Tool(function_declarations=[desktop_fn, open_url_fn, status_fn, screen_fn, session_cfg_fn, jev_fn, shell_fn, agent_fn])
+        types.Tool(function_declarations=[desktop_fn, open_url_fn, browser_nav_fn, status_fn, screen_fn, session_cfg_fn, jev_fn, shell_fn, agent_fn])
     ]
     if paid_tier:
         live_tools.append(types.Tool(google_search=types.GoogleSearch()))
@@ -1003,6 +1364,7 @@ async def run_live_daemon(
                 "target_lang": target_lang,
                 "label": active_model_label,
                 "uptime_s": int(max(0.0, time.monotonic() - daemon_started_at)),
+                "delegated_agents": get_delegated_agents_snapshot(),
             }
             try:
                 writer.write((json.dumps(snap, ensure_ascii=False) + "\n").encode("utf-8"))
@@ -1102,7 +1464,22 @@ async def run_live_daemon(
                     emit({"type": "live_config_change", **applied})
                 res = {"ok": True, "applied": applied, "available_voices": sorted(VALID_LIVE_VOICES)}
             elif fname == "open_url":
-                res = await loop.run_in_executor(None, _open_url_sync, str(fargs.get("url") or ""))
+                res = await loop.run_in_executor(
+                    None,
+                    _open_url_sync,
+                    str(fargs.get("url") or ""),
+                    str(fargs.get("workspace") or ""),
+                    bool(fargs.get("new_window", False)),
+                )
+            elif fname == "browser_navigate":
+                res = await loop.run_in_executor(
+                    None,
+                    qa_desktop.execute_browser_action,
+                    str(fargs.get("action") or ""),
+                    str(fargs.get("amount") or "normal"),
+                    int(fargs.get("steps") or 1),
+                    str(fargs.get("window_hint") or ""),
+                )
             elif fname == "run_shell_command":
                 res = await loop.run_in_executor(
                     None,

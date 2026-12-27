@@ -11,7 +11,7 @@ ToolTip {
 
     // Layout-owned help (for example ConfigSpinBox) needs real hover tracking;
     // a missing Control.hovered property must not make its tooltip always visible.
-    readonly property bool ownerHovered: parent?.hovered ?? parent?.containsMouse ?? ownerHover.hovered
+    readonly property bool ownerHovered: parent?.hovered ?? parent?.containsMouse ?? (ownerHover?.hovered ?? false)
     readonly property bool internalVisibleCondition: (extraVisibleCondition && ownerHovered) || alternativeVisibleCondition
 
     HoverHandler {
