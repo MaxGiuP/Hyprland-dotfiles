@@ -2,12 +2,21 @@
 from bisect import bisect_left, bisect_right
 from functools import lru_cache
 from heapq import nsmallest
+import math
 from pathlib import Path
 import re
 
 _DATA = Path.home() / '.local' / 'share' / 'ii-typing'
 _LETTERS = "abcdefghijklmnopqrstuvwxyzäöüßàèéìòù'"
-_WORD = re.compile(r"[a-zäöüßàèéìòù]+(?:'[a-zäöüßàèéìòù]+)?")
+_WORD = re.compile(r"[a-zäöüßàèéìòù]+(?:'[a-zäöüßàèéìòù]*)?")
+_ADJACENT = {
+    'q': 'wa', 'w': 'qeasd', 'e': 'wrsdf', 'r': 'etdfg', 't': 'ryfghz',
+    'y': 'tughjzx', 'u': 'yihjk', 'i': 'uojkl', 'o': 'ipkl', 'p': 'olöä',
+    'a': 'qwszyx', 's': 'awedxz', 'd': 'serfcx', 'f': 'drtgvc', 'g': 'ftyhbv',
+    'h': 'gzujnb', 'j': 'huikmn', 'k': 'jiolm', 'l': 'kopö',
+    'z': 'asxtghu', 'x': 'zsdc', 'c': 'xdfv', 'v': 'cfgb', 'b': 'vghn',
+    'n': 'bhjm', 'm': 'njk',
+}
 # These also work on machines where the optional frequency lists are absent.
 _CORE = {
     'en': """the that this they there their then these them those through things think thanks
@@ -28,7 +37,11 @@ _CORE = {
         different receive especially happen happening already learn languages understand
         perfect small without sound example number automatically next close select trying
         issues available enough fix option options feature features function check down
-        up left password error works touch phone game games layout power""",
+        up left password error works touch phone game games layout power
+        hyprland quickshell wayland xwayland systemd pipewire wireplumber matugen rofi dunst
+        sidebar sidebars workspace workspaces keybind keybinds dotfile dotfiles gitlab pytest
+        qml lua typescript golang shader shaders opengl debian inverter inverters vfd vfds
+        ibkr memecoin memecoins solana amboss anki cardiology info config sync spec calc""",
     'de': """die der das und ich ist nicht sie den ein eine einen mit für auf dass
         auch sich was wie kann schon wenn wir noch haben wird du sind oder gut tag morgen
         heute hallo danke bitte grüße vielen gerne eigentlich vielleicht jetzt immer
@@ -52,6 +65,11 @@ _CORE = {
 _FIXES = {
     'en': """the teh hte thhe
         and adn
+        can cna
+        how hwo
+        just jsut
+        like liek
+        mind midn
         that taht thta
         this tihs thsi
         with wiht wtih
@@ -104,9 +122,14 @@ _FIXES = {
         everything everythig
         available avaliable availible
         automatically automaticaly
-        don't dont
-        doesn't doesnt
-        didn't didnt
+        achieve acheive
+        achieves acheives
+        achieved acheived
+        can't cant cn't
+        won't wont wn't
+        don't dont dnt dn't
+        doesn't doesnt dosent dosen't
+        didn't didnt ddint
         wouldn't wouldnt
         couldn't couldnt
         shouldn't shouldnt
@@ -117,6 +140,17 @@ _FIXES = {
         hasn't hasnt
         haven't havent
         hadn't hadnt
+        mustn't mustnt
+        ain't aint
+        that's thats
+        what's whats
+        there's theres
+        here's heres
+        where's wheres
+        how's hows
+        who's whos
+        he's hes
+        she's shes
         you're youre
         they're theyre
         you've youve
@@ -126,7 +160,12 @@ _FIXES = {
         it'll itll
         I've ive
         I'm im""",
-    'de': """nicht nciht nihct
+    'de': """nicht nciht nihct nich
+        schon shcon
+        immer imemr
+        einfach einafch
+        machen mahcen
+        haben ahben
         danke dnake dnkae
         bitte btite bitet
         schön schoen
@@ -143,12 +182,14 @@ _FIXES = {
         funktioniert funktiniert""",
     'it': """ciao cioa
         grazie graize graziee
-        perché perche
-        più piu
-        così cosi
-        già gia
-        può puo
-        città citta
+        è e'
+        perché perche perche'
+        più piu piu'
+        così cosi cosi'
+        già gia gia'
+        può puo puo'
+        però pero'
+        città citta citta'
         anche anhce
         questo qeusto
         questa qeusta
@@ -158,15 +199,15 @@ _FIXES = {
         problema probelma
         buongiorno buonigorno
         domani doamni
-        lunedì lunedi
-        martedì martedi
-        mercoledì mercoledi
-        giovedì giovedi
-        venerdì venerdi""",
+        lunedì lunedi lunedi'
+        martedì martedi martedi'
+        mercoledì mercoledi mercoledi'
+        giovedì giovedi giovedi'
+        venerdì venerdi venerdi'""",
 }
 _ALTERNATIVES = {
-    'im': "I'm", 'cant': "can't", 'ill': "I'll", 'well': "we'll",
-    'its': "it's", 'were': "we're", 'wont': "won't", 'lets': "let's",
+    'im': "I'm", 'ill': "I'll", 'well': "we'll",
+    'its': "it's", 'were': "we're", 'lets': "let's",
     'id': "I'd", 'hell': "he'll", 'shell': "she'll", 'wed': "we'd",
 }
 
@@ -230,25 +271,110 @@ def _swaps(word):
             yield word[:i] + word[i + 1] + word[i] + word[i + 2:]
 
 
-def _nearby(word, ranks):
-    """Return one-edit neighbours with a preference for transposed letters."""
-    found = {candidate: ranks[candidate] for candidate in _swaps(word) if candidate in ranks}
-    for i in range(len(word) + 1):
-        left, right = word[:i], word[i:]
+def _adj(a, b):
+    return b in _ADJACENT.get(a, '') or a in _ADJACENT.get(b, '')
+
+
+def _rank_cost(rank):
+    return 10.0 * math.log1p(rank)
+
+
+def is_known_word(word: str, language: str = '') -> bool:
+    """Return True if word is present in the active lexicon."""
+    key = word.lower().replace('’', "'")
+    if not key:
+        return False
+    ranks, _, _ = _lexicon(_locale(language))
+    return key in ranks
+
+
+def _score_typos(key, ranks, fixes):
+    """Return (auto_ranked, tap_ranked) scored by edit type, adjacency, and Zipf rank."""
+    auto = {}
+    tap = {}
+
+    def put(bucket, candidate, score):
+        if score < bucket.get(candidate, 1e9):
+            bucket[candidate] = score
+
+    # 1. Single adjacent transposition (strongest physical typo).
+    for candidate in _swaps(key):
+        if candidate in ranks:
+            score = _rank_cost(ranks[candidate]) + 8.0
+            put(auto, candidate, score)
+            put(tap, candidate, score)
+
+    # 2. Single deletion, insertion, or substitution.
+    for i in range(len(key) + 1):
+        left, right = key[:i], key[i:]
         cut = right[1:]
         if right and (candidate := left + cut) in ranks:
-            found.setdefault(candidate, ranks[candidate] + 200)
-        for char in _LETTERS:
-            if (candidate := left + char + right) in ranks:
-                found.setdefault(candidate, ranks[candidate] + 200)
-            if right and (candidate := left + char + cut) in ranks:
-                found.setdefault(candidate, ranks[candidate] + 400)
-    return sorted(found, key=found.get)
+            ch = right[0]
+            dup = (i > 0 and ch == key[i - 1]) or (cut and ch == cut[0])
+            near = dup or (i > 0 and _adj(ch, key[i - 1])) or (cut and _adj(ch, cut[0]))
+            score = _rank_cost(ranks[candidate]) + (14.0 if dup else (22.0 if near else 34.0))
+            if near or (len(key) >= 5 and ranks[candidate] < 8_000):
+                put(auto, candidate, score)
+            put(tap, candidate, score)
+        for ch in _LETTERS:
+            if (candidate := left + ch + right) in ranks:
+                dup = (i > 0 and ch == key[i - 1]) or (right and ch == right[0])
+                score = _rank_cost(ranks[candidate]) + (16.0 if dup else 26.0)
+                if len(key) >= 4 and ranks[candidate] < 22_000:
+                    put(auto, candidate, score)
+                put(tap, candidate, score)
+            if right and ch != right[0] and (candidate := left + ch + cut) in ranks:
+                is_adj = _adj(ch, right[0])
+                score = _rank_cost(ranks[candidate]) + (20.0 if is_adj else 52.0)
+                if is_adj and ranks[candidate] < (22_000 if len(key) >= 5 else 1_000):
+                    put(auto, candidate, score)
+                put(tap, candidate, score)
+
+    # 3. Compound 2-edit (swap+swap, swap+adjacent substitution, swap+deletion) for longer words.
+    if len(key) >= 5 and min(auto.values(), default=1e9) > 95.0:
+        for s1 in _swaps(key):
+            for s2 in _swaps(s1):
+                if s2 != key and s2 in ranks and ranks[s2] < 18_000:
+                    score = _rank_cost(ranks[s2]) + 32.0
+                    put(auto, s2, score)
+                    put(tap, s2, score)
+            for i in range(len(s1)):
+                left, ch, cut = s1[:i], s1[i], s1[i + 1:]
+                if (candidate := left + cut) in ranks and ranks[candidate] < 10_000:
+                    score = _rank_cost(ranks[candidate]) + 38.0
+                    put(auto, candidate, score)
+                    put(tap, candidate, score)
+                for rep in _ADJACENT.get(ch, ''):
+                    if (candidate := left + rep + cut) in ranks and ranks[candidate] < 12_000:
+                        score = _rank_cost(ranks[candidate]) + 34.0
+                        put(auto, candidate, score)
+                        put(tap, candidate, score)
+
+    # 4. Run-together two-word split (e.g. "canyou" / "cnayou" -> "can you").
+    if len(key) >= 5 and min(auto.values(), default=1e9) > 95.0:
+        for i in range(1, len(key) - 1):
+            l_raw, r_raw = key[:i], key[i:]
+            if len(l_raw) == 1 and l_raw != 'a':
+                continue
+            if len(r_raw) < 2:
+                continue
+            lw, rw = fixes.get(l_raw, l_raw), fixes.get(r_raw, r_raw)
+            lr, rr = ranks.get(lw, 10**9), ranks.get(rw, 10**9)
+            if lr < 700 and rr < 700:
+                score = _rank_cost(max(lr, rr)) + 28.0
+                candidate = f'{lw} {rw}'
+                put(auto, candidate, score)
+                put(tap, candidate, score)
+
+    return (
+        sorted(auto.items(), key=lambda kv: kv[1]),
+        sorted(tap.items(), key=lambda kv: kv[1]),
+    )
 
 
-def suggest(word: str, language: str = '') -> tuple[str, list[str]]:
+def suggest(word: str, language: str = '', sentence_start: bool = False) -> tuple[str, list[str]]:
     """Return a confident replacement, or '', plus up to three alternatives."""
-    if not 2 <= len(word) <= 32 or not word[1:].islower():
+    if not 2 <= len(word) <= 32 or any(c.isupper() for c in word[1:]):
         return '', []
     key = word.lower().replace('’', "'")
     if not _WORD.fullmatch(key):
@@ -256,36 +382,63 @@ def suggest(word: str, language: str = '') -> tuple[str, list[str]]:
     locale = _locale(language)
     ranks, ordered, fixes = _lexicon(locale)
     replacement = fixes.get(key, '')
-    if not replacement and key not in ranks and len(key) >= 6 and word.islower():
-        # A single distinct high-frequency transposition is much less ambiguous
-        # than substituting letters in short words or changing a proper name.
-        likely = [item for item in _swaps(key) if ranks.get(item, 100_000) < 3_000]
-        if len(likely) == 1:
-            replacement = likely[0]
+    if not replacement and key in ("i'm", "i've", "i'll", "i'd"):
+        replacement = 'I' + key[1:]
+
+    first = bisect_right(ordered, key)
+    end = bisect_left(ordered, key + '\uffff')
+    prefixes = nsmallest(3, ordered[first:end], key=ranks.get)
+    best_prefix = prefixes[0] if prefixes else ''
+
+    auto_ranked, tap_ranked = ([], [])
+    if key not in ranks and len(key) >= 3:
+        auto_ranked, tap_ranked = _score_typos(key, ranks, fixes)
+
+    if (not replacement and key not in ranks and key not in _ALTERNATIVES
+            and len(key) >= 4 and (word.islower() or sentence_start) and auto_ranked):
+        best_word, best_cost = auto_ranked[0]
+        if best_cost <= 122.0:
+            if not best_prefix:
+                replacement = best_word
+            else:
+                prefix_cost = _rank_cost(ranks[best_prefix])
+                if ((best_word == best_prefix and len(best_prefix) == len(key) + 1 and len(key) >= 6)
+                        or (best_word != best_prefix and best_cost <= prefix_cost + 12.0)):
+                    replacement = best_word
 
     def case(item):
         if word[0].isupper():
             item = item[:1].upper() + item[1:]
         return item.replace("'", "’") if '’' in word else item
 
+    if replacement and case(replacement) == word:
+        replacement = ''
+
     choices = []
-    seen = {key}
+    seen = set() if replacement else {key}
 
     def add(item):
-        if item and item.lower() not in seen:
-            seen.add(item.lower())
-            choices.append(case(item))
+        if not item:
+            return
+        cased = case(item)
+        if cased == word:
+            return
+        norm = cased.lower().replace('’', "'")
+        if norm not in seen:
+            seen.add(norm)
+            choices.append(cased)
 
     add(replacement)
     if locale in ('', 'en'):
         add(_ALTERNATIVES.get(key))
-    first = bisect_right(ordered, key)
-    end = bisect_left(ordered, key + '\uffff')
-    for item in nsmallest(3, ordered[first:end], key=ranks.get):
+
+    merged = []
+    for item in prefixes:
+        merged.append((item, _rank_cost(ranks[item]) + 18.0))
+    merged.extend(tap_ranked)
+    merged.sort(key=lambda kv: kv[1])
+    for item, _ in merged:
         add(item)
-    if len(choices) < 3 and len(key) >= 3 and key not in ranks:
-        for item in _nearby(key, ranks):
-            add(item)
-            if len(choices) >= 3:
-                break
-    return case(replacement), choices[:3]
+        if len(choices) >= 3:
+            break
+    return case(replacement) if replacement else '', choices[:3]

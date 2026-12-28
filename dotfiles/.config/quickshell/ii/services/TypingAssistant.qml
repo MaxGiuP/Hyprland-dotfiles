@@ -40,6 +40,7 @@ Singleton {
     }
 
     property var suggestions: []
+    property bool autofill: false
     property bool undoAvailable: false
     property int scope: 0
     property int revision: 0
@@ -68,6 +69,7 @@ Singleton {
     function detach(target) { if (field === target) field = null; }
     function hide() {
         suggestions = [];
+        autofill = false;
         undoAvailable = false;
         idle.stop();
     }
@@ -137,6 +139,7 @@ Singleton {
         }
         serial = result.serial;
         suggestions = result.suggestions;
+        autofill = Boolean(result.autofill);
         undoAvailable = result.undo;
         if (suggestions.length || undoAvailable) idle.restart();
         else idle.stop();

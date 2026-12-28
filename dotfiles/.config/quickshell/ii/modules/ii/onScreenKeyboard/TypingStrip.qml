@@ -13,6 +13,7 @@ Rectangle {
     property bool available: true
     readonly property var choices: available && TypingAssistant.enabled ? TypingAssistant.suggestions : []
     readonly property int count: Math.min(3, choices.length)
+    readonly property bool autofill: available && TypingAssistant.enabled && TypingAssistant.autofill
     readonly property bool canUndo: available && TypingAssistant.enabled && TypingAssistant.undoAvailable
     readonly property bool active: count > 0 || canUndo
 
@@ -92,7 +93,7 @@ Rectangle {
                 visible: choice < root.count
                 Layout.preferredWidth: 1
                 Layout.fillWidth: true
-                primary: choice === 0
+                primary: choice === 0 && root.autofill
                 text: root.choices[choice] ?? ""
                 onClicked: TypingAssistant.choose(choice)
             }

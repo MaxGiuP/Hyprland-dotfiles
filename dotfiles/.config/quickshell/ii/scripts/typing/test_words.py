@@ -56,7 +56,7 @@ class WordTest(unittest.TestCase):
 
     def test_no_silent_changes_to_names_valid_or_ambiguous_words(self):
         for token in ('Arianna', 'David', 'Marcos', 'Hans', 'Eliza', 'Jon',
-                      'its', 'then', 'from', 'form', 'were', 'cant', 'wont',
+                      'its', 'then', 'from', 'form', 'were',
                       'im', 'ill', 'shell', 'hell', 'well', 'lets', 'id', 'i',
                       'schon', 'schön', 'ich', 'Grüße', 'für', 'das', 'also',
                       'pero', 'è', 'casa', 'ciao', 'android', 'somber'):
@@ -103,6 +103,37 @@ class WordTest(unittest.TestCase):
                     self.assertIn('ciao', words.suggest('cia', 'it')[1])
                 finally:
                     words._lexicon.cache_clear()
+
+
+    def test_mobile_typos_contractions_and_accents(self):
+        for typo, expected in {
+            'jsut': 'just', 'liek': 'like', 'midn': 'mind', 'iwth': 'with',
+            'cna': 'can', 'hwo': 'how', 'ginished': 'finished', 'fuily': 'fully',
+            'hyorland': 'hyprland', 'thibk': 'think', 'aboyt': 'about',
+            'keyboarr': 'keyboard', 'changin': 'changing', 'wallpaer': 'wallpaper',
+            'instyead': 'instead', 'sopawning': 'spawning', 'swtihc': 'switch',
+            'resrouces': 'resources', 'gojgn': 'going', 'canyou': 'can you',
+            'cnayou': 'can you', 'thats': "that's", 'whats': "what's",
+            'theres': "there's", 'cant': "can't", 'wont': "won't",
+            "dn't": "don't", "i'm": "I'm", "e'": 'è', "perche'": 'perché',
+            "piu'": 'più', "gia'": 'già', "cosi'": 'così',
+            'workspcae': 'workspace', 'sideabr': 'sidebar',
+        }.items():
+            with self.subTest(typo=typo):
+                correction, options = words.suggest(typo)
+                self.assertEqual(correction, expected)
+                self.assertEqual(options[0], expected)
+        # Already correctly cased contractions should not re-correct themselves.
+        self.assertEqual(words.suggest("I'm")[0], '')
+        self.assertEqual(words.suggest("I've")[0], '')
+        # Prefix completion stays non-autofill for short partial words.
+        self.assertEqual(words.suggest('keybo')[0], '')
+        self.assertIn('keyboard', words.suggest('keybo')[1])
+        # Tech/desktop words stay intact.
+        for known in ('hyprland', 'quickshell', 'wayland', 'sidebar', 'workspace', 'dotfiles', 'rofi', 'dunst', 'anki', 'systemd'):
+            with self.subTest(known=known):
+                self.assertTrue(words.is_known_word(known))
+                self.assertEqual(words.suggest(known)[0], '')
 
 
 if __name__ == '__main__':

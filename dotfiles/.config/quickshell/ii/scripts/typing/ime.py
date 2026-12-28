@@ -10,7 +10,7 @@ BROWSERS = CHROMIUM + MOZILLA
 CLIENTS = ('native', 'prose', *BROWSERS)
 # Browser fields can claim auto-capitalisation even inside an editor or form.
 # In ambiguous contexts require a phrase before offering word completions.
-PHRASE = re.compile(r"(?:^|\s)[^\W\d_]{1,30}[,.:!?]?\s+[^\W\d_’']*['’]?[^\W\d_]*[ \xa0]?$")
+PHRASE = re.compile(r"(?:^|\s)[^\W\d_]{1,30}[,.:!?]?\s+[^\W\d_’']*['’]?[^\W\d_]*(?:[ \xa0]{1,2}|[.,!?;:][ \xa0]?)?$")
 
 
 class InputState:

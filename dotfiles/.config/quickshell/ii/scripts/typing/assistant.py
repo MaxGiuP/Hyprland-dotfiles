@@ -34,6 +34,7 @@ class Assistant:
     def show(self):
         self.serial += 1
         self.send(suggestions=self.writer.options, undo=self.writer.can_undo, serial=self.serial,
+                  autofill=bool(self.writer.automatic and self.writer.correction),
                   native=bool(self.ime and self.ime.method))
 
     def reset(self):

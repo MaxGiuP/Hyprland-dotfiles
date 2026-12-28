@@ -85,6 +85,99 @@ class WritingTest(unittest.TestCase):
         self.assertFalse(self.model.options)
         self.assertFalse(self.model.can_undo)
 
+    def test_punctuation_commit_and_undo(self):
+        for prefix, word, punct, expected in [
+            ('This is ', 'teh', '.', 'the.'),
+            ('', 'perche', '?', 'perché?'),
+            ('Yes ', 'i', '.', 'I.'),
+            ('Wait ', 'thats', ',', "that's,"),
+        ]:
+            self.setUp()
+            self.feed(prefix + word)
+            self.feed(prefix + word + punct)
+            self.assertEqual(self.edits, [('a', len(prefix) + len(word) + 1, len(prefix) + len(word) + 1,
+                                           word + punct, expected)])
+            self.assertTrue(self.model.can_undo)
+
+    def test_double_space_full_stop_and_undo(self):
+        self.feed('hello')
+        self.feed('hello ')
+        self.feed('hello  ')
+        self.assertEqual(self.edits, [('a', 7, 7, '  ', '. ')])
+        self.feed('hello. ')
+        self.assertTrue(self.model.can_undo)
+        self.feed('hello.')
+        self.assertEqual(self.edits[-1][-2:], ('.', ' '))
+
+        # After auto-correcting "teh " -> "the ", a second space becomes ". ".
+        self.setUp()
+        self.feed('teh')
+        self.feed('teh ')
+        self.feed('the  ')
+        self.assertEqual(self.edits[-1][-2:], ('  ', '. '))
+
+    def test_auto_capitalization_and_abbreviations(self):
+        self.feed('Done. now')
+        self.feed('Done. now ')
+        self.assertEqual(self.edits[-1][-2:], ('now ', 'Now '))
+
+        self.setUp()
+        self.feed('Done. teh')
+        self.feed('Done. teh ')
+        self.assertEqual(self.edits[-1][-2:], ('teh ', 'The '))
+
+        # Abbreviations and numbered items must not trigger auto-cap.
+        for prefix in ('e.g. ', 'etc. ', 'vs. ', '1. '):
+            self.setUp()
+            self.feed(prefix + 'now')
+            self.feed(prefix + 'now ')
+            self.assertFalse(self.edits, prefix)
+
+    def test_standalone_i_respects_italian_context(self):
+        self.feed('i')
+        self.feed('i ')
+        self.assertEqual(self.edits[-1][-2:], ('i ', 'I '))
+
+        self.setUp()
+        self.feed('and i')
+        self.feed('and i ')
+        self.assertEqual(self.edits[-1][-2:], ('i ', 'I '))
+
+        self.setUp()
+        self.feed('con i')
+        self.feed('con i ')
+        self.assertFalse(self.edits)
+
+    def test_chip_autospace_absorption_and_swapped_punct(self):
+        self.feed('keybo')
+        self.assertIn('keyboard', self.model.options)
+        self.model.choose(0)
+        self.assertEqual(self.edits[-1][-2:], ('keybo', 'keyboard '))
+        self.feed('keyboard .')
+        self.assertEqual(self.edits[-1][-2:], (' .', '.'))
+
+        self.setUp()
+        self.feed('hello')
+        self.feed('hello ')
+        self.feed('hello .')
+        self.feed('hello . ')
+        self.assertEqual(self.edits[-1][-2:], (' . ', '. '))
+
+    def test_fast_typing_catchup_and_prose_parens(self):
+        self.feed('t')
+        self.feed('teh ')
+        self.assertEqual(self.edits, [('a', 4, 4, 'teh ', 'the ')])
+
+        self.setUp()
+        self.feed('Wait (really) teh')
+        self.feed('Wait (really) teh ')
+        self.assertEqual(self.edits[-1][-2:], ('teh ', 'the '))
+
+        self.setUp()
+        self.feed('First; teh')
+        self.feed('First; teh ')
+        self.assertEqual(self.edits[-1][-2:], ('teh ', 'the '))
+
 
 if __name__ == '__main__':
     unittest.main()
