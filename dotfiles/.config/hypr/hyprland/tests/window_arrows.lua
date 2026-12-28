@@ -240,4 +240,24 @@ check('swap_split_siblings adapts to active workspace layout', function()
     h.swap_split_siblings()()
     assert(sent('layout') == 'swapwithmaster')
 end)
+check('workspace_slot resolves bank in-process with zero shell spawns', function()
+    local spawned = false
+    hl.exec_cmd = function() spawned = true end
+    main.active_workspace.id = 2
+    active.workspace = main.active_workspace
+    h.workspace_slot('focus', 4)()
+    assert(not spawned and sent('focus').workspace == '4')
+    actions = {}
+    h.workspace_slot('move', 7)()
+    assert(not spawned and sent('move').workspace == '7' and sent('move').follow == nil)
+    actions = {}
+    main.active_workspace.id = 12
+    active.workspace = main.active_workspace
+    h.workspace_slot('focus', 4)()
+    assert(not spawned and sent('focus').workspace == '14')
+    actions = {}
+    h.workspace_slot('move', 7)()
+    assert(not spawned and sent('move').workspace == '17' and sent('move').follow == nil)
+    hl.exec_cmd = nil
+end)
 print(checks .. ' arrow checks passed')

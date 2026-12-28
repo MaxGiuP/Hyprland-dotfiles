@@ -33,7 +33,7 @@ hl.config({
     general = {
         gaps_in = 4,
         gaps_out = 5,
-        gaps_workspaces = 50,
+        gaps_workspaces = 20,
         border_size = 1,
         col = {
             active_border = "rgba(0DB7D455)",
@@ -158,6 +158,7 @@ hl.config({
 hl.curve("caelestiaSpring", { type = "bezier", points = { {0.05, 0.88}, {0.10, 1.03} } })
 hl.curve("caelestiaMove", { type = "bezier", points = { {0.08, 0.92}, {0.14, 1.02} } })
 hl.curve("caelestiaDecel", { type = "bezier", points = { {0.05, 0.82}, {0.08, 1.00} } })
+hl.curve("snappyWorkspace", { type = "bezier", points = { {0.04, 0.94}, {0.09, 1.00} } })
 hl.curve("expressiveFastSpatial", { type = "bezier", points = { {0.42, 1.67}, {0.21, 0.90} } })
 hl.curve("expressiveSlowSpatial", { type = "bezier", points = { {0.39, 1.29}, {0.35, 0.98} } })
 hl.curve("expressiveDefaultSpatial", { type = "bezier", points = { {0.38, 1.21}, {0.22, 1.00} } })
@@ -182,11 +183,11 @@ hl.animation({ leaf = "layersIn", enabled = true, speed = 2.5, bezier = "menu_de
 hl.animation({ leaf = "layersOut", enabled = true, speed = 1.8, bezier = "menu_accel", style = "popin 95%" })
 hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 2.0, bezier = "menu_decel" })
 hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.6, bezier = "menu_accel" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 4.2, bezier = "menu_decel", style = "slide" })
-hl.animation({ leaf = "workspacesIn", enabled = true, speed = 4.2, bezier = "menu_decel", style = "slide" })
-hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.2, bezier = "menu_decel", style = "slide" })
-hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 2.8, bezier = "caelestiaDecel", style = "slidevert" })
-hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 2.0, bezier = "emphasizedAccel", style = "slidevert" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 2.1, bezier = "snappyWorkspace", style = "slide" })
+hl.animation({ leaf = "workspacesIn", enabled = true, speed = 2.1, bezier = "snappyWorkspace", style = "slide" })
+hl.animation({ leaf = "workspacesOut", enabled = true, speed = 2.1, bezier = "snappyWorkspace", style = "slide" })
+hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 2.0, bezier = "snappyWorkspace", style = "slidevert" })
+hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 1.5, bezier = "emphasizedAccel", style = "slidevert" })
 hl.animation({ leaf = "zoomFactor", enabled = true, speed = 2.8, bezier = "caelestiaDecel" })
 
 -- Dynamic monitor layout, workspace banks, and dual-touchscreen binding.

@@ -15,6 +15,44 @@ import Quickshell.Hyprland
 Scope {
     id: root
     property bool visible: false
+    property bool hydrateContent: false
+
+    Connections {
+        target: GlobalStates
+        function onMediaControlsOpenChanged() {
+            if (GlobalStates.mediaControlsOpen) {
+                if (Appearance.reduceMotion) {
+                    mediaHydrateTimer.stop();
+                    root.hydrateContent = true;
+                } else {
+                    mediaHydrateTimer.restart();
+                }
+            } else {
+                mediaHydrateTimer.stop();
+            }
+        }
+    }
+
+    Timer {
+        id: mediaHydrateTimer
+        interval: 110
+        repeat: false
+        onTriggered: {
+            if (GlobalStates.mediaControlsOpen)
+                root.hydrateContent = true;
+        }
+    }
+
+    PanelTransition {
+        id: reveal
+        open: GlobalStates.mediaControlsOpen
+        enterDuration: 185
+        exitDuration: 130
+        onMappedChanged: {
+            if (!mapped && !GlobalStates.mediaControlsOpen)
+                root.hydrateContent = false;
+        }
+    }
     readonly property MprisPlayer activePlayer: MprisController.activePlayer
     readonly property var realPlayers: MprisController.players
     readonly property var meaningfulPlayers: filterDuplicatePlayers(realPlayers)
@@ -92,7 +130,7 @@ Scope {
 
     Process {
         id: cavaProc
-        running: mediaControlsLoader.active
+        running: GlobalStates.mediaControlsOpen && mediaControlsLoader.active && root.hydrateContent
         onRunningChanged: {
             if (!cavaProc.running) {
                 root.visualizerPoints = [];
@@ -110,7 +148,7 @@ Scope {
 
     Loader {
         id: mediaControlsLoader
-        active: GlobalStates.mediaControlsOpen
+        active: reveal.mapped
         onActiveChanged: {
             if (!mediaControlsLoader.active && root.realPlayers.length === 0) {
                 GlobalStates.mediaControlsOpen = false;
@@ -119,12 +157,14 @@ Scope {
 
         sourceComponent: PanelWindow {
             id: panelWindow
-            visible: true
+            visible: reveal.mapped
 
             exclusionMode: ExclusionMode.Ignore
             exclusiveZone: 0
             implicitWidth: root.widgetWidth
-            implicitHeight: playerColumnLayout.implicitHeight
+            implicitHeight: playersLoader.status === Loader.Ready && playersLoader.item
+                ? playersLoader.item.implicitHeight
+                : (root.widgetHeight + Appearance.sizes.elevationMargin)
             color: "transparent"
             WlrLayershell.namespace: "quickshell:mediaControls"
 
@@ -142,7 +182,7 @@ Scope {
             }
 
             mask: Region {
-                item: playerColumnLayout
+                item: reveal.open ? mediaSlideContainer : null
             }
 
             Component.onCompleted: {
@@ -158,65 +198,110 @@ Scope {
                 }
             }
 
-            ColumnLayout {
-                id: playerColumnLayout
+            Item {
+                id: mediaSlideContainer
                 anchors.fill: parent
-                spacing: -Appearance.sizes.elevationMargin // Shadow overlap okay
+                opacity: reveal.progress
+                transform: Translate { y: (reveal.progress - 1) * 10 }
 
-                Repeater {
-                    model: ScriptModel {
-                        values: root.meaningfulPlayers
-                    }
-                    delegate: PlayerControl {
-                        required property MprisPlayer modelData
-                        player: modelData
-                        visualizerPoints: root.visualizerPoints
-                        implicitWidth: root.widgetWidth
-                        implicitHeight: root.widgetHeight
-                        radius: root.popupRounding
+                PanelTransition {
+                    id: mediaContentFade
+                    open: playersLoader.status === Loader.Ready && reveal.mapped
+                    enterDuration: 130
+                    exitDuration: 0
+                }
+
+                StyledRectangularShadow {
+                    target: mediaLoadingCard
+                    radius: mediaLoadingCard.radius
+                    visible: mediaContentFade.progress < 1
+                    opacity: 1 - mediaContentFade.progress
+                }
+
+                Rectangle {
+                    id: mediaLoadingCard
+                    anchors.fill: parent
+                    anchors.margins: Appearance.sizes.elevationMargin
+                    visible: mediaContentFade.progress < 1
+                    color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
+                    radius: root.popupRounding
+                    clip: true
+
+                    PageLoadingSkeleton {
+                        anchors.fill: parent
+                        compact: true
+                        cardCount: 1
                     }
                 }
 
-                Item {
-                    // No player placeholder
-                    Layout.alignment: {
-                        if (panelWindow.anchors.left)
-                            return Qt.AlignLeft;
-                        if (panelWindow.anchors.right)
-                            return Qt.AlignRight;
-                        return Qt.AlignHCenter;
-                    }
-                    Layout.leftMargin: Appearance.sizes.hyprlandGapsOut
-                    Layout.rightMargin: Appearance.sizes.hyprlandGapsOut
-                    visible: root.meaningfulPlayers.length === 0
-                    implicitWidth: placeholderBackground.implicitWidth + Appearance.sizes.elevationMargin
-                    implicitHeight: placeholderBackground.implicitHeight + Appearance.sizes.elevationMargin
+                Loader {
+                    id: playersLoader
+                    anchors.fill: parent
+                    active: reveal.mapped && root.hydrateContent
+                    asynchronous: true
+                    opacity: mediaContentFade.progress
+                    visible: opacity > 0
+                    sourceComponent: ColumnLayout {
+                        id: playerColumnLayout
+                        anchors.fill: parent
+                        spacing: -Appearance.sizes.elevationMargin // Shadow overlap okay
 
-                    StyledRectangularShadow {
-                        target: placeholderBackground
-                    }
-
-                    Rectangle {
-                        id: placeholderBackground
-                        anchors.centerIn: parent
-                        color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
-                        radius: root.popupRounding
-                        property real padding: 20
-                        implicitWidth: placeholderLayout.implicitWidth + padding * 2
-                        implicitHeight: placeholderLayout.implicitHeight + padding * 2
-
-                        ColumnLayout {
-                            id: placeholderLayout
-                            anchors.centerIn: parent
-
-                            StyledText {
-                                text: Translation.tr("No active player")
-                                font.pixelSize: Appearance.font.pixelSize.large
+                        Repeater {
+                            model: ScriptModel {
+                                values: root.meaningfulPlayers
                             }
-                            StyledText {
-                                color: Appearance.colors.colSubtext
-                                text: Translation.tr("Make sure your player has MPRIS support\nor try turning off duplicate player filtering")
-                                font.pixelSize: Appearance.font.pixelSize.small
+                            delegate: PlayerControl {
+                                required property MprisPlayer modelData
+                                player: modelData
+                                visualizerPoints: root.visualizerPoints
+                                implicitWidth: root.widgetWidth
+                                implicitHeight: root.widgetHeight
+                                radius: root.popupRounding
+                            }
+                        }
+
+                        Item {
+                            // No player placeholder
+                            Layout.alignment: {
+                                if (panelWindow.anchors.left)
+                                    return Qt.AlignLeft;
+                                if (panelWindow.anchors.right)
+                                    return Qt.AlignRight;
+                                return Qt.AlignHCenter;
+                            }
+                            Layout.leftMargin: Appearance.sizes.hyprlandGapsOut
+                            Layout.rightMargin: Appearance.sizes.hyprlandGapsOut
+                            visible: root.meaningfulPlayers.length === 0
+                            implicitWidth: placeholderBackground.implicitWidth + Appearance.sizes.elevationMargin
+                            implicitHeight: placeholderBackground.implicitHeight + Appearance.sizes.elevationMargin
+
+                            StyledRectangularShadow {
+                                target: placeholderBackground
+                            }
+
+                            Rectangle {
+                                id: placeholderBackground
+                                anchors.centerIn: parent
+                                color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
+                                radius: root.popupRounding
+                                property real padding: 20
+                                implicitWidth: placeholderLayout.implicitWidth + padding * 2
+                                implicitHeight: placeholderLayout.implicitHeight + padding * 2
+
+                                ColumnLayout {
+                                    id: placeholderLayout
+                                    anchors.centerIn: parent
+
+                                    StyledText {
+                                        text: Translation.tr("No active player")
+                                        font.pixelSize: Appearance.font.pixelSize.large
+                                    }
+                                    StyledText {
+                                        color: Appearance.colors.colSubtext
+                                        text: Translation.tr("Make sure your player has MPRIS support\nor try turning off duplicate player filtering")
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                    }
+                                }
                             }
                         }
                     }
@@ -229,17 +314,17 @@ Scope {
         target: "mediaControls"
 
         function toggle(): void {
-            mediaControlsLoader.active = !mediaControlsLoader.active;
-            if (mediaControlsLoader.active)
+            GlobalStates.mediaControlsOpen = !GlobalStates.mediaControlsOpen;
+            if (GlobalStates.mediaControlsOpen)
                 Notifications.timeoutAll();
         }
 
         function close(): void {
-            mediaControlsLoader.active = false;
+            GlobalStates.mediaControlsOpen = false;
         }
 
         function open(): void {
-            mediaControlsLoader.active = true;
+            GlobalStates.mediaControlsOpen = true;
             Notifications.timeoutAll();
         }
     }

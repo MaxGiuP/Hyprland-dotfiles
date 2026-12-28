@@ -221,8 +221,8 @@ Item {
         AnimatedTabIndexPair {
             id: idxPair
             index: root.workspaceIndexInGroup
-            idx1Duration: 85
-            idx2Duration: 220
+            idx1Duration: Appearance.reduceMotion ? 0 : 45
+            idx2Duration: Appearance.reduceMotion ? 0 : 135
             easingType: Easing.OutCubic
         }
         property real indicatorPosition: Math.min(idxPair.idx1, idxPair.idx2) * workspaceButtonWidth + root.activeWorkspaceMargin

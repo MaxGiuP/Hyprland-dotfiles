@@ -63,6 +63,8 @@ Scope {
         property string searchingText: ""
         property bool overviewContentReady: false
         property bool drawerContentReady: false
+        property bool targetOverviewReady: false
+        property bool targetDrawerReady: false
         property bool entranceShown: false
         readonly property HyprlandMonitor monitor: Hyprland.monitorFor(panelWindow.screen)
         property bool monitorIsFocused: (Hyprland.focusedMonitor?.id == monitor?.id)
@@ -120,13 +122,26 @@ Scope {
             }
         }
         Timer {
+            id: overviewHydrateTimer
+            interval: 105
+            repeat: false
+            onTriggered: {
+                if (GlobalStates.overviewOpen) {
+                    panelWindow.overviewContentReady = panelWindow.targetOverviewReady;
+                    panelWindow.drawerContentReady = panelWindow.targetDrawerReady;
+                }
+            }
+        }
+        Timer {
             id: contentReleaseTimer
-            interval: 5000
+            interval: 1200
             repeat: false
             onTriggered: {
                 if (!GlobalStates.overviewOpen) {
                     panelWindow.overviewContentReady = false;
                     panelWindow.drawerContentReady = false;
+                    panelWindow.targetOverviewReady = false;
+                    panelWindow.targetDrawerReady = false;
                 }
             }
         }
@@ -195,6 +210,7 @@ Scope {
         }
 
         function handleOverviewClosed() {
+            overviewHydrateTimer.stop();
             focusGrabDelay.stop();
             panelWindow.entranceShown = false;
             searchWidget.disableExpandAnimation();
@@ -207,8 +223,18 @@ Scope {
         function handleOverviewOpened() {
             contentReleaseTimer.stop();
             const drawerMode = GlobalStates.overviewDrawerMode;
-            panelWindow.overviewContentReady = !drawerMode;
-            panelWindow.drawerContentReady = drawerMode;
+            panelWindow.targetOverviewReady = !drawerMode;
+            panelWindow.targetDrawerReady = drawerMode;
+            const alreadyReady = drawerMode
+                ? (drawerLoader.status === Loader.Ready)
+                : (overviewLoader.status === Loader.Ready);
+            if (Appearance.reduceMotion || alreadyReady) {
+                overviewHydrateTimer.stop();
+                panelWindow.overviewContentReady = panelWindow.targetOverviewReady;
+                panelWindow.drawerContentReady = panelWindow.targetDrawerReady;
+            } else {
+                overviewHydrateTimer.restart();
+            }
             panelWindow.entranceShown = true;
             if (!overviewScope.dontAutoCancelSearch) {
                 if (searchWidget.displayedText.length > 0) {
@@ -285,16 +311,25 @@ Scope {
                 }
             }
 
+            PanelTransition {
+                id: overviewContentFade
+                open: overviewLoader.status === Loader.Ready && GlobalStates.overviewOpen
+                enterDuration: 135
+                exitDuration: 0
+            }
+
             PageLoadingSkeleton {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(panelWindow.width - 64, 720)
                 height: 240
                 compact: true
                 cardCount: 2
-                visible: overviewLoader.active
-                    && overviewLoader.status === Loader.Loading
+                visible: GlobalStates.overviewOpen
+                    && (Config?.options.overview.enable ?? true)
                     && !drawerPanel.visible
+                    && !GlobalStates.overviewDrawerMode
                     && searchWidget.displayedText === ""
+                    && (!panelWindow.overviewContentReady || overviewContentFade.progress < 1)
             }
 
             Loader {
@@ -303,6 +338,7 @@ Scope {
                 width: item?.implicitWidth ?? 0
                 height: item?.implicitHeight ?? 0
                 asynchronous: true
+                opacity: GlobalStates.overviewOpen ? overviewContentFade.progress : 1
                 active: panelWindow.overviewContentReady
                     && (Config?.options.overview.enable ?? true)
                 sourceComponent: OverviewWidget {
@@ -349,6 +385,13 @@ Scope {
                 })
             }
 
+            PanelTransition {
+                id: drawerContentFade
+                open: drawerLoader.status === Loader.Ready && drawerPanel.drawerActive
+                enterDuration: 135
+                exitDuration: 0
+            }
+
             PageLoadingSkeleton {
                 anchors.top: parent.top
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -356,13 +399,15 @@ Scope {
                 height: Math.min(parent.height - 24, 340)
                 compact: true
                 cardCount: 3
-                visible: drawerLoader.active && drawerLoader.status === Loader.Loading
+                visible: drawerPanel.drawerActive
+                    && (!panelWindow.drawerContentReady || drawerContentFade.progress < 1)
             }
 
             Loader {
                 id: drawerLoader
                 anchors.fill: parent
                 asynchronous: true
+                opacity: drawerPanel.drawerActive ? drawerContentFade.progress : 1
                 active: panelWindow.drawerContentReady
                 onLoaded: {
                     if (drawerPanel.drawerActive)

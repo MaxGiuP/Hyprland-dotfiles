@@ -266,6 +266,10 @@ Singleton {
         windowStateRefresh.restart();
     }
 
+    function scheduleWorkspaceStateRefresh() {
+        workspaceStateRefresh.restart();
+    }
+
     function flushWindowMetadataRefresh() {
         windowMetadataRefresh.stop();
         windowMetadataMaxLatency.stop();
@@ -386,8 +390,7 @@ Singleton {
 
         function onFocusedWorkspaceChanged() {
             root.lastNativeHyprlandActivityAt = Date.now();
-            updateMonitors();
-            updateWorkspaces();
+            root.scheduleWorkspaceStateRefresh();
         }
 
         function onRawEvent(event) {
@@ -423,8 +426,7 @@ Singleton {
                 // richer hyprctl-backed data used elsewhere in the shell.
                 Hyprland.refreshWorkspaces();
                 Hyprland.refreshMonitors();
-                root.updateMonitors();
-                root.updateWorkspaces();
+                root.scheduleWorkspaceStateRefresh();
                 root.scheduleWindowStateRefresh();
                 return;
             }
@@ -475,6 +477,16 @@ Singleton {
         interval: 32
         repeat: false
         onTriggered: root.updateWindowList()
+    }
+
+    Timer {
+        id: workspaceStateRefresh
+        interval: 24
+        repeat: false
+        onTriggered: {
+            root.updateMonitors();
+            root.updateWorkspaces();
+        }
     }
 
     // Quickshell's built-in Hyprland event connection can remain disconnected

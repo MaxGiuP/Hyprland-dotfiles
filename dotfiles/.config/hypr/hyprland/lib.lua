@@ -333,8 +333,46 @@ function M.workspace_slot(mode, slot)
             return
         end
 
-        -- Resolve the workspace bank at keypress time from the intended monitor.
-        -- Relative selectors can otherwise resolve against monitor 1.
+        local ws_id = nil
+        if mode == "move" or mode == "move-follow" then
+            local win = hl.get_active_window and hl.get_active_window() or nil
+            if win and win.workspace and win.workspace.id and win.workspace.id >= 1 then
+                ws_id = win.workspace.id
+            end
+        else
+            local mon = hl.get_active_monitor and hl.get_active_monitor() or nil
+            local ws = mon and mon.active_workspace or nil
+            if ws and ws.id and ws.id >= 1 then
+                ws_id = ws.id
+            end
+        end
+
+        if not ws_id or ws_id < 1 then
+            ws_id = current_workspace_context()
+        end
+        if (not ws_id or ws_id < 1) and workspace_chord.workspace_id and workspace_chord.workspace_id >= 1 then
+            ws_id = workspace_chord.workspace_id
+        end
+
+        if ws_id and ws_id >= 1 then
+            local base = math.floor((ws_id - 1) / 10) * 10
+            local target_num = base + slot
+            local target = tostring(target_num)
+            if mode == "focus" then
+                if workspace_chord.workspace_id then
+                    workspace_chord.workspace_id = target_num
+                end
+                hl.dispatch(hl.dsp.focus({ workspace = target }))
+                return
+            elseif mode == "move" then
+                hl.dispatch(hl.dsp.window.move({ workspace = target }))
+                return
+            elseif mode == "move-follow" then
+                hl.dispatch(hl.dsp.window.move({ workspace = target, follow = true }))
+                return
+            end
+        end
+
         hl.exec_cmd(shell_quote(HOME .. "/.config/hypr/hyprland/scripts/workspace_number.sh")
             .. " " .. shell_quote(mode) .. " " .. shell_quote(slot))
     end
