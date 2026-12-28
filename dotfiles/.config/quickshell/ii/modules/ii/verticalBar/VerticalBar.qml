@@ -54,10 +54,9 @@ Scope {
                 screen: barLoader.modelData
                 property HyprlandMonitor monitor: Hyprland.monitorFor(barLoader.modelData)
                 readonly property string screenName: barLoader.modelData?.name ?? monitor?.name ?? ""
-                readonly property bool tvOutput: screenName === "HDMI-A-2"
                 readonly property bool fullscreenOnMonitor: HyprlandData.activeWorkspaceHasFullscreenForMonitor(screenName)
                 readonly property bool suppressForFullscreen: HyprlandData.monitorShouldSuppressShell(screenName)
-                readonly property bool tvSpecialVisible: tvOutput && HyprlandData.monitorShowsTvSpecialWorkspace(screenName)
+                readonly property bool tvSpecialVisible: HyprlandData.monitorShowsTvSpecialWorkspace(screenName)
                 readonly property bool hideWhenFullscreen: Config.options.bar.hideWhenFullscreen ?? false
                 readonly property bool reservationActive: !tvSpecialVisible && (!hideWhenFullscreen || !fullscreenOnMonitor)
                 visible: !tvSpecialVisible && (!hideWhenFullscreen || !suppressForFullscreen)

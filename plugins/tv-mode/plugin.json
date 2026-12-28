@@ -1,0 +1,16 @@
+{
+  "id": "tv-mode",
+  "name": "TV Mode & Controller Console",
+  "description": "Big-screen Quickshell TV launcher (tv-home), HDMI window router, and controller daemon.",
+  "category": "hardware-feature",
+  "default_enabled": false,
+  "auto_detect": "none",
+  "systemd_units": ["tv-mode-daemon.service"],
+  "start_on_enable": false,
+  "cargo_bins": [
+    {
+      "manifest": "dotfiles/.config/hypr/hyprland/rust/desktop-bridge/Cargo.toml",
+      "bins": ["tv-home", "tv-mode-daemon"]
+    }
+  ]
+}

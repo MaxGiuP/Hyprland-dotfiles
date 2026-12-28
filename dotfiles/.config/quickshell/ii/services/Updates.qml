@@ -18,7 +18,8 @@ Singleton {
     property alias checking: checkUpdatesProc.running
     property int count: 0
     property string updateTitle: "QSUpdate"
-    property string updateScriptPath: "/home/linmax/.config/hypr/hyprland/scripts/update.sh"
+    readonly property string homeDir: Quickshell.env("HOME") || ""
+    property string updateScriptPath: `${root.homeDir}/.config/hypr/hyprland/scripts/update.sh`
     property string pendingOverlayCommand: ""
     property string pendingOverlayCommandLabel: ""
     property int pendingOverlayCommandNonce: 0
@@ -95,14 +96,14 @@ Singleton {
     Process {
         id: checkUpdatesProc
         environment: ({
-            HOME: "/home/linmax",
-            USER: "linmax",
-            LOGNAME: "linmax",
-            SHELL: "/bin/bash",
-            PATH: "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin:/home/linmax/.local/bin",
-            XDG_CACHE_HOME: "/home/linmax/.cache",
-            XDG_DATA_HOME: "/home/linmax/.local/share",
-            XDG_CONFIG_HOME: "/home/linmax/.config"
+            HOME: root.homeDir,
+            USER: Quickshell.env("USER") || "",
+            LOGNAME: Quickshell.env("LOGNAME") || Quickshell.env("USER") || "",
+            SHELL: Quickshell.env("SHELL") || "/bin/bash",
+            PATH: `/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin:${root.homeDir}/.local/bin`,
+            XDG_CACHE_HOME: Quickshell.env("XDG_CACHE_HOME") || `${root.homeDir}/.cache`,
+            XDG_DATA_HOME: Quickshell.env("XDG_DATA_HOME") || `${root.homeDir}/.local/share`,
+            XDG_CONFIG_HOME: Quickshell.env("XDG_CONFIG_HOME") || `${root.homeDir}/.config`
         })
         command: ["/bin/bash", "-lc", `"${root.updateScriptPath}" --count-only 2>&1 || true`]
         stdout: StdioCollector {

@@ -2,7 +2,13 @@
 set -euo pipefail
 
 # Usage: lock-weather-emoji.sh [City name]
-LOC="${1:-}"  # empty = auto by IP; or pass "London", "Abingdon, Oxfordshire", etc.
+LOC="${1:-}"
+if [[ -z "$LOC" ]]; then
+  CFG="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json"
+  if [[ -f "$CFG" ]] && command -v python3 >/dev/null 2>&1; then
+    LOC="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print((d.get("bar",{}).get("weather",{}).get("city") or "").strip())' "$CFG" 2>/dev/null || true)"
+  fi
+fi
 LOC_URL="${LOC// /+}"
 
 fetch_weather() {

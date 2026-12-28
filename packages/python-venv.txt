@@ -1,0 +1,7 @@
+# Python dependencies installed into ~/.local/state/quickshell/.venv
+materialyoucolor
+Pillow
+psutil
+libsass
+loguru
+tqdm

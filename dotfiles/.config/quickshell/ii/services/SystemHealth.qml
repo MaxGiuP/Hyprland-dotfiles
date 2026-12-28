@@ -14,7 +14,6 @@ Singleton {
     property var services: ({
         "quickshell.service": "unknown",
         "kdeconnect-bridge.service": "unknown",
-        "tv-mode-daemon.service": "unknown",
         "kdeconnect-cursor-sync.service": "unknown"
     })
     property int diskPercent: 0

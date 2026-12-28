@@ -1,0 +1,14 @@
+[Unit]
+Description=Native TV Home backend
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/tv-home serve
+ExecStopPost=/usr/bin/rm -f %t/tv-home/active
+Restart=on-failure
+RestartSec=2s
+UMask=0077
+
+# Started on demand by the TV shortcut; no TV windows at desktop login.

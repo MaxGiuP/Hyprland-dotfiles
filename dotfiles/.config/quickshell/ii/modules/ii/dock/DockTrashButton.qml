@@ -211,7 +211,7 @@ DockButton {
 
     FolderListModel {
         id: trashFilesModel
-        folder: "file:///home/linmax/.local/share/Trash/files"
+        folder: `file://${Quickshell.env("HOME") || ""}/.local/share/Trash/files`
         showDirs: true
         showFiles: true
         showDotAndDotDot: false

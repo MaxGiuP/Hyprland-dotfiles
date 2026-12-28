@@ -189,29 +189,19 @@ hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 2.8, bezier 
 hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 2.0, bezier = "emphasizedAccel", style = "slidevert" })
 hl.animation({ leaf = "zoomFactor", enabled = true, speed = 2.8, bezier = "caelestiaDecel" })
 
--- Saved desktop monitor positions and rotations are loaded by monitors.lua.
-hl.monitor({ output = "HDMI-A-2", mode = "preferred", position = "auto-right", scale = 1 })
-
-for i = 1, 30 do
-    local monitor = "HDMI-A-2"
-    if i <= 10 then
-        monitor = "DP-1"
-    elseif i <= 20 then
-        monitor = "HDMI-A-1"
-    end
-    local spec = {
-        workspace = tostring(i),
-        persistent = true,
-        monitor = monitor,
-    }
-    if i == 10 or i == 20 or i == 30 then
-        spec.layout = "scrolling"
-    end
-    hl.workspace_rule(spec)
+-- Dynamic monitor layout, workspace banks, and dual-touchscreen binding.
+-- Replaces hardcoded DP-1/HDMI-A-1/HDMI-A-2 assignments so the shell adapts
+-- automatically to laptops, ASUS ZenBook Duo (eDP-1 + eDP-2), and desktops.
+local function sync_monitors(initial)
+    local home = os.getenv("HOME") or ""
+    local flag = initial and " --focus-initial" or ""
+    hl.exec_cmd("python3 " .. string.format("%q", home .. "/.config/hypr/hyprland/scripts/sync_monitors.py") .. flag)
 end
 
 hl.on("hyprland.start", function()
-    hl.dispatch(hl.dsp.exec_raw("workspace DP-1,1"))
-    hl.dispatch(hl.dsp.exec_raw("workspace HDMI-A-1,11"))
-    hl.dispatch(hl.dsp.exec_raw("workspace HDMI-A-2,21"))
+    sync_monitors(true)
+end)
+
+hl.on("config.reloaded", function()
+    sync_monitors(false)
 end)

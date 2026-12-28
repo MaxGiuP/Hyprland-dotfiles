@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""ASUS ZenBook Duo (2021 / UX482) dual-screen & ScreenPad Plus helper.
+
+Subcommands:
+  sync                  Stack eDP-1/eDP-2 & bind dual touchscreens via sync_monitors.py
+  toggle-screenpad      Enable or disable eDP-2 (ScreenPad Plus) and re-sync workspaces/touch
+  brightness up|down|set VALUE   Adjust independent asus_screenpad / asus::screenpad backlight
+  status                Print current dual-panel & ScreenPad brightness state
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+def run_json(cmd: list[str]) -> list | dict | None:
+    try:
+        out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=5)
+        return json.loads(out)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def notify(title: str, body: str) -> None:
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", "ZenBook Duo", title, body], check=False)
+
+
+def sync() -> int:
+    script = Path.home() / ".config/hypr/hyprland/scripts/sync_monitors.py"
+    if script.is_file():
+        return subprocess.run([sys.executable, str(script)], check=False).returncode
+    return 0
+
+
+def find_screenpad_backlight() -> tuple[str, str] | None:
+    """Return (brightnessctl_class, device_name) for ASUS ScreenPad Plus."""
+    sys_bl = Path("/sys/class/backlight/asus_screenpad")
+    if sys_bl.is_dir():
+        return ("backlight", "asus_screenpad")
+    sys_led = Path("/sys/class/leds/asus::screenpad")
+    if sys_led.is_dir():
+        return ("leds", "asus::screenpad")
+    return None
+
+
+def toggle_screenpad() -> int:
+    monitors = run_json(["hyprctl", "-j", "monitors", "all"])
+    if not isinstance(monitors, list):
+        print("ii-zenbook-duo: could not query Hyprland monitors", file=sys.stderr)
+        return 1
+    edp1 = next((m for m in monitors if m.get("name") == "eDP-1"), None)
+    edp2 = next((m for m in monitors if m.get("name") == "eDP-2"), None)
+    if edp2 is None:
+        notify("ScreenPad Plus", "Secondary panel eDP-2 not detected.")
+        return 1
+
+    disabled = bool(edp2.get("disabled", False))
+    if disabled:
+        # Place directly beneath eDP-1 using its logical height.
+        y_offset = 1080
+        if edp1:
+            scale = float(edp1.get("scale") or 1.0)
+            y_offset = int(round(int(edp1.get("height") or 1080) / scale))
+        subprocess.run(
+            ["hyprctl", "keyword", "monitor", f"eDP-2,preferred,0x{y_offset},1"],
+            check=False,
+        )
+        sync()
+        notify("ScreenPad Plus", "Enabled (eDP-2).")
+    else:
+        subprocess.run(["hyprctl", "keyword", "monitor", "eDP-2,disable"], check=False)
+        sync()
+        notify("ScreenPad Plus", "Disabled (eDP-2) to save battery.")
+    return 0
+
+
+def adjust_brightness(args: list[str]) -> int:
+    if not args:
+        print("Usage: ii-zenbook-duo brightness <up|down|set VALUE>", file=sys.stderr)
+        return 2
+    action = args[0]
+    dev = find_screenpad_backlight()
+    if dev is None:
+        print("ii-zenbook-duo: asus_screenpad backlight device not found", file=sys.stderr)
+        return 1
+    cls, name = dev
+    if action == "up":
+        target = "+10%"
+    elif action == "down":
+        target = "10%-"
+    elif action == "set" and len(args) >= 2:
+        target = args[1]
+    else:
+        print("Usage: ii-zenbook-duo brightness <up|down|set VALUE>", file=sys.stderr)
+        return 2
+
+    if shutil.which("brightnessctl"):
+        res = subprocess.run(
+            ["brightnessctl", "--class", cls, "-d", name, "set", target, "--quiet"],
+            check=False,
+        )
+        return res.returncode
+
+    sys_path = Path(f"/sys/class/{cls}/{name}")
+    try:
+        cur = int((sys_path / "brightness").read_text().strip())
+        max_b = int((sys_path / "max_brightness").read_text().strip())
+    except OSError as exc:
+        print(f"ii-zenbook-duo: failed to read {sys_path}: {exc}", file=sys.stderr)
+        return 1
+    step = max(1, max_b // 10)
+    if action == "up":
+        nxt = min(max_b, cur + step)
+    elif action == "down":
+        nxt = max(1, cur - step)
+    else:
+        val = target.rstrip("%")
+        pct = float(val) if target.endswith("%") else (float(val) / max_b * 100.0)
+        nxt = max(1, min(max_b, int(round(max_b * pct / 100.0))))
+    try:
+        (sys_path / "brightness").write_text(f"{nxt}\n")
+    except OSError as exc:
+        print(f"ii-zenbook-duo: failed to write {sys_path}/brightness: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def status() -> int:
+    monitors = run_json(["hyprctl", "-j", "monitors", "all"]) or []
+    edp2 = next((m for m in monitors if m.get("name") == "eDP-2"), None)
+    dev = find_screenpad_backlight()
+    print(json.dumps({
+        "edp2_present": edp2 is not None,
+        "edp2_enabled": bool(edp2 and not edp2.get("disabled", False)),
+        "backlight_device": f"{dev[0]}:{dev[1]}" if dev else None,
+    }, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = argv if argv is not None else sys.argv[1:]
+    if not args:
+        print(__doc__)
+        return 0
+    cmd = args[0]
+    if cmd == "sync":
+        return sync()
+    if cmd == "toggle-screenpad":
+        return toggle_screenpad()
+    if cmd == "brightness":
+        return adjust_brightness(args[1:])
+    if cmd == "status":
+        return status()
+    print(f"Unknown subcommand: {cmd}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

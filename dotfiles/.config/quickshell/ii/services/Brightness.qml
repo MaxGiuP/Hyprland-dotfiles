@@ -21,7 +21,7 @@ Singleton {
     property var ddcMonitors: []
     property bool ddcDetectionQueued: false
     property var lastChangedMonitor: null
-    property list<string> softwareDimmingScreens: ["HDMI-A-1"]
+    property list<string> softwareDimmingScreens: Config.options?.light?.softwareDimmingScreens ?? []
     readonly property string ddcDetectScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/system/detect-ddc-monitors.py`
     readonly property list<BrightnessMonitor> monitors: Quickshell.screens.map(screen => monitorComp.createObject(root, {
         screen
@@ -181,9 +181,15 @@ Singleton {
             else setTimer.restart();
         }
 
+        property bool isInternalPanel: /^(eDP|LVDS|DSI)-/.test(screen?.name ?? "")
+        property string backlightClass: "backlight"
+        property string backlightDevice: ""
+
         function initialize() {
             monitor.ready = false;
             monitor.usesSoftwareDimming = false;
+            monitor.backlightClass = "backlight";
+            monitor.backlightDevice = "";
             if (root.softwareDimmingScreens.includes(screen.name)) {
                 monitor.enableSoftwareDimming();
                 monitor.finishInitialization();
@@ -193,7 +199,22 @@ Singleton {
             const match = root.ddcMonitors.find(m => m.name === screen.name && !root.monitors.slice(0, root.monitors.indexOf(this)).some(mon => mon.busNum === m.busNum));
             isDdc = !!match;
             busNum = match?.busNum ?? "";
-            initProc.command = isDdc ? ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"] : ["sh", "-c", `echo "backlight $(brightnessctl --class backlight g 2>/dev/null) $(brightnessctl --class backlight m 2>/dev/null)"`];
+            if (isDdc) {
+                initProc.command = ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"];
+            } else if (monitor.isInternalPanel) {
+                // Support dual-eDP laptops (e.g. ASUS ZenBook Duo eDP-2 asus_screenpad).
+                const probe = screen.name === "eDP-2"
+                    ? `if [ -d /sys/class/backlight/asus_screenpad ]; then cls=backlight; dev=asus_screenpad; `
+                      + `elif [ -d /sys/class/leds/asus::screenpad ]; then cls=leds; dev=asus::screenpad; `
+                      + `else exit 1; fi; echo "backlight $cls $dev $(brightnessctl --class "$cls" -d "$dev" g 2>/dev/null) $(brightnessctl --class "$cls" -d "$dev" m 2>/dev/null)"`
+                    : `dev=""; for d in /sys/class/backlight/*; do [ -e "$d" ] || continue; b=$(basename "$d"); [ "$b" = "asus_screenpad" ] && continue; dev="$b"; break; done; `
+                      + `[ -n "$dev" ] || exit 1; echo "backlight backlight $dev $(brightnessctl --class backlight -d "$dev" g 2>/dev/null) $(brightnessctl --class backlight -d "$dev" m 2>/dev/null)"`;
+                initProc.command = ["sh", "-c", probe];
+            } else {
+                monitor.enableSoftwareDimming();
+                monitor.finishInitialization();
+                return;
+            }
             initProc.running = true;
         }
 
@@ -215,8 +236,19 @@ Singleton {
             stdout: SplitParser {
                 onRead: data => {
                     const fields = data.trim().split(/\s+/);
-                    const current = monitor.isDdc ? parseInt(fields[3], 10) : parseInt(fields[1], 10);
-                    const max = monitor.isDdc ? parseInt(fields[4], 10) : parseInt(fields[2], 10);
+                    let current, max;
+                    if (monitor.isDdc) {
+                        current = parseInt(fields[3], 10);
+                        max = parseInt(fields[4], 10);
+                    } else if (fields.length >= 5 && fields[0] === "backlight") {
+                        monitor.backlightClass = fields[1];
+                        monitor.backlightDevice = fields[2];
+                        current = parseInt(fields[3], 10);
+                        max = parseInt(fields[4], 10);
+                    } else {
+                        current = parseInt(fields[1], 10);
+                        max = parseInt(fields[2], 10);
+                    }
                     if (isNaN(current) || isNaN(max) || max <= 0)
                         return;
 
@@ -255,7 +287,11 @@ Singleton {
                 const valuePercentNumber = Math.floor(brightnessValue * 100);
                 let valuePercent = `${valuePercentNumber}%`;
                 if (valuePercentNumber == 0) valuePercent = "1"; // Prevent fully black
-                setProc.exec(["brightnessctl", "--class", "backlight", "s", valuePercent, "--quiet"])
+                if (monitor.backlightDevice) {
+                    setProc.exec(["brightnessctl", "--class", monitor.backlightClass, "-d", monitor.backlightDevice, "s", valuePercent, "--quiet"])
+                } else {
+                    setProc.exec(["brightnessctl", "--class", "backlight", "s", valuePercent, "--quiet"])
+                }
             }
         }
 

@@ -73,10 +73,9 @@ Scope { // Scope
             id: dockRoot
             screen: screenScope.modelData
             readonly property string screenName: screenScope.modelData?.name ?? ""
-            readonly property bool tvOutput: screenName === "HDMI-A-2"
             readonly property var monitorData: HyprlandData.monitors.find(candidate => candidate.name === screenName) ?? null
             readonly property bool fullscreenOnMonitor: HyprlandData.activeWorkspaceHasFullscreenForMonitor(screenName)
-            readonly property bool tvSpecialVisible: tvOutput && HyprlandData.monitorShowsTvSpecialWorkspace(screenName)
+            readonly property bool tvSpecialVisible: HyprlandData.monitorShowsTvSpecialWorkspace(screenName)
             readonly property bool hideWhenFullscreen: Config.options?.dock.hideWhenFullscreen ?? false
             visible: !tvSpecialVisible && !GlobalStates.screenLocked && (!hideWhenFullscreen || !fullscreenOnMonitor)
             readonly property int activeWorkspaceId: monitorData?.activeWorkspace?.id ?? -1

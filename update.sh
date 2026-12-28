@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 # =============================================================================
-# update.sh — Copy live system configs INTO this repo
-#
-# This is the CAPTURE direction:  ~/.config/X  →  dotfiles/.config/X
-#
-# Run this whenever you've changed your config and want to save it to git.
-# It will OVERWRITE whatever is already in the repo with your system files.
+# update.sh — Capture live system configs back INTO this repo
 #
 # Usage:
-#   bash update.sh          # interactive (confirm before each config)
-#   bash update.sh -y       # skip confirmations, sync everything
-#   bash update.sh -n       # dry-run: show what would change, touch nothing
-#   bash update.sh -s       # sync only (skip git commit/push)
+#   bash update.sh                       # interactive sync (skip config.json personal fields)
+#   bash update.sh -y                    # non-interactive sync + commit + push
+#   bash update.sh -n                    # dry-run
+#   bash update.sh -s                    # sync only (no commit/push)
+#   bash update.sh --include-config-json # sanitize & update repo config.json template
 # =============================================================================
 
 set -euo pipefail
@@ -31,16 +27,30 @@ RSYNC_ARGS=(
     --exclude=credentials/
     --exclude='*.bak'
     --exclude='*.bak.*'
+    --exclude='*.old'
+    --exclude='*.new'
     --exclude='.claude/'
     --exclude=.git/
     --exclude=target/
     --exclude=desktop_positions.json
+    --exclude=caelestia.bak/
+    --exclude=monitor_layout.lua
+    --exclude=peripherals.lua
+    --exclude=plugins.d/
+    --exclude=enabled-plugins.txt
+    --exclude=installed_listfile
+    --exclude=dotfiles-repo-path
+    --exclude=proc-manager/proc-manager
+    --exclude=tv-home/
+    --exclude=scripts/tv_mode/
+    --exclude=start_input_remapper_mechlands_m75.sh
+    --exclude=50-combined-stereo.conf
+    --exclude=50-desktop-hdmi.conf
     --exclude=anon_inode:*
     --exclude=pipe:*
     --exclude=socket:*
 )
 
-# ── Configs managed by this repo ─────────────────────────────────────────────
 MANAGED=(
     hypr
     quickshell
@@ -66,7 +76,6 @@ MANAGED=(
     user-tmpfiles.d
 )
 
-# ── Colour helpers ────────────────────────────────────────────────────────────
 if [[ -t 1 ]]; then
     RED='\033[0;31m' YLW='\033[0;33m' GRN='\033[0;32m'
     CYN='\033[0;36m' BLD='\033[1m'    NC='\033[0m'
@@ -81,51 +90,37 @@ err()   { echo -e "${RED}  ✗  ${*}${NC}" >&2; }
 hdr()   { echo -e "\n${BLD}${*}${NC}"; }
 
 confirm() {
-    local msg="$1"
-    local default="${2:-y}"
-    local prompt
+    local msg="$1" default="${2:-y}" prompt
     [[ "$default" == "y" ]] && prompt="[Y/n]" || prompt="[y/N]"
     read -rp "$(echo -e "    ${YLW}${msg} ${prompt}${NC} ")" ans
     case "${ans:-$default}" in [Yy]*) return 0 ;; *) return 1 ;; esac
 }
 
-# ── Parse arguments ───────────────────────────────────────────────────────────
-YES=0; DRY=0; SYNC_ONLY=0
+YES=0; DRY=0; SYNC_ONLY=0; INCLUDE_CONFIG_JSON=0
 for arg in "$@"; do
     case "$arg" in
-        -y|--yes)       YES=1 ;;
-        -n|--dry-run)   DRY=1 ;;
-        -s|--sync-only|--no-commit) SYNC_ONLY=1 ;;
+        -y|--yes)                    YES=1 ;;
+        -n|--dry-run)                DRY=1 ;;
+        -s|--sync-only|--no-commit)  SYNC_ONLY=1 ;;
+        --include-config-json)       INCLUDE_CONFIG_JSON=1 ;;
         -h|--help)
-            echo "Usage: bash update.sh [-y] [-n] [-s]"
-            echo "  -y   skip all confirmations"
-            echo "  -n   dry-run, show changes without touching anything"
-            echo "  -s   sync only (skip git commit and push)"
+            sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *) err "Unknown argument: $arg"; exit 1 ;;
     esac
 done
 
-# ── Sanity checks ─────────────────────────────────────────────────────────────
 [[ -d "$REPO_DIR/.git" ]] || { err "Not a git repo: $REPO_DIR"; exit 1; }
 
 echo ""
 echo -e "${BLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo -e "${BLD} Hyprland Dotfiles — UPDATE (system → repo)${NC}"
 echo -e "${BLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo ""
-echo -e "  Repo   : ${CYN}$REPO_DIR${NC}"
-echo -e "  Source : ${CYN}~/.config/<name>${NC}"
-echo -e "  Target : ${CYN}$DEST_DIR/<name>${NC}"
 [[ $DRY -eq 1 ]] && warn "DRY-RUN mode — nothing will be written"
 echo ""
-warn "This will OVERWRITE repo files with your live system files."
-warn "Any uncommitted changes already in the repo will be lost."
-echo ""
 
-[[ $YES -eq 0 ]] && ! confirm "Continue?" && { echo "Aborted."; exit 0; }
+[[ $YES -eq 0 && $DRY -eq 0 ]] && ! confirm "Continue?" && { echo "Aborted."; exit 0; }
 
-# ── Sync loop ─────────────────────────────────────────────────────────────────
 synced=()
 skipped=()
 
@@ -135,11 +130,14 @@ for cfg in "${MANAGED[@]}"; do
     sync_args=("${RSYNC_ARGS[@]}")
     case "$cfg" in
         systemd|user-tmpfiles.d)
-            # Shared XDG directories can contain unrelated machine-local
-            # units/rules. Refresh only files the repository already tracks.
             sync_args+=(--existing --checksum --no-times --omit-dir-times)
             ;;
-        *) sync_args+=(--delete) ;;
+        illogical-impulse)
+            sync_args+=(--exclude=config.json)
+            ;;
+        *)
+            sync_args+=(--delete)
+            ;;
     esac
 
     if [[ ! -d "$src" ]]; then
@@ -149,9 +147,6 @@ for cfg in "${MANAGED[@]}"; do
     fi
 
     hdr "  $cfg"
-    echo -e "    ${src}  →  ${dst}"
-
-    # Show a quick summary of what will change
     if [[ -d "$dst" ]]; then
         changed=$(rsync "${sync_args[@]}" -rin \
             "$src/" "$dst/" 2>/dev/null | grep -v '^\.' | head -20 || true)
@@ -170,7 +165,6 @@ for cfg in "${MANAGED[@]}"; do
         info "$cfg — skipped (dry-run)"
         continue
     fi
-
     if [[ $YES -eq 0 ]]; then
         confirm "Sync $cfg?" || { warn "$cfg — skipped by user"; skipped+=("$cfg"); continue; }
     fi
@@ -181,17 +175,50 @@ for cfg in "${MANAGED[@]}"; do
     synced+=("$cfg")
 done
 
-# ── Summary ───────────────────────────────────────────────────────────────────
-echo ""
-echo -e "${BLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BLD} Summary${NC}"
-echo -e "${BLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-[[ ${#synced[@]}  -gt 0 ]] && ok  "Synced  : ${synced[*]}"
-[[ ${#skipped[@]} -gt 0 ]] && warn "Skipped : ${skipped[*]}"
+if [[ $INCLUDE_CONFIG_JSON -eq 1 && $DRY -eq 0 && -f "$HOME/.config/illogical-impulse/config.json" ]]; then
+    python3 "$REPO_DIR/scripts/sanitize_config.py" \
+        "$HOME/.config/illogical-impulse/config.json" \
+        "$DEST_DIR/illogical-impulse/config.json"
+    ok "Sanitized config.json captured"
+fi
+
+# Sanitize auto-generated home paths in tracked files
+if [[ $DRY -eq 0 ]]; then
+    python3 - "$REPO_DIR" "$HOME" <<'PY'
+from pathlib import Path
+import sys
+repo = Path(sys.argv[1])
+home = sys.argv[2]
+for rel in (
+    "dotfiles/.config/gtk-3.0/quickshell/colors.css",
+    "dotfiles/.config/gtk-4.0/gtk.css",
+    "dotfiles/.config/gtk-4.0/gtk-dark.css",
+    "dotfiles/.config/gtk-4.0/quickshell/colors.css",
+):
+    p = repo / rel
+    if p.is_file():
+        t = p.read_text(encoding="utf-8")
+        if home + "/" in t:
+            p.write_text(t.replace(home + "/", "~/"), encoding="utf-8")
+hlc = repo / "dotfiles/.config/hypr/hyprlock/colors.conf"
+if hlc.is_file():
+    t = hlc.read_text(encoding="utf-8")
+    if home + "/" in t:
+        hlc.write_text(t.replace(home + "/", "$HOME/"), encoding="utf-8")
+PY
+fi
+
+# Portability check: warn if any /home/<user> path leaked into tracked dotfiles/plugins
+leaks=$(git -C "$REPO_DIR" grep -n -E "/home/[a-zA-Z0-9._-]+/" dotfiles/ plugins/ -- ':!*/tests/*' 2>/dev/null || true)
+if [[ -n "$leaks" ]]; then
+    warn "Portability check found hardcoded /home/<user>/ paths:"
+    echo "$leaks" | head -20 | sed 's/^/      /'
+else
+    ok "Portability check passed (zero hardcoded /home/<user>/ paths)"
+fi
 
 [[ $DRY -eq 1 ]] && { echo ""; warn "Dry-run complete — no files were changed."; exit 0; }
 
-# ── Git status ────────────────────────────────────────────────────────────────
 echo ""
 cd "$REPO_DIR"
 git_status=$(git status --short 2>/dev/null || true)
@@ -208,25 +235,19 @@ if [[ $SYNC_ONLY -eq 1 ]]; then
     exit 0
 fi
 
-echo ""
 if [[ $YES -eq 1 ]] || confirm "Commit these changes?"; then
     msg=""
     if [[ $YES -eq 0 ]]; then
         read -rp "$(echo -e "    ${CYN}Commit message (leave blank for auto): ${NC}")" msg || true
     fi
     if [[ -z "$msg" ]]; then
-        changed_names=$(git diff --name-only HEAD 2>/dev/null | awk -F'/' '{print $3}' | sort -u | tr '\n' ' ' || echo "configs")
-        msg="Update dotfiles from system: ${changed_names}"
+        msg="Update dotfiles from system"
     fi
     git add -A
     git commit -m "$msg"
     ok "Committed"
-
-    echo ""
     if [[ $YES -eq 1 ]] || confirm "Push to remote?"; then
         git push
         ok "Pushed"
-    else
-        info "Run 'git push' when ready"
     fi
 fi

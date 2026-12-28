@@ -374,10 +374,7 @@ Singleton {
         if (!monitorName)
             return false;
 
-        const monitor = root.monitors.find(m => m.name === monitorName);
-        const activeWorkspaceName = `${monitor?.activeWorkspace?.name ?? ""}`;
-        return root.monitorShowsTvSpecialWorkspace(monitorName)
-            || (monitorName === "HDMI-A-2" && activeWorkspaceName === "21");
+        return root.monitorShowsTvSpecialWorkspace(monitorName);
     }
 
     Component.onCompleted: {

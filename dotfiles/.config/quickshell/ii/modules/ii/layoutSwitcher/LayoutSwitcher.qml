@@ -163,7 +163,7 @@ Scope {
 
             function applySelection() {
                 Quickshell.execDetached([
-                    "/home/linmax/.config/hypr/hyprland/scripts/select_layout.sh",
+                    `${Quickshell.env("HOME") || ""}/.config/hypr/hyprland/scripts/select_layout.sh`,
                     root.layouts[selectedIndex].command,
                     root.applyScope
                 ]);
@@ -434,7 +434,7 @@ Scope {
 
     Process {
         id: currentLayoutProcess
-        command: ["/home/linmax/.config/hypr/hyprland/scripts/current_layout.sh"]
+        command: [`${Quickshell.env("HOME") || ""}/.config/hypr/hyprland/scripts/current_layout.sh`]
 
         stdout: StdioCollector {
             id: currentLayoutCollector

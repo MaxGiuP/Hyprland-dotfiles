@@ -1241,35 +1241,6 @@ window_rule({
     no_blur = false,
 })
 
--- # Keep TV mode fully opaque. These sit after app-specific glass rules so the TV
--- # workspaces stay clean for games/video while normal desktop workspaces blur.
-window_rule({
-    match = {
-        workspace = [[name:special:tv]],
-    },
-    name = [[tv-main-opaque]],
-    no_blur = true,
-    opacity = [[1 1]],
-})
-
-window_rule({
-    match = {
-        workspace = [[name:special:tv-app]],
-    },
-    name = [[tv-app-opaque]],
-    no_blur = true,
-    opacity = [[1 1]],
-})
-
-window_rule({
-    match = {
-        workspace = 21,
-    },
-    name = [[tv-landing-opaque]],
-    no_blur = true,
-    opacity = [[1 1]],
-})
-
 -- # Chromium/Brave: keep browser popups square and shadowless.
 window_rule({
     match = {

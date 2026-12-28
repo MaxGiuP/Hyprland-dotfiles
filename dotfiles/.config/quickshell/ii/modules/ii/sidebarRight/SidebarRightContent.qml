@@ -304,11 +304,10 @@ Item {
     component IdleLockDialogComponent: SidebarDialog {
         id: idleLockDialog
         backgroundWidth: 400
-        backgroundHeight: 412
-        readonly property bool timeoutSettingsEnabled: !Idle.inhibit
+        backgroundHeight: 560
 
         WindowDialogTitle {
-            text: Translation.tr("Auto-lock")
+            text: Translation.tr("Lock & sleep")
         }
 
         WindowDialogSeparator {
@@ -323,7 +322,35 @@ Item {
             wrapMode: Text.Wrap
             text: Idle.inhibit
                 ? Translation.tr("Coffee mode active: automatic locking is paused and the system stays on.")
-                : Translation.tr("Choose when inactivity locks the session and how long after being locked the system goes to sleep.")
+                : (Config.options.lock.autoLock
+                    ? (Config.options.lock.sleepWhenLocked
+                        ? Translation.tr("Locks after %1 min of inactivity, then sleeps after %2 min locked.")
+                            .arg(IdleLockConfig.lockTimeoutMinutes())
+                            .arg(IdleLockConfig.sleepAfterLockedMinutes())
+                        : Translation.tr("Locks after %1 min of inactivity. Sleep while locked is off.")
+                            .arg(IdleLockConfig.lockTimeoutMinutes()))
+                    : (Config.options.lock.sleepWhenLocked
+                        ? Translation.tr("Auto-lock is off. Manual locks sleep after %1 min locked.")
+                            .arg(IdleLockConfig.sleepAfterLockedMinutes())
+                        : Translation.tr("Auto-lock and post-lock sleep are both off.")))
+        }
+
+        ConfigSwitch {
+            Layout.fillWidth: true
+            iconSize: Appearance.font.pixelSize.larger
+            buttonIcon: "coffee"
+            text: Translation.tr("Keep awake (prevent auto-lock)")
+            checked: Idle.inhibit
+            onClicked: Idle.toggleInhibit()
+        }
+
+        ConfigSwitch {
+            Layout.fillWidth: true
+            iconSize: Appearance.font.pixelSize.larger
+            buttonIcon: "lock_clock"
+            text: Translation.tr("Auto-lock after inactivity")
+            checked: Config.options.lock.autoLock
+            onClicked: IdleLockConfig.setAutoLockEnabled(!Config.options.lock.autoLock)
         }
 
         ConfigSpinBox {
@@ -336,6 +363,15 @@ Item {
             to: 240
             stepSize: 1
             onValueChanged: IdleLockConfig.setLockTimeout(value)
+        }
+
+        ConfigSwitch {
+            Layout.fillWidth: true
+            iconSize: Appearance.font.pixelSize.larger
+            buttonIcon: "bedtime"
+            text: Translation.tr("Sleep after being locked")
+            checked: Config.options.lock.sleepWhenLocked
+            onClicked: IdleLockConfig.setSleepWhenLockedEnabled(!Config.options.lock.sleepWhenLocked)
         }
 
         ConfigSpinBox {
@@ -352,10 +388,12 @@ Item {
 
         WindowDialogButtonRow {
             DialogButton {
-                buttonText: Idle.inhibit
-                    ? Translation.tr("Resume schedule")
-                    : Translation.tr("Keep awake")
-                onClicked: Idle.toggleInhibit()
+                buttonText: Translation.tr("Power settings")
+                onClicked: {
+                    idleLockDialog.dismiss()
+                    GlobalStates.sidebarRightOpen = false
+                    GlobalStates.openSettingsPage("display", 2)
+                }
             }
 
             Item {

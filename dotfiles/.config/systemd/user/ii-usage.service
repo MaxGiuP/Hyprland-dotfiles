@@ -1,0 +1,11 @@
+[Unit]
+Description=Drain desktop usage telemetry spools into local SQLite store
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ii-usage ingest --quiet
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=30

@@ -1,0 +1,10 @@
+{
+  "id": "personal-integrations",
+  "name": "Personal Integrations (Hermes, QuickMail, Agent Desktop)",
+  "description": "Optional Hermes wallpaper palette sync, QuickMail desktop launcher & build tmpfiles, and isolated agent-desktop unit.",
+  "category": "personal",
+  "default_enabled": false,
+  "auto_detect": "none",
+  "systemd_units": [],
+  "cargo_bins": []
+}

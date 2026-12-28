@@ -342,15 +342,25 @@ Item {
                         StyledText { text: Translation.tr("Your persistent workspaces are grouped by display bank. Click one to switch."); color: Appearance.colors.colSubtext }
 
                         Repeater {
-                            model: [
-                                { name: Translation.tr("Primary • DP-1"), start: 1 },
-                                { name: Translation.tr("Secondary • HDMI-A-1"), start: 11 },
-                                { name: Translation.tr("TV • HDMI-A-2"), start: 21 }
-                            ]
+                            model: {
+                                const screens = Quickshell.screens ?? [];
+                                if (screens.length === 0)
+                                    return [{ name: Translation.tr("Primary"), start: 1 }];
+                                return screens.map((s, idx) => {
+                                    const label = idx === 0
+                                        ? Translation.tr("Primary")
+                                        : (idx === 1 ? Translation.tr("Secondary") : Translation.tr("Display %1").arg(idx + 1));
+                                    return {
+                                        name: `${label} • ${s.name}`,
+                                        start: idx * 10 + 1,
+                                        isTv: HyprlandData.monitorShowsTvSpecialWorkspace(s.name)
+                                    };
+                                });
+                            }
                             delegate: ContentSection {
                                 required property var modelData
                                 Layout.fillWidth: true
-                                icon: modelData.start === 21 ? "tv" : "desktop_windows"
+                                icon: modelData.isTv ? "tv" : "desktop_windows"
                                 title: modelData.name
                                 GridLayout {
                                     Layout.fillWidth: true

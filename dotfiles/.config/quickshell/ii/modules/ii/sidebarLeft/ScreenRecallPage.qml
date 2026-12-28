@@ -100,7 +100,7 @@ ScrollView {
                         actionStyle: "text"
                         iconName: "screenshot_region"
                         buttonText: Translation.tr("Snip OCR")
-                        onClicked: Quickshell.execDetached(["/home/linmax/.config/hypr/hyprland/scripts/copy_region_text.sh"])
+                        onClicked: Quickshell.execDetached([`${Quickshell.env("HOME") || ""}/.config/hypr/hyprland/scripts/copy_region_text.sh`])
                     }
                     RippleButton {
                         implicitHeight: 32

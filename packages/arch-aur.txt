@@ -1,0 +1,7 @@
+# Essential AUR packages (install via yay or paru)
+# Note: install.sh skips quickshell-git if `qs` / `quickshell` is already available.
+quickshell-git
+matugen-bin
+ttf-readex-pro
+ttf-material-symbols-variable-git
+ttf-space-grotesk

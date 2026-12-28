@@ -27,9 +27,9 @@ hl.env("HYPRCURSOR_SIZE", "32")
 -- Setting them here hard-codes a theme name and overrides theme sync behavior.
 -- hl.env("GDK_BACKEND", "wayland,x11")
 
--- Language
-hl.env("LANG", "de_DE.UTF-8")
-hl.env("LC_TIME", "de_DE.UTF-8")
-hl.env("LC_CTYPE", "de_DE.UTF-8")
-hl.env("LC_MESSAGES", "de_DE.UTF-8")
-hl.env("LC_ALL", "de_DE.UTF-8")
+-- Language: respect the system locale from /etc/locale.conf / login environment
+-- instead of forcing a locale that may not be generated on fresh installs.
+local sys_lang = os.getenv("LANG")
+if sys_lang and sys_lang ~= "" then
+    hl.env("LANG", sys_lang)
+end

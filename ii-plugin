@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""Modular plugin manager for MaxGiuP/Hyprland-dotfiles.
+
+Plugins live under <repo>/plugins/<id>/ with a plugin.json manifest and optional:
+  - files/              overlay tree copied into $HOME on enable, removed on disable
+  - hypr.lua            Hyprland runtime module copied to ~/.config/hypr/hyprland/plugins.d/<id>.lua
+  - hypr.binds.lua      Hyprland global-submap binds copied to ~/.config/hypr/hyprland/plugins.d/<id>.binds.lua
+  - system-overrides/   optional /etc or /usr files (applied only with --with-system-overrides)
+
+Active plugin IDs are stored one per line in ~/.config/illogical-impulse/enabled-plugins.txt.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+def resolve_repo_root() -> Path:
+    env_root = os.environ.get("II_DOTFILES_REPO")
+    if env_root:
+        candidate = Path(env_root).expanduser().resolve()
+        if (candidate / "plugins").is_dir():
+            return candidate
+    here = Path(__file__).resolve().parent
+    if (here / "plugins").is_dir():
+        return here
+    home = Path(os.environ.get("HOME", str(Path.home())))
+    state_file = home / ".config/illogical-impulse/dotfiles-repo-path"
+    if state_file.is_file():
+        candidate = Path(state_file.read_text(encoding="utf-8").strip()).expanduser()
+        if (candidate / "plugins").is_dir():
+            return candidate
+    for fallback in (home / "Hyprland-dotfiles", home / ".local/share/ii-dotfiles"):
+        if (fallback / "plugins").is_dir():
+            return fallback
+    raise SystemExit("ii-plugin: could not locate Hyprland-dotfiles repo (set II_DOTFILES_REPO).")
+
+
+def home_dir() -> Path:
+    return Path(os.environ.get("HOME", str(Path.home())))
+
+
+def enabled_file() -> Path:
+    return home_dir() / ".config/illogical-impulse/enabled-plugins.txt"
+
+
+def plugins_d_dir() -> Path:
+    return home_dir() / ".config/hypr/hyprland/plugins.d"
+
+
+def state_dir() -> Path:
+    xdg_state = os.environ.get("XDG_STATE_HOME")
+    base = Path(xdg_state) if xdg_state else home_dir() / ".local/state"
+    return base / "ii-plugins"
+
+
+def load_plugins(repo_root: Path) -> dict[str, dict]:
+    result: dict[str, dict] = {}
+    plugins_dir = repo_root / "plugins"
+    if not plugins_dir.is_dir():
+        return result
+    for child in sorted(plugins_dir.iterdir()):
+        manifest = child / "plugin.json"
+        if not child.is_dir() or not manifest.is_file():
+            continue
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        pid = data.get("id") or child.name
+        data["id"] = pid
+        data["_dir"] = child
+        result[pid] = data
+    return result
+
+
+def read_enabled() -> list[str]:
+    path = enabled_file()
+    if not path.is_file():
+        return []
+    seen: list[str] = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line in seen:
+            continue
+        seen.append(line)
+    return seen
+
+
+def write_enabled(ids: list[str]) -> None:
+    path = enabled_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = "\n".join(ids) + ("\n" if ids else "")
+    path.write_text(content, encoding="utf-8")
+
+
+def detect_zenbook_duo() -> bool:
+    dmi_root = Path(os.environ.get("II_TEST_DMI_DIR", "/sys/class/dmi/id"))
+    for name in ("product_name", "board_name", "product_family"):
+        p = dmi_root / name
+        if p.is_file():
+            try:
+                text = p.read_text(encoding="utf-8", errors="ignore").lower()
+            except OSError:
+                continue
+            if any(token in text for token in ("ux482", "zenbook duo", "ux481", "ux582", "ux8402")):
+                return True
+    drm_root = Path(os.environ.get("II_TEST_DRM_DIR", "/sys/class/drm"))
+    if drm_root.is_dir():
+        names = [c.name for c in drm_root.iterdir()]
+        has_edp1 = any(n.endswith("-eDP-1") or n == "eDP-1" for n in names)
+        has_edp2 = any(n.endswith("-eDP-2") or n == "eDP-2" for n in names)
+        if has_edp1 and has_edp2:
+            return True
+    return False
+
+
+def matches_auto_detect(plugin: dict) -> bool:
+    rule = plugin.get("auto_detect", "none")
+    if rule == "zenbook-duo":
+        return detect_zenbook_duo()
+    return False
+
+
+def run_if_available(cmd: list[str], *, check: bool = False) -> int:
+    if os.environ.get("II_PLUGIN_NO_SYSTEMCTL") == "1" and cmd[0] == "systemctl":
+        return 0
+    if os.environ.get("II_PLUGIN_NO_HYPRCTL") == "1" and cmd[0] == "hyprctl":
+        return 0
+    if shutil.which(cmd[0]) is None:
+        return 127
+    proc = subprocess.run(cmd, check=check)
+    return proc.returncode
+
+
+def build_cargo_bins(repo_root: Path, plugin: dict) -> None:
+    if os.environ.get("II_PLUGIN_NO_BUILD") == "1":
+        return
+    cargo_specs = plugin.get("cargo_bins") or []
+    if not cargo_specs:
+        return
+    if shutil.which("cargo") is None:
+        print(f"  ! cargo not found; skipping native build for {plugin['id']}", file=sys.stderr)
+        return
+    bin_dir = home_dir() / ".local/bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for spec in cargo_specs:
+        manifest = repo_root / spec["manifest"]
+        if not manifest.is_file():
+            print(f"  ! missing Cargo manifest: {manifest}", file=sys.stderr)
+            continue
+        target_dir = manifest.parent / "target"
+        cmd = [
+            "cargo", "build", "--release", "--locked",
+            "--manifest-path", str(manifest),
+            "--target-dir", str(target_dir),
+        ]
+        bins = spec.get("bins") or []
+        for b in bins:
+            cmd.extend(["--bin", b])
+        print(f"  → building {', '.join(bins)} from {manifest.name}...")
+        subprocess.run(cmd, check=True)
+        for b in bins:
+            built = target_dir / "release" / b
+            if built.is_file():
+                dst = bin_dir / b
+                shutil.copy2(built, dst)
+                os.chmod(dst, 0o755)
+                print(f"  ✓ installed {dst}")
+
+
+def copy_overlay_files(plugin_dir: Path, pid: str) -> list[str]:
+    files_root = plugin_dir / "files"
+    installed_rel: list[str] = []
+    if not files_root.is_dir():
+        return installed_rel
+    home = home_dir()
+    for src in sorted(files_root.rglob("*")):
+        rel = src.relative_to(files_root)
+        dst = home / rel
+        if src.is_dir() and not src.is_symlink():
+            dst.mkdir(parents=True, exist_ok=True)
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.is_symlink():
+            target = os.readlink(src)
+            if dst.exists() or dst.is_symlink():
+                dst.unlink()
+            os.symlink(target, dst)
+        else:
+            if dst.exists() and dst.is_file() and not dst.is_symlink():
+                if dst.read_bytes() == src.read_bytes() and (dst.stat().st_mode & 0o777) == (src.stat().st_mode & 0o777):
+                    installed_rel.append(str(rel))
+                    continue
+            shutil.copy2(src, dst)
+        installed_rel.append(str(rel))
+
+    # Record installed manifest so disable removes only plugin-owned files.
+    manifest_dir = state_dir()
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    (manifest_dir / f"{pid}.files.json").write_text(
+        json.dumps(installed_rel, indent=2) + "\n", encoding="utf-8"
+    )
+    return installed_rel
+
+
+def remove_overlay_files(plugin_dir: Path, pid: str) -> None:
+    home = home_dir()
+    manifest_path = state_dir() / f"{pid}.files.json"
+    rel_paths: list[str] = []
+    if manifest_path.is_file():
+        rel_paths = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest_path.unlink(missing_ok=True)
+    else:
+        files_root = plugin_dir / "files"
+        if files_root.is_dir():
+            rel_paths = [
+                str(p.relative_to(files_root))
+                for p in files_root.rglob("*")
+                if p.is_file() or p.is_symlink()
+            ]
+    parents: set[Path] = set()
+    for rel in rel_paths:
+        target = home / rel
+        if target.is_file() or target.is_symlink():
+            target.unlink()
+            parents.add(target.parent)
+    # Prune empty directories created strictly under $HOME (never remove .config, .local, etc.)
+    protected = {
+        home,
+        home / ".config",
+        home / ".config/hypr",
+        home / ".config/hypr/hyprland",
+        home / ".config/hypr/hyprland/scripts",
+        home / ".config/quickshell",
+        home / ".config/systemd",
+        home / ".config/systemd/user",
+        home / ".config/pipewire",
+        home / ".config/pipewire/pipewire.conf.d",
+        home / ".config/wireplumber",
+        home / ".config/wireplumber/wireplumber.conf.d",
+        home / ".config/user-tmpfiles.d",
+        home / ".local",
+        home / ".local/bin",
+        home / ".local/share",
+        home / ".local/share/applications",
+    }
+    for d in sorted(parents, key=lambda p: len(p.parts), reverse=True):
+        cur = d
+        while cur not in protected and cur != home and str(cur).startswith(str(home)):
+            try:
+                if cur.is_dir() and not any(cur.iterdir()):
+                    cur.rmdir()
+                    cur = cur.parent
+                else:
+                    break
+            except OSError:
+                break
+
+
+def enable_plugin(repo_root: Path, plugin: dict, *, with_system_overrides: bool = False, skip_build: bool = False) -> None:
+    pid = plugin["id"]
+    pdir: Path = plugin["_dir"]
+    print(f"Enabling plugin: {pid} ({plugin.get('name', pid)})")
+
+    if not skip_build:
+        build_cargo_bins(repo_root, plugin)
+
+    copied = copy_overlay_files(pdir, pid)
+    if copied:
+        print(f"  ✓ deployed {len(copied)} overlay file(s)")
+
+    p_d = plugins_d_dir()
+    p_d.mkdir(parents=True, exist_ok=True)
+    for fname in ("hypr.lua", "hypr.binds.lua"):
+        src = pdir / fname
+        if src.is_file():
+            dst_name = f"{pid}.lua" if fname == "hypr.lua" else f"{pid}.binds.lua"
+            shutil.copy2(src, p_d / dst_name)
+            print(f"  ✓ installed {p_d / dst_name}")
+
+    enabled = read_enabled()
+    if pid not in enabled:
+        enabled.append(pid)
+        write_enabled(enabled)
+
+    units = plugin.get("systemd_units") or []
+    if units:
+        run_if_available(["systemctl", "--user", "daemon-reload"])
+        for unit in units:
+            run_if_available(["systemctl", "--user", "enable", unit])
+            print(f"  ✓ enabled user unit {unit}")
+            if plugin.get("start_on_enable", True):
+                run_if_available(["systemctl", "--user", "restart", unit])
+
+    sys_ov = pdir / "system-overrides"
+    if sys_ov.is_dir():
+        if with_system_overrides:
+            for src in sorted(sys_ov.rglob("*")):
+                if src.is_file():
+                    dst = Path("/") / src.relative_to(sys_ov)
+                    subprocess.run(["sudo", "install", "-Dm644", str(src), str(dst)], check=True)
+                    print(f"  ✓ installed system override {dst}")
+            run_if_available(["sudo", "udevadm", "control", "--reload-rules"])
+            run_if_available(["sudo", "udevadm", "trigger"])
+        else:
+            print(f"  ! optional system overrides available under {sys_ov} (re-run with --with-system-overrides)")
+
+
+def disable_plugin(plugin: dict) -> None:
+    pid = plugin["id"]
+    pdir: Path = plugin["_dir"]
+    print(f"Disabling plugin: {pid}")
+
+    units = plugin.get("systemd_units") or []
+    for unit in units:
+        run_if_available(["systemctl", "--user", "disable", "--now", unit])
+
+    p_d = plugins_d_dir()
+    for fname in (f"{pid}.lua", f"{pid}.binds.lua"):
+        (p_d / fname).unlink(missing_ok=True)
+
+    remove_overlay_files(pdir, pid)
+
+    enabled = [x for x in read_enabled() if x != pid]
+    write_enabled(enabled)
+
+    if units:
+        run_if_available(["systemctl", "--user", "daemon-reload"])
+    print(f"  ✓ disabled {pid}")
+
+
+def maybe_reload_hyprland() -> None:
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        run_if_available(["hyprctl", "reload"])
+
+
+def cmd_list(repo_root: Path, args: argparse.Namespace) -> int:
+    plugins = load_plugins(repo_root)
+    enabled = set(read_enabled())
+    if args.json:
+        rows = []
+        for pid, p in plugins.items():
+            rows.append({
+                "id": pid,
+                "name": p.get("name", pid),
+                "category": p.get("category", "optional"),
+                "description": p.get("description", ""),
+                "enabled": pid in enabled,
+                "auto_detected": matches_auto_detect(p),
+            })
+        print(json.dumps(rows, indent=2))
+        return 0
+    for pid, p in plugins.items():
+        status = "enabled" if pid in enabled else "disabled"
+        tag = " [auto-detected]" if matches_auto_detect(p) else ""
+        print(f"  [{status:8}] {pid:<24} {p.get('description', '')}{tag}")
+    return 0
+
+
+def cmd_detect(repo_root: Path, _args: argparse.Namespace) -> int:
+    for pid, p in load_plugins(repo_root).items():
+        if matches_auto_detect(p):
+            print(pid)
+    return 0
+
+
+def cmd_status(repo_root: Path, _args: argparse.Namespace) -> int:
+    plugins = load_plugins(repo_root)
+    enabled = read_enabled()
+    if not enabled:
+        print("No plugins enabled.")
+        return 0
+    print(f"Enabled plugins ({len(enabled)}):")
+    for pid in enabled:
+        name = plugins.get(pid, {}).get("name", pid)
+        print(f"  • {pid} — {name}")
+    return 0
+
+
+def cmd_enable(repo_root: Path, args: argparse.Namespace) -> int:
+    plugins = load_plugins(repo_root)
+    for pid in args.plugins:
+        if pid not in plugins:
+            print(f"Unknown plugin: {pid}", file=sys.stderr)
+            return 1
+        enable_plugin(
+            repo_root,
+            plugins[pid],
+            with_system_overrides=args.with_system_overrides,
+            skip_build=args.skip_build,
+        )
+    if not args.no_reload:
+        maybe_reload_hyprland()
+    return 0
+
+
+def cmd_disable(repo_root: Path, args: argparse.Namespace) -> int:
+    plugins = load_plugins(repo_root)
+    for pid in args.plugins:
+        if pid not in plugins:
+            print(f"Unknown plugin: {pid}", file=sys.stderr)
+            return 1
+        disable_plugin(plugins[pid])
+    if not args.no_reload:
+        maybe_reload_hyprland()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ii-plugin", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_list = sub.add_parser("list", help="List available plugins and their status")
+    p_list.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_list.set_defaults(func=cmd_list)
+
+    p_detect = sub.add_parser("detect", help="Print plugins auto-detected for this hardware")
+    p_detect.set_defaults(func=cmd_detect)
+
+    p_status = sub.add_parser("status", help="Show currently enabled plugins")
+    p_status.set_defaults(func=cmd_status)
+
+    p_enable = sub.add_parser("enable", help="Enable one or more plugins")
+    p_enable.add_argument("plugins", nargs="+")
+    p_enable.add_argument("--with-system-overrides", action="store_true")
+    p_enable.add_argument("--skip-build", action="store_true")
+    p_enable.add_argument("--no-reload", action="store_true")
+    p_enable.set_defaults(func=cmd_enable)
+
+    p_disable = sub.add_parser("disable", help="Disable one or more plugins")
+    p_disable.add_argument("plugins", nargs="+")
+    p_disable.add_argument("--no-reload", action="store_true")
+    p_disable.set_defaults(func=cmd_disable)
+
+    args = parser.parse_args(argv)
+    repo_root = resolve_repo_root()
+    return args.func(repo_root, args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

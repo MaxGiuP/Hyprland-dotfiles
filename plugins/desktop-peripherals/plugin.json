@@ -1,0 +1,11 @@
+{
+  "id": "desktop-peripherals",
+  "name": "Desktop Peripherals (Mechlands M75 / RTL8821CU)",
+  "description": "input-remapper autoload service, Mechlands M75 Right Control preset helper, and RTL8821CU Bluetooth udev rule.",
+  "category": "hardware-profile",
+  "default_enabled": false,
+  "auto_detect": "none",
+  "systemd_units": ["input-remapper.service"],
+  "start_on_enable": false,
+  "cargo_bins": []
+}

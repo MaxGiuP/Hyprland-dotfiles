@@ -1,6 +1,6 @@
 local M = {}
 
-local HOME = os.getenv("HOME") or "/home/linmax"
+local HOME = os.getenv("HOME") or ""
 
 function M.qs_config()
     return rawget(_G, "QS_CONFIG") or "ii"

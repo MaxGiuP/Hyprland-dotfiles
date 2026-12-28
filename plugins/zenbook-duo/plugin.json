@@ -1,0 +1,10 @@
+{
+  "id": "zenbook-duo",
+  "name": "ASUS ZenBook Duo (UX482) ScreenPad Plus",
+  "description": "Automatic eDP-1 + eDP-2 vertical stacking, dual I2C touchscreen mapping, ScreenPad toggle hotkey, and independent asus_screenpad brightness control.",
+  "category": "hardware-profile",
+  "default_enabled": false,
+  "auto_detect": "zenbook-duo",
+  "systemd_units": [],
+  "cargo_bins": []
+}

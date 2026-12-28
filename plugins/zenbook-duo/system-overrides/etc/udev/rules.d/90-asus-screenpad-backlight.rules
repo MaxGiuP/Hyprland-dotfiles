@@ -1,0 +1,4 @@
+# Allow members of the 'video' group (and active desktop seat via uaccess)
+# to adjust the ASUS ZenBook Duo ScreenPad Plus backlight without sudo.
+ACTION=="add", SUBSYSTEM=="backlight", KERNEL=="asus_screenpad", RUN+="/usr/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/usr/bin/chmod g+w /sys/class/backlight/%k/brightness"
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="asus::screenpad", RUN+="/usr/bin/chgrp video /sys/class/leds/%k/brightness", RUN+="/usr/bin/chmod g+w /sys/class/leds/%k/brightness"

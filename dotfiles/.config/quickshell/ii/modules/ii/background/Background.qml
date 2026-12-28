@@ -43,7 +43,7 @@ Variants {
         readonly property var monitorData: HyprlandData.monitors.find(m => m.name === monitor?.name)
         readonly property string visibleSpecialWorkspace: `${monitorData?.specialWorkspace?.name ?? ""}`
         readonly property string activeWorkspaceName: `${monitorData?.activeWorkspace?.name ?? ""}`
-        readonly property bool showingTvWorkspace: visibleSpecialWorkspace === "special:tv" || (monitor?.name === "HDMI-A-2" && activeWorkspaceName === "21")
+        readonly property bool showingTvWorkspace: visibleSpecialWorkspace === "special:tv"
         readonly property bool showingTvAppWorkspace: visibleSpecialWorkspace === "special:tv-app"
         readonly property bool showingTvModeWorkspace: showingTvWorkspace || showingTvAppWorkspace
         readonly property bool fullscreenOnMonitor: HyprlandData.activeWorkspaceHasFullscreenForMonitor(monitor?.name)

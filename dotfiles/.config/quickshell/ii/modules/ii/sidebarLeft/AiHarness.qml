@@ -14,7 +14,7 @@ FocusScope {
     activeFocusOnTab: true
 
     property real padding: 4
-    property string homePath: Quickshell.env("HOME") || "/home/linmax"
+    property string homePath: Quickshell.env("HOME") || ""
     property string hermesCommand: `${root.homePath}/.local/bin/hermes`
     property string pythonCommand: `${root.homePath}/.hermes/hermes-agent/venv/bin/python`
     property string hermesVersion: Translation.tr("Checking Hermes...")

@@ -350,7 +350,7 @@ ContentPage {
         MaterialTextField {
             visible: !Config.options.bar.weather.enableGPS
             Layout.fillWidth: true
-            placeholderText: Translation.tr("City name, e.g. Abingdon")
+            placeholderText: Translation.tr("City name, e.g. London")
             text: Config.options.bar.weather.city
             onEditingFinished: Config.options.bar.weather.city = text.trim()
         }

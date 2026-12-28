@@ -511,7 +511,7 @@ ContentSubsection {
         MaterialTextField {
             Layout.fillWidth: true
             text: Config.options.background.dynamic.city
-            placeholderText: "Abingdon, Oxfordshire"
+            placeholderText: "London, UK"
             onAccepted: Config.options.background.dynamic.city = text
             onEditingFinished: Config.options.background.dynamic.city = text
         }

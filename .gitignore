@@ -1,15 +1,27 @@
 *.log
 *.bak
 *.bak.*
+*.old
+*.new
 *backup*
-!dotfiles/.local/bin/ii-volume-backup
-!dotfiles/.config/systemd/user/ii-volume-backup.service
-!dotfiles/.config/systemd/user/ii-volume-backup.timer
+!plugins/encrypted-volume-backup/**
+!dotfiles/.local/bin/*
 .DS_Store
+
+# local backups / scratch inside repo
+.config.bak/
+**/target/
 
 # machine-specific
 monitors.xml*
 dotfiles/.config/quickshell/ii/desktop_positions.json
+dotfiles/.config/quickshell/caelestia.bak/
+dotfiles/.config/hypr/hyprland/monitor_layout.lua
+dotfiles/.config/hypr/hyprland/peripherals.lua
+dotfiles/.config/hypr/hyprland/plugins.d/
+dotfiles/.config/illogical-impulse/enabled-plugins.txt
+dotfiles/.config/illogical-impulse/installed_listfile
+dotfiles/.config/quickshell/ii/scripts/desktop_expansion/proc-manager/proc-manager
 *.swp
 *.swo
 

@@ -3,8 +3,25 @@ set -u
 
 action="${1:-snapshot}"
 
+has_tv_mode() {
+    local enabled_file="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/enabled-plugins.txt"
+    if [[ -f "$enabled_file" ]] && grep -qx 'tv-mode' "$enabled_file"; then
+        return 0
+    fi
+    systemctl --user list-unit-files tv-mode-daemon.service --no-legend 2>/dev/null | grep -q '^tv-mode-daemon\.service'
+}
+
+services=(
+    quickshell.service
+    kdeconnect-bridge.service
+    kdeconnect-cursor-sync.service
+)
+if has_tv_mode; then
+    services+=(tv-mode-daemon.service)
+fi
+
 if [[ "$action" == "restart-bridges" ]]; then
-    systemctl --user restart kdeconnect-bridge.service tv-mode-daemon.service kdeconnect-cursor-sync.service
+    systemctl --user restart "${services[@]:1}"
     exit $?
 fi
 
@@ -13,12 +30,6 @@ if [[ "$action" == "open-logs" ]]; then
         journalctl --user -u quickshell.service -b -f
 fi
 
-services=(
-    quickshell.service
-    kdeconnect-bridge.service
-    tv-mode-daemon.service
-    kdeconnect-cursor-sync.service
-)
 declare -A service_states=()
 for unit in "${services[@]}"; do
     service_states["$unit"]="unknown"
@@ -47,7 +58,7 @@ for unit in "${services[@]}"; do
     printf 'service\t%s\t%s\n' "$unit" "${service_states[$unit]}"
 done
 
-# Include failed units beyond the four shell bridges. Keep the scopes
+# Include failed units beyond the core shell bridges. Keep the scopes
 # separate and expose partial failures rather than reporting a false zero.
 scopes=0
 for scope in user system; do

@@ -1,0 +1,10 @@
+{
+  "id": "desktop-dual-hdmi-audio",
+  "name": "Desktop Dual-HDMI Combined Audio",
+  "description": "PipeWire combined stereo sink and WirePlumber Pro Audio rule for pci-0000_01_00.1 dual-HDMI outputs.",
+  "category": "hardware-profile",
+  "default_enabled": false,
+  "auto_detect": "none",
+  "systemd_units": [],
+  "cargo_bins": []
+}

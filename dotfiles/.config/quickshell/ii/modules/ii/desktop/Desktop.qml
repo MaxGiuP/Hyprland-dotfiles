@@ -16,7 +16,7 @@ Scope {
     id: root
 
     // ── Shared config ─────────────────────────────────────────────────────
-    readonly property string desktopPath: (Quickshell.env("HOME") || "/home/linmax") + "/Desktop"
+    readonly property string desktopPath: (Quickshell.env("HOME") || "") + "/Desktop"
     readonly property string positionsPath: Qt.resolvedUrl(Quickshell.shellPath("desktop_positions.json"))
 
     readonly property int iconSize: 64
@@ -981,7 +981,7 @@ Scope {
                         screenScope.trashSelected()
                     }
                     onOpenSettingsRequested: {
-                        const homeDir = Quickshell.env("HOME") || "/home/linmax"
+                        const homeDir = Quickshell.env("HOME") || ""
                         const configDir = Quickshell.env("XDG_CONFIG_HOME") || (homeDir + "/.config")
                         Quickshell.execDetached([
                             configDir + "/hypr/hyprland/scripts/launch_quickshell_settings.sh"

@@ -350,7 +350,6 @@ bind([[Super]], [[T]], [[exec]], [[gnome-text-editor]], { description = [[Open t
 bind([[Ctrl+Alt]], [[T]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "kitty -1" "foot" "alacritty" "wezterm" "konsole" "kgx" "uxterm" "xterm"]], nil) -- [hidden] Kitty (for Ubuntu people)
 bind([[Super]], [[E]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "dolphin" "org.kde.dolphin" "nautilus --new-window" "pcmanfm-qt" "nemo" "thunar" "kitty -1 fish -c yazi"]], nil) -- File manager
 bind([[Super]], [[W]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "brave" "google-chrome-stable" "zen-browser" "firefox" "chromium" "microsoft-edge-stable" "opera" "librewolf"]], nil) -- Browser
-bind([[Super+Shift]], [[G]], [[exec]], [[~/.config/hypr/hyprland/scripts/tv_mode/start.sh]], { description = [[Start TV mode]] }) -- Start TV mode
 bind([[Super]], [[C]], [[exec]], [[gtk-launch nvim]], { description = [[Open Neovim]] })
 bind([[Super+Shift]], [[W]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "wps" "onlyoffice-desktopeditors"]], nil) -- Office software
 bind([[Super]], [[X]], [[exec]], [[code]], { description = [[Open VS Code]] })

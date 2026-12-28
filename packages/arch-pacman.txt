@@ -1,0 +1,87 @@
+# Core official Arch Linux packages for MaxGiuP/Hyprland-dotfiles
+# Installed automatically by: bash install.sh --bootstrap
+
+# Hyprland compositor & desktop session
+hyprland
+hyprlock
+hypridle
+hyprpicker
+hyprsunset
+hyprpolkitagent
+xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
+
+# Audio & multimedia
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+playerctl
+pavucontrol-qt
+
+# Qt6 / QML / theming
+qt6-base
+qt6-declarative
+qt6-wayland
+qt6-svg
+qt6-5compat
+qt6-multimedia
+qt6-imageformats
+qt6-virtualkeyboard
+qt6-positioning
+qt6-tools
+qt6ct
+kvantum
+
+# Native plugin & helper build toolchain
+cmake
+ninja
+gcc
+pkgconf
+rust
+wayland
+wayland-protocols
+
+# Python runtime & desktop integration
+python
+python-pip
+python-gobject
+python-cairo
+python-dbus
+python-psutil
+python-pillow
+
+# Core apps, launchers & utilities
+kitty
+foot
+rofi
+fuzzel
+dunst
+mpvpaper
+wl-clipboard
+cliphist
+grim
+slurp
+tesseract
+brightnessctl
+ddcutil
+upower
+power-profiles-daemon
+networkmanager
+bluez
+bluez-utils
+kdeconnect
+udiskie
+udisks2
+gnome-keyring
+ydotool
+jq
+rsync
+curl
+unzip
+btop
+
+# Fonts
+ttf-jetbrains-mono-nerd
+noto-fonts
+noto-fonts-emoji

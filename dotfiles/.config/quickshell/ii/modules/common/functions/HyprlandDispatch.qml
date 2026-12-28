@@ -5,8 +5,8 @@ import Quickshell
 Singleton {
     id: root
 
-    readonly property string dispatchScriptPath: `${Quickshell.env("HOME") || "/home/linmax"}/.config/hypr/hyprland/scripts/hypr_dispatch.sh`
-    readonly property string workspaceFocusScriptPath: `${Quickshell.env("HOME") || "/home/linmax"}/.config/hypr/hyprland/scripts/focus_workspace_with_cursor.sh`
+    readonly property string dispatchScriptPath: `${Quickshell.env("HOME") || ""}/.config/hypr/hyprland/scripts/hypr_dispatch.sh`
+    readonly property string workspaceFocusScriptPath: `${Quickshell.env("HOME") || ""}/.config/hypr/hyprland/scripts/focus_workspace_with_cursor.sh`
 
     function dispatch(command) {
         const payload = `${command ?? ""}`.trim();

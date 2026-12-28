@@ -17,7 +17,7 @@ Singleton {
     readonly property string geminiAuthScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_gemini_auth.py`
     readonly property string ttsScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_tts.py`
     readonly property string memoryScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ai/quick_agent_memory.py`
-    readonly property string homeDir: Quickshell.env("HOME") || "/home/linmax"
+    readonly property string homeDir: Quickshell.env("HOME") || ""
 
     property bool running: false
     property bool unreadDone: false
