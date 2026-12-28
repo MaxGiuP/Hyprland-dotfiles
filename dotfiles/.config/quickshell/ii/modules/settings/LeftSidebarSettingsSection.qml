@@ -9,6 +9,18 @@ ContentSection {
     title: Translation.tr("Left sidebar")
 
     ConfigSwitch {
+        buttonIcon: "push_pin"
+        text: Translation.tr("Keep left sidebar pinned")
+        checked: Config.options.sidebar.keepLeftSidebarPinned
+        onCheckedChanged: {
+            Config.options.sidebar.keepLeftSidebarPinned = checked;
+        }
+        StyledToolTip {
+            text: Translation.tr("Permanently pin the left sidebar to the desktop so it stays visible on startup and does not hide")
+        }
+    }
+
+    ConfigSwitch {
         buttonIcon: "translate"
         text: Translation.tr('Enable translator')
         checked: Config.options.sidebar.translator.enable

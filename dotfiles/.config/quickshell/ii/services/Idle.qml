@@ -13,6 +13,11 @@ Singleton {
     readonly property bool standalone: Quickshell.env("II_STANDALONE_APP") === "1"
         || Quickshell.env("II_SETTINGS_APP") === "1"
     property bool inhibit: false
+    property bool lockSleepInhibit: false
+
+    function toggleLockSleepInhibit(active = null) {
+        root.lockSleepInhibit = active === null ? !root.lockSleepInhibit : !!active;
+    }
 
     function restore() {
         if (!root.standalone && Persistent.ready) {

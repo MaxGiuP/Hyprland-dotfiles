@@ -245,7 +245,6 @@
     },
     "desktopExpansion": {
         "bluetoothRetry": [
-            "hci0/80:99:E7:F0:7D:6F"
         ],
         "displayProfiles": [
             {
@@ -283,7 +282,17 @@
             }
         ],
         "sidebar": {
+            "customLinks": [
+                {
+                    "icon": "photo_camera",
+                    "id": "link:ana-whiterose-ig",
+                    "keywords": "instagram ig ana whiterose",
+                    "title": "Ana Whiterose",
+                    "url": "https://www.instagram.com/ana.whiterose/"
+                }
+            ],
             "todayActions": [
+                "link:ana-whiterose-ig"
             ]
         },
         "sidebarWidgets": {
@@ -374,12 +383,15 @@
         }
     },
     "lock": {
+        "autoLock": true,
         "blur": {
             "enable": true,
             "extraZoom": 1,
             "radius": 40
         },
         "centerClock": false,
+        "displayOffTimeout": 1,
+        "displayOffWhenLocked": true,
         "launchOnStartup": false,
         "materialShapeChars": true,
         "security": {
@@ -387,6 +399,8 @@
             "unlockKeyring": true
         },
         "showLockedText": true,
+        "sleepAfterLockedTimeout": 15,
+        "sleepWhenLocked": true,
         "suspendTimeout": 45,
         "timeout": 20,
         "useHyprlock": false
@@ -526,6 +540,7 @@
             "valueScroll": true,
             "visualize": true
         },
+        "keepLeftSidebarPinned": false,
         "keepRightSidebarLoaded": false,
         "quickSliders": {
             "enable": true,

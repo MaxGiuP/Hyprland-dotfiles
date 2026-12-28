@@ -93,9 +93,35 @@ MouseArea { // Notification group area
         }
     }
 
+    property real _pressX: 0
+    property real _pressY: 0
+    property bool _wasDragged: false
+
+    onPressed: (mouse) => {
+        if (mouse.button === Qt.LeftButton) {
+            root._pressX = mouse.x;
+            root._pressY = mouse.y;
+            root._wasDragged = false;
+        }
+    }
+
+    onPositionChanged: (mouse) => {
+        if (root.pressed && (mouse.buttons & Qt.LeftButton)
+            && Math.hypot(mouse.x - root._pressX, mouse.y - root._pressY) >= Qt.styleHints.startDragDistance) {
+            root._wasDragged = true;
+        }
+    }
+
+    onCanceled: () => {
+        root._wasDragged = true;
+    }
+
     onClicked: (mouse) => {
-        if (mouse.button === Qt.LeftButton)
+        if (mouse.button === Qt.LeftButton) {
+            if (root._wasDragged || (dragManager.interactive && dragManager.wasDragged))
+                return;
             root.handleLeftClick(mouse.x, mouse.y);
+        }
         else if (mouse.button === Qt.RightButton)
             root.toggleExpanded();
         else if (mouse.button === Qt.MiddleButton)
@@ -201,8 +227,11 @@ MouseArea { // Notification group area
         }
 
         onClicked: (mouse) => {
-            if (mouse.button === Qt.LeftButton)
+            if (mouse.button === Qt.LeftButton) {
+                if (dragManager.wasDragged)
+                    return;
                 root.handleLeftClick(mouse.x, mouse.y);
+            }
             if (mouse.button === Qt.MiddleButton) 
                 root.destroyWithAnimation();
         }

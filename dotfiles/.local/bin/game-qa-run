@@ -1,0 +1,186 @@
+#!/usr/bin/python3
+"""Admit one disposable background game/app QA workload when the host can spare it."""
+
+from __future__ import annotations
+
+import fcntl
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+GIB = 1024**3
+MIN_AVAILABLE = int(float(os.environ.get("GAME_QA_MIN_AVAILABLE_GIB", "14")) * GIB)
+OOM_SCORE = 800
+DEFAULTS = {
+    "MemoryMax": "10G",
+    "MemoryHigh": "9600M",
+    "MemorySwapMax": "600M",
+    "CPUWeight": "10",
+    "IOWeight": "10",
+}
+SYSTEMD_VALUE_OPTIONS = {
+    "--unit",
+    "-u",
+    "--slice",
+    "--description",
+    "--setenv",
+    "-E",
+    "--working-directory",
+}
+WATCH_PATH = Path(__file__).resolve().parent.parent / "libexec" / "game_qa_watch.py"
+
+
+def _load_watch_module():
+    spec = importlib.util.spec_from_file_location("game_qa_watch", WATCH_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load watcher module at {WATCH_PATH}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("game_qa_watch", mod)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _sanitize_slug(slug: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "-", slug or "").strip("-")
+    return cleaned or "game"
+
+
+def _runtime_dir() -> Path:
+    candidate = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    if candidate.is_dir():
+        return candidate
+    return Path(tempfile.gettempdir())
+
+
+def preflight(proc: Path = Path("/proc"), min_available: int = MIN_AVAILABLE) -> str | None:
+    watch = _load_watch_module()
+    reader = watch.Reader(proc=proc)
+    workloads = reader.workloads(include_idle_interactive=True)
+    for w in workloads:
+        if w.kind == "private":
+            return f"another private QA workload is already running ({w.label or w.pid})"
+    for w in workloads:
+        if w.kind == "interactive":
+            return f"an interactive game is already running ({w.label or w.pid})"
+    available = reader.available()
+    if available is None:
+        return "host MemAvailable is unavailable"
+    if available < min_available:
+        return f"{available // (1024**2)} MiB memory available ({min_available // (1024**2)} MiB required)"
+    return None
+
+
+def byte_limit(value: str) -> int:
+    match = re.fullmatch(r"(\d+)([KMGTPE]?)B?", value, re.I)
+    if not match:
+        raise ValueError(f"unsupported scope memory limit {value!r}")
+    return int(match[1]) * 1024 ** (" KMGTPE".index(match[2].upper()) if match[2] else 0)
+
+
+def contained_command(command: list[str], slug: str = "game") -> list[str]:
+    safe_slug = _sanitize_slug(slug)
+    if Path(command[0]).name != "systemd-run":
+        properties = [f"--property={k}={v}" for k, v in DEFAULTS.items()]
+        return [
+            "/usr/bin/systemd-run",
+            "--user",
+            "--scope",
+            "--quiet",
+            f"--unit={safe_slug}-private-qa-{os.getpid()}.scope",
+            *properties,
+            "--",
+            *command,
+        ]
+
+    flags: list[str] = []
+    properties: dict[str, str] = {}
+    index = 1
+    while index < len(command):
+        arg = command[index]
+        if arg == "--" or not arg.startswith("-"):
+            break
+        flags.append(arg)
+        if arg in {"-p", "--property"}:
+            index += 1
+            if index >= len(command):
+                raise ValueError("missing scope property")
+            prop = command[index]
+        elif arg.startswith("--property="):
+            prop = arg[len("--property=") :]
+        elif arg.startswith("-p") and not arg.startswith("--"):
+            prop = arg[2:]
+        elif arg in SYSTEMD_VALUE_OPTIONS:
+            index += 2
+            continue
+        else:
+            index += 1
+            continue
+        key, separator, value = prop.partition("=")
+        if not separator:
+            raise ValueError(f"invalid scope property {prop!r}")
+        properties[key] = value
+        index += 1
+    if "--scope" not in flags or "--user" not in flags:
+        raise ValueError("systemd-run must specify --user and --scope")
+    for key in ("MemoryHigh", "MemoryMax", "MemorySwapMax"):
+        if key in properties and byte_limit(properties[key]) > byte_limit(DEFAULTS[key]):
+            raise ValueError(f"{key} exceeds private QA limit {DEFAULTS[key]}")
+    missing = [f"--property={k}={v}" for k, v in DEFAULTS.items() if k not in properties]
+    return [command[0], *missing, *command[1:]]
+
+
+def prefer_qa_for_oom() -> None:
+    try:
+        adjustment = Path("/proc/self/oom_score_adj")
+        if int(adjustment.read_text()) < OOM_SCORE:
+            adjustment.write_text(str(OOM_SCORE))
+    except (OSError, ValueError):
+        pass
+
+
+def run_scoped(command: list[str], slug: str = "game") -> int:
+    completed = subprocess.run(
+        contained_command(command, slug=slug),
+        env={**os.environ, "GAME_QA_RUN": "1", "SKYRIM_QA_RUN": "1"},
+        preexec_fn=prefer_qa_for_oom,
+    )
+    return completed.returncode if completed.returncode >= 0 else 128 - completed.returncode
+
+
+def defer(reason: str) -> int:
+    print(f"QA run deferred: {reason}", file=sys.stderr)
+    return os.EX_TEMPFAIL
+
+
+def main(args: list[str], proc: Path = Path("/proc"), runtime: Path | None = None) -> int:
+    slug = "game"
+    if len(args) >= 2 and args[0] == "--name":
+        slug = _sanitize_slug(args[1])
+        args = args[2:]
+    if len(args) < 2 or args[0] != "--":
+        print("Usage: game-qa-run [--name SLUG] -- COMMAND [ARG ...]", file=sys.stderr)
+        return os.EX_USAGE
+    lock_dir = _runtime_dir() if runtime is None else Path(runtime)
+    try:
+        fd = os.open(
+            lock_dir / "game-qa-run.lock",
+            os.O_RDWR | os.O_NOFOLLOW | os.O_CREAT | os.O_CLOEXEC,
+            0o600,
+        )
+        with os.fdopen(fd, "r+b") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return defer("another private QA workload holds the launch lock")
+            reason = preflight(proc)
+            return defer(reason) if reason else run_scoped(args[1:], slug=slug)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        return defer(str(exc))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

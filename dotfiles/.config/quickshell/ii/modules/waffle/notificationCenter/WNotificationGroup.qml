@@ -20,8 +20,31 @@ MouseArea {
         ? Qt.PointingHandCursor
         : Qt.ArrowCursor
 
+    property real _pressX: 0
+    property real _pressY: 0
+    property bool _wasDragged: false
+
+    onPressed: mouse => {
+        if (mouse.button === Qt.LeftButton) {
+            root._pressX = mouse.x;
+            root._pressY = mouse.y;
+            root._wasDragged = false;
+        }
+    }
+
+    onPositionChanged: mouse => {
+        if (root.pressed && (mouse.buttons & Qt.LeftButton)
+            && Math.hypot(mouse.x - root._pressX, mouse.y - root._pressY) >= Qt.styleHints.startDragDistance) {
+            root._wasDragged = true;
+        }
+    }
+
+    onCanceled: () => {
+        root._wasDragged = true;
+    }
+
     onClicked: mouse => {
-        if (mouse.button === Qt.LeftButton && root.latest) {
+        if (mouse.button === Qt.LeftButton && !root._wasDragged && root.latest) {
             const wasPopup = root.latest.popup ?? false;
             const deferDismiss = Notifications.defersPopupDismissalOnActivate(root.latest.notificationId, false);
             if (Notifications.activateNotification(root.latest.notificationId, root) && wasPopup && !deferDismiss)
@@ -52,8 +75,10 @@ MouseArea {
         target: contentLayout
         minimumX: 0
         onActiveChanged: {
-            if (drag.active)
+            if (drag.active) {
+                root._wasDragged = true;
                 return;
+            }
             if (contentLayout.x > root.dragDismissThreshold) {
                 root.dismissAll();
             } else {

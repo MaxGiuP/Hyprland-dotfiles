@@ -13,6 +13,7 @@ Scope {
     id: root
     readonly property bool isOpen: GlobalStates.layoutSwitcherOpen
     property string currentLayoutCommand: ""
+    property string applyScope: "workspace" // "workspace" | "global"
     property string targetScreenName: ""
     readonly property var targetScreen: Quickshell.screens.find(screen => screen.name === targetScreenName)
                                         ?? Quickshell.screens[0]
@@ -163,7 +164,8 @@ Scope {
             function applySelection() {
                 Quickshell.execDetached([
                     "/home/linmax/.config/hypr/hyprland/scripts/select_layout.sh",
-                    root.layouts[selectedIndex].command
+                    root.layouts[selectedIndex].command,
+                    root.applyScope
                 ]);
                 dismiss();
             }
@@ -195,6 +197,8 @@ Scope {
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Escape) {
                         panelWindow.dismiss();
+                    } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                        root.applyScope = root.applyScope === "workspace" ? "global" : "workspace";
                     } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Left) {
                         panelWindow.moveSelection(-1);
                     } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Right) {
@@ -215,16 +219,72 @@ Scope {
                     }
                     spacing: 8
 
-                    Text {
-                        text: Translation.tr("Choose layout")
-                        color: Appearance.colors.colOnLayer0
-                        font.family: Appearance.font.family.main
-                        font.pixelSize: Appearance.font.pixelSize.title
-                        font.weight: Font.DemiBold
+                    Item {
+                        width: listColumn.width
+                        height: headerTitle.implicitHeight
+
+                        Text {
+                            id: headerTitle
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Translation.tr("Choose layout")
+                            color: Appearance.colors.colOnLayer0
+                            font.family: Appearance.font.family.main
+                            font.pixelSize: Appearance.font.pixelSize.title
+                            font.weight: Font.DemiBold
+                        }
+
+                        Rectangle {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 30
+                            width: scopeRow.implicitWidth + 6
+                            radius: height / 2
+                            color: ColorUtils.applyAlpha(Appearance.colors.colLayer1Base, 0.92)
+                            border.width: 1
+                            border.color: Appearance.colors.colLayer0Border
+
+                            Row {
+                                id: scopeRow
+                                anchors.centerIn: parent
+                                spacing: 2
+
+                                Repeater {
+                                    model: [
+                                        { id: "workspace", label: Translation.tr("This workspace") },
+                                        { id: "global", label: Translation.tr("All workspaces") }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool active: root.applyScope === modelData.id
+                                        width: scopeLabel.implicitWidth + 18
+                                        height: 24
+                                        radius: height / 2
+                                        color: active ? Appearance.colors.colPrimary : "transparent"
+                                        Behavior on color { ColorAnimation { duration: 100 } }
+
+                                        Text {
+                                            id: scopeLabel
+                                            anchors.centerIn: parent
+                                            text: modelData.label
+                                            color: active ? Appearance.colors.colOnPrimary : Appearance.colors.colSubtext
+                                            font.family: Appearance.font.family.main
+                                            font.pixelSize: Appearance.font.pixelSize.smaller
+                                            font.weight: active ? Font.DemiBold : Font.Normal
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.applyScope = modelData.id
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Text {
-                        text: Translation.tr("Arrow keys to select · Enter to apply · Esc to cancel")
+                        text: Translation.tr("Arrow keys to select · Tab for scope · Enter to apply · Esc to cancel")
                         color: Appearance.colors.colSubtext
                         font.family: Appearance.font.family.main
                         font.pixelSize: Appearance.font.pixelSize.small

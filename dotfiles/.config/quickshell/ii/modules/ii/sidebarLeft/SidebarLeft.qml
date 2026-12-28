@@ -12,6 +12,7 @@ import Quickshell.Hyprland
 
 Scope {
     id: root
+    readonly property bool permanentlyPinned: Boolean(Config.options?.sidebar?.keepLeftSidebarPinned)
     property bool pin: false
     property bool detach: false
     property bool extend: false
@@ -32,6 +33,11 @@ Scope {
         target: GlobalStates
         property: "pinnedSidebarLeftScreen"
         value: root.pin ? root.pinnedScreenName : ""
+    }
+    Binding {
+        target: GlobalStates
+        property: "sidebarLeftDetached"
+        value: root.detach
     }
     property string delayedReservationClearScreenName: ""
     readonly property string targetScreenName: GlobalStates.resolvedSidebarLeftScreen()
@@ -148,6 +154,8 @@ Scope {
     function releaseFocus() {
         root.releasingKeyboardFocus = true;
         keyboardFocusReleaseTimer.restart();
+        if (typeof QuickAgent !== "undefined" && QuickAgent)
+            QuickAgent.liveInputRequested = false;
         const windows = Object.values(root.panelWindowsByScreen || {});
         for (let i = 0; i < windows.length; ++i) {
             if (windows[i])
@@ -158,37 +166,64 @@ Scope {
     }
 
     function closeSidebar() {
+        if (root.permanentlyPinned) {
+            root.releaseFocus();
+            root.syncPermanentPin();
+            return;
+        }
         root.schedulePinnedReservationClear(root.pinnedScreenName);
         root.pin = false;
         root.pinnedScreenName = "";
         GlobalStates.closeSidebarLeft();
     }
 
+    function syncPermanentPin() {
+        if (!root.permanentlyPinned)
+            return;
+        if (root.detach)
+            root.detach = false;
+        const targetScreen = root.pinnedScreenName
+            || GlobalStates.sidebarLeftScreen
+            || GlobalStates.resolvedSidebarLeftScreen();
+        if (!targetScreen)
+            return;
+        if (!root.pin || root.pinnedScreenName !== targetScreen || !GlobalStates.sidebarLeftOpen)
+            root.pinToScreen(targetScreen);
+    }
+
+    function unpinSidebar(keepOpen = true) {
+        const screenName = root.pinnedScreenName || root.targetScreenName || GlobalStates.resolvedSidebarLeftScreen();
+        if (Config.options?.sidebar?.keepLeftSidebarPinned)
+            Config.options.sidebar.keepLeftSidebarPinned = false;
+        if (!root.pin && !root.pinnedScreenName)
+            return;
+        root.schedulePinnedReservationClear(screenName);
+        root.pin = false;
+        root.pinnedScreenName = "";
+        if (keepOpen && screenName)
+            GlobalStates.openSidebarLeft(screenName);
+    }
+
     function togglePin() {
-        if (!root.pin && !root.detach && !GlobalStates.sidebarLeftOpen) {
+        if (root.pin || root.permanentlyPinned) {
+            root.unpinSidebar(true);
+            return;
+        }
+        if (!root.detach && !GlobalStates.sidebarLeftOpen) {
             GlobalStates.resolveSidebarLeftTarget("", screen => root.pinToScreen(screen));
             return;
         }
-        const screenName = root.pin
-            ? (root.pinnedScreenName || root.targetScreenName)
-            : (root.targetScreenName || GlobalStates.resolvedSidebarLeftScreen());
+        const screenName = root.targetScreenName || GlobalStates.resolvedSidebarLeftScreen();
 
         if (root.detach) {
             root.detach = false;
             GlobalStates.openSidebarLeft(screenName);
         }
 
-        if (root.pin) {
-            root.schedulePinnedReservationClear(screenName);
-            root.pin = false;
-            root.pinnedScreenName = "";
-            GlobalStates.openSidebarLeft(screenName);
-        } else {
-            root.publishPinnedReservation(screenName);
-            root.pinnedScreenName = screenName;
-            root.pin = true;
-            GlobalStates.openSidebarLeft(screenName);
-        }
+        root.publishPinnedReservation(screenName);
+        root.pinnedScreenName = screenName;
+        root.pin = true;
+        GlobalStates.openSidebarLeft(screenName);
     }
 
     function pinToScreen(screenName) {
@@ -221,6 +256,8 @@ Scope {
     }
 
     function toggleDetach() {
+        if (!root.detach && Config.options?.sidebar?.keepLeftSidebarPinned)
+            Config.options.sidebar.keepLeftSidebarPinned = false;
         root.detach = !root.detach;
     }
 
@@ -271,7 +308,7 @@ Scope {
 
     Timer {
         id: keyboardFocusReleaseTimer
-        interval: 90
+        interval: 750
         repeat: false
         onTriggered: root.releasingKeyboardFocus = false
     }
@@ -301,6 +338,17 @@ Scope {
     Component.onCompleted: {
         root.syncSidebarContent();
         root.syncPinnedReservation();
+        Qt.callLater(root.syncPermanentPin);
+    }
+
+    onPermanentlyPinnedChanged: {
+        if (root.permanentlyPinned)
+            Qt.callLater(root.syncPermanentPin);
+        else if (root.pin)
+            Qt.callLater(() => {
+                if (!root.permanentlyPinned && root.pin)
+                    root.unpinSidebar(GlobalStates.sidebarLeftOpen);
+            });
     }
 
     Component.onDestruction: {
@@ -339,9 +387,20 @@ Scope {
     onSidebarWidthChanged: root.syncPinnedReservation()
 
     Connections {
+        target: Config
+        function onReadyChanged() {
+            if (Config.ready)
+                Qt.callLater(root.syncPermanentPin);
+        }
+    }
+
+    Connections {
         target: Quickshell
         function onScreensChanged() {
-            Qt.callLater(root.restoreSidebarScreen);
+            Qt.callLater(() => {
+                root.restoreSidebarScreen();
+                root.syncPermanentPin();
+            });
         }
     }
 
@@ -357,9 +416,13 @@ Scope {
             if (GlobalStates.sidebarLeftOpen)
                 Qt.callLater(root.focusSidebarContent);
             if (!GlobalStates.sidebarLeftOpen && root.pin) {
-                root.schedulePinnedReservationClear(root.pinnedScreenName);
-                root.pin = false;
-                root.pinnedScreenName = "";
+                if (root.permanentlyPinned) {
+                    Qt.callLater(root.syncPermanentPin);
+                } else {
+                    root.schedulePinnedReservationClear(root.pinnedScreenName);
+                    root.pin = false;
+                    root.pinnedScreenName = "";
+                }
             }
             root.syncPinnedReservation();
         }
@@ -439,7 +502,9 @@ Scope {
                 implicitHeight: screen?.height ?? 2160
                 WlrLayershell.namespace: "quickshell:sidebarLeft"
                 WlrLayershell.layer: WlrLayer.Top
-                WlrLayershell.keyboardFocus: (reveal.open && !root.releasingKeyboardFocus) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+                WlrLayershell.keyboardFocus: (reveal.open && !root.releasingKeyboardFocus && (!QuickAgent.liveVoiceActive || Boolean(QuickAgent.liveInputRequested)))
+                    ? WlrKeyboardFocus.OnDemand
+                    : WlrKeyboardFocus.None
                 color: "transparent"
 
                 anchors {
@@ -537,7 +602,7 @@ Scope {
                     y: screenScope.outerGap
                     width: root.sidebarWidth
                     height: Math.max(1, parent.height - 2 * screenScope.outerGap)
-                    color: Appearance.colors.colLayer0
+                    color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
                     border.width: 1
                     border.color: Appearance.colors.colLayer0Border
                     radius: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
@@ -555,8 +620,12 @@ Scope {
                     }
 
                     Keys.onPressed: (event) => {
-                        if (event.key === Qt.Key_Escape)
-                            panelWindow.hide();
+                        if (event.key === Qt.Key_Escape) {
+                            if (root.permanentlyPinned)
+                                root.releaseFocus();
+                            else
+                                panelWindow.hide();
+                        }
                     }
                 }
             }
@@ -618,7 +687,7 @@ Scope {
             id: detachedSidebarBackground
             readonly property bool panelActive: detachedSidebarWindow.visible
             anchors.fill: parent
-            color: Appearance.colors.colLayer0
+            color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
             border.width: 1
             border.color: Appearance.colors.colLayer0Border
             radius: Appearance.rounding.normal
@@ -701,6 +770,7 @@ Scope {
         function state(): string {
             return JSON.stringify({
                 pin: root.pin,
+                permanentlyPinned: root.permanentlyPinned,
                 detach: root.detach,
                 extend: root.extend,
                 pinnedScreenName: root.pinnedScreenName,

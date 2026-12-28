@@ -15,6 +15,7 @@ Singleton {
     property bool sidebarRightOpen: false
     property bool newTaskRequested: false
     property bool mediaControlsOpen: false
+    property bool cheatsheetOpen: false
     property bool liveCaptionsOpen: false
     property bool osdBrightnessOpen: false
     property bool osdVolumeOpen: false
@@ -26,6 +27,7 @@ Singleton {
     property string sidebarRightScreen: ""
     property string sidebarLeftScreen: ""
     property string pinnedSidebarLeftScreen: ""
+    property bool sidebarLeftDetached: false
     property string liveCaptionsScreen: ""
     property bool overviewDrawerMode: false
     property bool overviewOpen: false
@@ -417,6 +419,12 @@ Singleton {
     }
 
     function closeSidebarLeft() {
+        if (Config.options?.sidebar?.keepLeftSidebarPinned) {
+            leftTarget.cancel()
+            if (!root.sidebarLeftOpen)
+                root.openSidebarLeft(root.pinnedSidebarLeftScreen)
+            return
+        }
         leftTarget.cancel()
         root.sidebarLeftOpen = false
         root.sidebarLeftScreen = ""
@@ -548,6 +556,11 @@ Singleton {
         if (sidebarLeftOpen) {
             if (!sidebarLeftScreen)
                 sidebarLeftScreen = resolvedSidebarLeftScreen()
+        } else if (Config.options?.sidebar?.keepLeftSidebarPinned) {
+            Qt.callLater(() => {
+                if (Config.options?.sidebar?.keepLeftSidebarPinned && !root.sidebarLeftOpen)
+                    root.openSidebarLeft(root.pinnedSidebarLeftScreen)
+            })
         } else {
             sidebarLeftScreen = ""
         }

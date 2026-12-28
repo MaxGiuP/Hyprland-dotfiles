@@ -905,6 +905,90 @@ ContentPage {
             }
         }
 
+        ContentSubsection {
+            title: Translation.tr("Inactivity, lock & sleep")
+
+            StyledText {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Idle.inhibit ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+                text: Idle.inhibit
+                    ? Translation.tr("Coffee mode is on: automatic locking is paused and the system stays awake while unlocked.")
+                    : (Config.options.lock.autoLock
+                        ? (Config.options.lock.sleepWhenLocked
+                            ? Translation.tr("Locks after %1 min of inactivity, then sleeps after %2 min locked. Use \"Don't sleep\" on the lock screen to keep it awake while locked.")
+                                .arg(IdleLockConfig.lockTimeoutMinutes())
+                                .arg(IdleLockConfig.sleepAfterLockedMinutes())
+                            : Translation.tr("Locks after %1 min of inactivity. Automatic sleep while locked is off.")
+                                .arg(IdleLockConfig.lockTimeoutMinutes()))
+                        : (Config.options.lock.sleepWhenLocked
+                            ? Translation.tr("Automatic lock is off. Manual locks still sleep after %1 min locked.")
+                                .arg(IdleLockConfig.sleepAfterLockedMinutes())
+                            : Translation.tr("Automatic lock and automatic sleep while locked are both off.")))
+            }
+
+            ConfigSwitch {
+                buttonIcon: "coffee"
+                text: Translation.tr("Keep awake (coffee mode — stop automatic locking)")
+                checked: Idle.inhibit
+                onClicked: Idle.toggleInhibit()
+            }
+
+            ConfigSwitch {
+                buttonIcon: "lock_clock"
+                text: Translation.tr("Lock automatically after inactivity")
+                checked: Config.options.lock.autoLock
+                onClicked: IdleLockConfig.setAutoLockEnabled(!Config.options.lock.autoLock)
+            }
+
+            ConfigSpinBox {
+                icon: "timer"
+                text: Translation.tr("Lock after inactivity (min)")
+                enabled: Config.options.lock.autoLock && !Idle.inhibit
+                value: IdleLockConfig.lockTimeoutMinutes()
+                from: 1
+                to: 240
+                stepSize: 1
+                onValueChanged: IdleLockConfig.setLockTimeout(value)
+            }
+
+            ConfigSwitch {
+                buttonIcon: "bedtime"
+                text: Translation.tr("Go to sleep after being locked")
+                checked: Config.options.lock.sleepWhenLocked
+                onClicked: IdleLockConfig.setSleepWhenLockedEnabled(!Config.options.lock.sleepWhenLocked)
+            }
+
+            ConfigSpinBox {
+                icon: "bedtime"
+                text: Translation.tr("Sleep after being locked (min)")
+                enabled: Config.options.lock.sleepWhenLocked
+                value: IdleLockConfig.sleepAfterLockedMinutes()
+                from: 1
+                to: 240
+                stepSize: 5
+                onValueChanged: IdleLockConfig.setSleepAfterLockedTimeout(value)
+            }
+
+            ConfigSwitch {
+                buttonIcon: "desktop_access_disabled"
+                text: Translation.tr("Turn off displays while locked")
+                checked: Config.options.lock.displayOffWhenLocked
+                onClicked: IdleLockConfig.setDisplayOffWhenLockedEnabled(!Config.options.lock.displayOffWhenLocked)
+            }
+
+            ConfigSpinBox {
+                icon: "monitor"
+                text: Translation.tr("Turn off displays after locked (min)")
+                enabled: Config.options.lock.displayOffWhenLocked
+                value: IdleLockConfig.displayOffLockedMinutes()
+                from: 1
+                to: 60
+                stepSize: 1
+                onValueChanged: IdleLockConfig.setDisplayOffLockedTimeout(value)
+            }
+        }
+
         StyledText {
             Layout.leftMargin: 8
             color: Appearance.colors.colOnSecondaryContainer

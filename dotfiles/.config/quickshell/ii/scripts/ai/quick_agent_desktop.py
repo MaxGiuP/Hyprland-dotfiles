@@ -15,14 +15,23 @@ on a multi-second cloud LLM turn.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
 from typing import Any
+import unicodedata
+
+try:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import quick_agent_brave as qa_brave
+except Exception:
+    qa_brave = None  # type: ignore[assignment]
 
 HYPR_DISPATCH = Path.home() / ".config/hypr/hyprland/scripts/hypr_dispatch.sh"
 LAUNCH_FIRST = Path.home() / ".config/hypr/hyprland/scripts/launch_first_available.sh"
@@ -239,8 +248,31 @@ BROWSER_ACTION_SYNONYMS: dict[str, str] = {
     "reload": "reload",
     "refresh": "reload",
     "next_tab": "next_tab",
+    "change_tab": "next_tab",
+    "change_tabs": "next_tab",
+    "switch_tabs": "next_tab",
+    "cycle_tab": "next_tab",
+    "other_tab": "next_tab",
+    "tab_right": "next_tab",
     "prev_tab": "prev_tab",
     "previous_tab": "prev_tab",
+    "tab_left": "prev_tab",
+    "first_tab": "tab_1",
+    "second_tab": "tab_2",
+    "third_tab": "tab_3",
+    "fourth_tab": "tab_4",
+    "fifth_tab": "tab_5",
+    "sixth_tab": "tab_6",
+    "seventh_tab": "tab_7",
+    "eighth_tab": "tab_8",
+    "ninth_tab": "tab_9",
+    "last_tab": "tab_9",
+    "switch_tab": "switch_tab",
+    "find_tab": "switch_tab",
+    "select_tab": "switch_tab",
+    "go_to_tab": "switch_tab",
+    "focus_tab": "switch_tab",
+    "open_tab": "switch_tab",
     "new_tab": "new_tab",
     "close_tab": "close_tab",
     "reopen_tab": "reopen_tab",
@@ -257,8 +289,8 @@ BROWSER_KEY_SHORTCUTS: dict[str, tuple[list[str], str, str, str]] = {
     "back": (["56:1", "105:1", "105:0", "56:0"], "ALT", "Left", "Went back"),
     "forward": (["56:1", "106:1", "106:0", "56:0"], "ALT", "Right", "Went forward"),
     "reload": (["29:1", "19:1", "19:0", "29:0"], "CTRL", "R", "Reloaded page"),
-    "next_tab": (["29:1", "15:1", "15:0", "29:0"], "CTRL", "Tab", "Next tab"),
-    "prev_tab": (["29:1", "42:1", "15:1", "15:0", "42:0", "29:0"], "CTRL SHIFT", "Tab", "Previous tab"),
+    "next_tab": (["29:1", "109:1", "109:0", "29:0"], "CTRL", "Next", "Next tab"),
+    "prev_tab": (["29:1", "104:1", "104:0", "29:0"], "CTRL", "Prior", "Previous tab"),
     "new_tab": (["29:1", "20:1", "20:0", "29:0"], "CTRL", "T", "New tab"),
     "close_tab": (["29:1", "17:1", "17:0", "29:0"], "CTRL", "W", "Closed tab"),
     "reopen_tab": (["29:1", "42:1", "20:1", "20:0", "42:0", "29:0"], "CTRL SHIFT", "T", "Reopened tab"),
@@ -274,7 +306,7 @@ for _tab_n in range(1, 10):
         ["29:1", f"{_evdev_code}:1", f"{_evdev_code}:0", "29:0"],
         "CTRL",
         str(_tab_n),
-        f"Switched to tab {_tab_n}",
+        "Switched to last tab" if _tab_n == 9 else f"Switched to tab {_tab_n}",
     )
 
 GENERIC_BROWSER_HINTS = {
@@ -359,8 +391,8 @@ def _parse_browser_fast_plan(cleaned: str, low: str) -> dict[str, Any] | None:
     ).strip()
     hint = _extract_browser_hint(cleaned)
 
-    def _plan(action: str, amount: str = "normal", steps: int = 1) -> dict[str, Any]:
-        return {
+    def _plan(action: str, amount: str = "normal", steps: int = 1, tab_query: str = "") -> dict[str, Any]:
+        out: dict[str, Any] = {
             "intent": "browser_action",
             "sub_action": action,
             "amount": amount,
@@ -368,6 +400,9 @@ def _parse_browser_fast_plan(cleaned: str, low: str) -> dict[str, Any] | None:
             "window_hint": hint,
             "via": "fast_regex",
         }
+        if tab_query:
+            out["tab_query"] = tab_query
+        return out
 
     # Scroll to bottom / top
     if re.fullmatch(
@@ -404,6 +439,13 @@ def _parse_browser_fast_plan(cleaned: str, low: str) -> dict[str, Any] | None:
         core_no_ctx,
     ):
         return _plan("page_up", amount="large")
+
+    # Scroll slower / smaller
+    if re.fullmatch(
+        r"(?:scroll(?:\s+down)?\s+(?:a\s+bit\s+)?slow(?:ly|er)|(?:a\s+)?bit\s+slower|not\s+(?:that|so)\s+fast(?:\s*,?\s*(?:a\s+)?bit\s+slower)?)",
+        core_no_ctx,
+    ):
+        return _plan("scroll_down", amount="small")
 
     # Scroll down / move down the page
     m_down = re.fullmatch(
@@ -462,14 +504,92 @@ def _parse_browser_fast_plan(cleaned: str, low: str) -> dict[str, Any] | None:
         core_no_ctx,
     ):
         return _plan("reload")
-    if re.fullmatch(r"(?:next|switch|other)\s+tab|prossima\s+scheda|n[äa]chste[rn]?\s+tab", core_no_ctx):
+    # Numbered / ordinal tabs (EN / IT / DE)
+    _tab_ordinals = {
+        "1": "tab_1", "1st": "tab_1", "first": "tab_1", "one": "tab_1", "prima": "tab_1", "primo": "tab_1", "erster": "tab_1", "erste": "tab_1", "ersten": "tab_1",
+        "2": "tab_2", "2nd": "tab_2", "second": "tab_2", "two": "tab_2", "seconda": "tab_2", "secondo": "tab_2", "zweiter": "tab_2", "zweite": "tab_2", "zweiten": "tab_2",
+        "3": "tab_3", "3rd": "tab_3", "third": "tab_3", "three": "tab_3", "terza": "tab_3", "terzo": "tab_3", "dritter": "tab_3", "dritte": "tab_3", "dritten": "tab_3",
+        "4": "tab_4", "4th": "tab_4", "fourth": "tab_4", "four": "tab_4", "quarta": "tab_4", "quarto": "tab_4", "vierter": "tab_4", "vierte": "tab_4",
+        "5": "tab_5", "5th": "tab_5", "fifth": "tab_5", "five": "tab_5", "quinta": "tab_5", "quinto": "tab_5", "fünfter": "tab_5", "fünfte": "tab_5",
+        "6": "tab_6", "6th": "tab_6", "sixth": "tab_6", "six": "tab_6", "sesta": "tab_6", "sesto": "tab_6",
+        "7": "tab_7", "7th": "tab_7", "seventh": "tab_7", "seven": "tab_7", "settima": "tab_7", "settimo": "tab_7",
+        "8": "tab_8", "8th": "tab_8", "eighth": "tab_8", "eight": "tab_8", "ottava": "tab_8", "ottavo": "tab_8",
+        "9": "tab_9", "9th": "tab_9", "ninth": "tab_9", "nine": "tab_9", "last": "tab_9", "ultima": "tab_9", "ultimo": "tab_9", "letzter": "tab_9", "letzte": "tab_9", "letzten": "tab_9",
+    }
+    m_tab_ord = re.fullmatch(
+        r"(?:(?:go|switch|change|jump|move)\s+(?:to\s+)?(?:the\s+|my\s+)?|passa\s+(?:alla|al)\s+|wechsle\s+(?:zu|zum|auf)\s+(?:den\s+)?)?"
+        r"(?P<ord>1st|2nd|3rd|4th|5th|6th|7th|8th|9th|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|last|"
+        r"prima|primo|seconda|secondo|terza|terzo|quarta|quarto|quinta|quinto|sesta|sesto|settima|settimo|ottava|ottavo|ultima|ultimo|"
+        r"erster|erste|ersten|zweiter|zweite|zweiten|dritter|dritte|dritten|vierter|vierte|fünfter|fünfte|letzter|letzte|letzten)"
+        r"\s+(?:tab|scheda)",
+        core_no_ctx,
+    )
+    if m_tab_ord:
+        mapped = _tab_ordinals.get(m_tab_ord.group("ord").lower())
+        if mapped:
+            return _plan(mapped)
+
+    m_tab_num = re.fullmatch(
+        r"(?:(?:go|switch|change|jump|move)\s+(?:to\s+)?(?:the\s+)?|passa\s+(?:alla|al)\s+|wechsle\s+(?:zu|zum|auf)\s+(?:den\s+)?)?"
+        r"(?:tab|scheda)\s+(?P<num>[1-9]|one|two|three|four|five|six|seven|eight|nine)",
+        core_no_ctx,
+    )
+    if m_tab_num:
+        mapped = _tab_ordinals.get(m_tab_num.group("num").lower())
+        if mapped:
+            return _plan(mapped)
+
+    if re.fullmatch(
+        r"(?:next|switch|change|cycle|other)\s+tabs?|prossima\s+scheda|cambia\s+scheda|n[äa]chste[rn]?\s+tab|tab\s+wechseln",
+        core_no_ctx,
+    ):
         return _plan("next_tab")
-    if re.fullmatch(r"(?:prev|previous|last)\s+tab|scheda\s+precedente|vorherige[rn]?\s+tab", core_no_ctx):
+    if re.fullmatch(r"(?:prev|previous)\s+tabs?|scheda\s+precedente|vorherige[rn]?\s+tab", core_no_ctx):
         return _plan("prev_tab")
+
+    m_open_url_tab = re.fullmatch(
+        r"(?:open|load|apri|[öo]ffne)\s+(?P<uval>[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:/[^\s]*)?)\s+(?:in\s+(?:a\s+)?new\s+tab|in\s+una\s+nuova\s+scheda|in\s+einem?\s+neuen?\s+tab)",
+        core,
+    )
+    if m_open_url_tab:
+        return _plan("open_url_tab", tab_query=m_open_url_tab.group("uval").strip())
+
+    # Named tab search (e.g. "switch to the Lorena Rae tab", "go to the YouTube tab", "go to tab github")
+    _reserved_tab_words = {
+        "new", "next", "prev", "previous", "other", "closed", "last",
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+        "this", "that", "current", "active", "another",
+    }
+    m_named_tab = re.fullmatch(
+        r"(?:go\s+to|switch\s+to|change\s+to|open|focus|select|show)\s+(?:the\s+|my\s+)?(?P<q>[a-z0-9][a-z0-9._'’&\s-]{1,36}?)\s+tab",
+        core,
+    )
+    if m_named_tab:
+        q = m_named_tab.group("q").strip()
+        q_first = q.split()[0].lower() if q else ""
+        if q and q_first not in _reserved_tab_words:
+            return _plan("switch_tab", tab_query=q)
+
+    m_named_tab2 = re.fullmatch(
+        r"(?:go\s+to|switch\s+to|focus)\s+tab\s+(?P<q2>[a-z][a-z0-9._'’&\s-]{2,36})",
+        core,
+    )
+    if m_named_tab2:
+        q2 = m_named_tab2.group("q2").strip()
+        if q2 and q2.split()[0].lower() not in _reserved_tab_words and q2.lower() not in _tab_ordinals:
+            return _plan("switch_tab", tab_query=q2)
     if re.fullmatch(r"(?:open\s+(?:a\s+)?)?new\s+tab|(?:apri\s+(?:una\s+)?)?nuova\s+scheda|(?:neuen?\s+)?tab\s+[öo]ffnen|neuer\s+tab", core_no_ctx):
         return _plan("new_tab")
     if re.fullmatch(r"close\s+(?:this\s+|the\s+|current\s+)?tab|chiudi\s+(?:questa\s+|la\s+)?scheda|(?:diesen?\s+|den\s+)?tab\s+schlie[ßs]en", core_no_ctx):
         return _plan("close_tab")
+    m_close_named_tab = re.fullmatch(
+        r"(?:close|shut|chiudi|schlie[ßs]e?)\s+(?:the\s+|my\s+|la\s+|den\s+)?(?P<cq>[a-z0-9][a-z0-9._'’&\s-]{1,36}?)\s+(?:tab|scheda)",
+        core,
+    )
+    if m_close_named_tab:
+        cq = m_close_named_tab.group("cq").strip()
+        if cq and cq.lower() not in {"this", "the", "current", "active", "new", "closed"}:
+            return _plan("close_tab", tab_query=cq)
     if re.fullmatch(r"(?:reopen|restore)\s+(?:the\s+|last\s+)?(?:closed\s+)?tab|riapri\s+(?:la\s+)?scheda|tab\s+wieder\s+[öo]ffnen", core_no_ctx):
         return _plan("reopen_tab")
     if re.fullmatch(r"zoom\s+in|ingrandisci|reinzoomen", core_no_ctx):
@@ -1042,22 +1162,334 @@ def _run_ydotool(args: list[str], env: dict[str, str], timeout: float = 2.0) -> 
         return False
 
 
+_TAB_STOPWORDS = frozenset({
+    "tab", "tabs", "the", "a", "an", "to", "in", "on", "with", "for", "of", "and", "or",
+    "brave", "browser", "page", "site", "website", "profile", "window", "other", "another",
+    "that", "this", "open", "focused", "scheda", "la", "il", "di", "su", "con",
+    "der", "die", "das", "im", "auf", "mit",
+})
+
+_TAB_ORDINAL_MAP: dict[str, int] = {
+    "1": 1, "1st": 1, "first": 1, "one": 1, "prima": 1, "primo": 1, "erster": 1, "erste": 1, "ersten": 1,
+    "2": 2, "2nd": 2, "second": 2, "two": 2, "seconda": 2, "secondo": 2, "zweiter": 2, "zweite": 2, "zweiten": 2,
+    "3": 3, "3rd": 3, "third": 3, "three": 3, "terza": 3, "terzo": 3, "dritter": 3, "dritte": 3, "dritten": 3,
+    "4": 4, "4th": 4, "fourth": 4, "four": 4, "quarta": 4, "quarto": 4, "vierter": 4, "vierte": 4,
+    "5": 5, "5th": 5, "fifth": 5, "five": 5, "quinta": 5, "quinto": 5, "fünfter": 5, "fünfte": 5,
+    "6": 6, "6th": 6, "sixth": 6, "six": 6, "sesta": 6, "sesto": 6,
+    "7": 7, "7th": 7, "seventh": 7, "seven": 7, "settima": 7, "settimo": 7,
+    "8": 8, "8th": 8, "eighth": 8, "eight": 8, "ottava": 8, "ottavo": 8,
+    "9": 9, "9th": 9, "ninth": 9, "nine": 9, "last": 9, "ultima": 9, "ultimo": 9, "letzter": 9, "letzte": 9, "letzten": 9,
+}
+
+
+def _clean_browser_title(raw_title: str) -> str:
+    s = (raw_title or "").strip()
+    s = re.sub(r"^\(\d+\)\s*", "", s)
+    s = re.sub(
+        r"\s*[-—–]\s*(?:Brave|Chromium|Google Chrome|Mozilla Firefox|Zen Browser)\s*$",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    )
+    return s.strip()
+
+
+def _get_client_title(addr: str) -> str:
+    if not addr:
+        return ""
+    for c in _hypr_clients():
+        if str(c.get("address") or "") == addr:
+            return str(c.get("title") or "")
+    return ""
+
+
+def _fold_ascii_tokens(text: str) -> list[str]:
+    norm = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode("ascii").lower()
+    return re.findall(r"[a-z0-9]+", norm)
+
+
+def _consonant_skeleton(word: str) -> str:
+    if not word:
+        return ""
+    return word[0] + re.sub(r"[aeiouy]", "", word[1:])
+
+
+def _score_tab_match(query: str, raw_title: str) -> float:
+    raw_q_tokens = _fold_ascii_tokens(query)
+    q_tokens = [t for t in raw_q_tokens if t not in _TAB_STOPWORDS] or raw_q_tokens
+    t_tokens = _fold_ascii_tokens(_clean_browser_title(raw_title))
+    if not q_tokens or not t_tokens:
+        return 0.0
+
+    q_joined = " ".join(q_tokens)
+    t_norm = " ".join(t_tokens)
+    if q_joined in t_norm:
+        return 1.0
+    if all(qt in t_norm for qt in q_tokens):
+        return 0.93
+
+    tok_scores: list[float] = []
+    for qt in q_tokens:
+        best_tok = 0.0
+        q_cons = _consonant_skeleton(qt)
+        for tt in t_tokens:
+            if len(qt) >= 3 and (qt in tt or (len(tt) >= 3 and tt in qt)):
+                s = 1.0
+            else:
+                raw_r = difflib.SequenceMatcher(None, qt, tt).ratio()
+                cons_r = difflib.SequenceMatcher(None, q_cons, _consonant_skeleton(tt)).ratio()
+                s = max(raw_r, 0.55 * raw_r + 0.45 * cons_r)
+            if s > best_tok:
+                best_tok = s
+        tok_scores.append(best_tok)
+    avg_tok_score = sum(tok_scores) / len(tok_scores)
+
+    win_len = len(q_tokens)
+    window_score = 0.0
+    if len(t_tokens) >= win_len:
+        for i in range(len(t_tokens) - win_len + 1):
+            cand = " ".join(t_tokens[i : i + win_len])
+            r = difflib.SequenceMatcher(None, q_joined, cand).ratio()
+            if r > window_score:
+                window_score = r
+    else:
+        window_score = difflib.SequenceMatcher(None, q_joined, t_norm).ratio()
+
+    return max(avg_tok_score, window_score)
+
+
+def _wtype_shortcut(mods: str, keysym: str) -> bool:
+    wtype_bin = shutil.which("wtype")
+    if not wtype_bin:
+        return False
+    mod_map = {"CTRL": "ctrl", "CONTROL": "ctrl", "ALT": "alt", "SHIFT": "shift", "SUPER": "logo"}
+    mod_list = [mod_map[m.upper()] for m in (mods or "").split() if m.upper() in mod_map]
+    cmd = [wtype_bin]
+    for m in mod_list:
+        cmd += ["-M", m]
+    cmd += ["-k", keysym]
+    for m in reversed(mod_list):
+        cmd += ["-m", m]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=1.5, check=False)
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _send_browser_shortcut(
+    addr: str,
+    ydo_seq: list[str],
+    mods: str,
+    keysym: str,
+    ydo_env: dict[str, str],
+    verify_title_change: bool = False,
+    allow_same_title_fallback: bool = True,
+) -> tuple[bool, str, str]:
+    before_title = _get_client_title(addr) if verify_title_change else ""
+    ydo_ok = _run_ydotool(["key", "-d", "15", *ydo_seq], ydo_env, timeout=1.5)
+    if verify_title_change:
+        for _ in range(3):
+            time.sleep(0.035)
+            cur = _get_client_title(addr)
+            if cur and cur != before_title:
+                return True, cur, "ydotool"
+        if ydo_ok and not allow_same_title_fallback:
+            return True, (_get_client_title(addr) or before_title), "ydotool"
+        # Fallback 1: Hyprland Lua send_shortcut
+        _hypr_dispatch("focuswindow", f"address:{addr}")
+        time.sleep(0.02)
+        hypr_ok = _hypr_dispatch("sendshortcut", f"{mods}, {keysym}, address:{addr}")
+        for _ in range(2):
+            time.sleep(0.035)
+            cur = _get_client_title(addr)
+            if cur and cur != before_title:
+                return True, cur, "hypr_sendshortcut"
+        # Fallback 2: wtype virtual keyboard
+        if _wtype_shortcut(mods, keysym):
+            time.sleep(0.04)
+            return True, _get_client_title(addr) or before_title, "wtype"
+        return (ydo_ok or hypr_ok), (_get_client_title(addr) or before_title), ("ydotool" if ydo_ok else "hypr_sendshortcut")
+
+    method = "ydotool"
+    ok = ydo_ok
+    if not ok:
+        method = "hypr_sendshortcut"
+        ok = _hypr_dispatch("sendshortcut", f"{mods}, {keysym}, address:{addr}")
+    return ok, _get_client_title(addr), method
+
+
+def _is_brave_bridge_ready() -> bool:
+    if qa_brave is None:
+        return False
+    try:
+        return bool(qa_brave.is_bridge_connected(timeout_s=0.45))
+    except Exception:
+        return False
+
+
+def _bridge_execute_browser_action(
+    norm_action: str,
+    amt: str,
+    mult: int,
+    effective_query: str,
+    window_hint: str,
+) -> dict[str, Any] | None:
+    """Execute browser actions natively via ii-brave-bridge MV3 extension when connected.
+
+    Returns None when a restricted browser page requires fallback to ydotool/Hyprland input.
+    """
+    if qa_brave is None:
+        return None
+
+    extra: dict[str, Any] = {}
+    if window_hint:
+        wh = window_hint.strip()
+        if not re.fullmatch(r"(?:workspace\s+|desktop\s+)?\d{1,2}", wh, re.IGNORECASE):
+            extra["tab_query"] = wh
+
+    if norm_action == "open_url_tab":
+        url_val = effective_query.strip()
+        if not url_val:
+            return {"ok": False, "handled": False, "error": "Empty URL for new tab."}
+        res = qa_brave.bridge_call("open_tabs", {"urls": [url_val], "focus_new": True})
+        if res.get("ok"):
+            opened = (res.get("result") or {}).get("opened") or []
+            u_str = opened[0].get("url", url_val) if opened else url_val
+            return {"ok": True, "handled": True, "action": norm_action, "method": "brave_bridge", "summary": f"Opened {u_str} in new tab"}
+        return None
+
+    if norm_action in ("scroll_down", "scroll_up", "page_down", "page_up", "scroll_bottom", "scroll_top", "scroll_left", "scroll_right"):
+        dir_map = {
+            "scroll_down": "down",
+            "scroll_up": "up",
+            "page_down": "page_down",
+            "page_up": "page_up",
+            "scroll_bottom": "bottom",
+            "scroll_top": "top",
+            "scroll_left": "left",
+            "scroll_right": "right",
+        }
+        res = qa_brave.bridge_call(
+            "scroll",
+            {**extra, "direction": dir_map[norm_action], "amount": amt, "steps": mult},
+            timeout_s=3.5,
+        )
+        if res.get("ok"):
+            r_obj = res.get("result") or {}
+            pct = r_obj.get("percent")
+            label = norm_action.replace("_", " ").capitalize()
+            return {
+                "ok": True,
+                "handled": True,
+                "action": norm_action,
+                "scroll": r_obj,
+                "method": "brave_bridge",
+                "summary": f"{label} ({pct}%)" if pct is not None else label,
+            }
+        # Fall back to ydotool on chrome:// / brave:// restricted tabs
+        return None
+
+    if norm_action == "new_tab":
+        res = qa_brave.bridge_call("open_tabs", {"urls": [effective_query] if effective_query else ["brave://newtab/"], "focus_new": True})
+        if res.get("ok"):
+            return {"ok": True, "handled": True, "action": norm_action, "method": "brave_bridge", "summary": "New tab"}
+        return None
+
+    if norm_action == "close_tab":
+        c_args: dict[str, Any] = dict(extra)
+        if effective_query:
+            c_args["query"] = effective_query
+        res = qa_brave.bridge_call("close_tabs", c_args)
+        if res.get("ok"):
+            r_obj = res.get("result") or {}
+            closed = r_obj.get("closed") or []
+            if closed:
+                t_name = _clean_browser_title(closed[0].get("title") or "") or closed[0].get("url", "tab")
+                return {"ok": True, "handled": True, "action": norm_action, "method": "brave_bridge", "summary": f"Closed tab: {t_name}"}
+            return {"ok": False, "handled": True, "action": norm_action, "error": str(r_obj.get("error") or "No matching tab to close.")}
+        return None
+
+    if norm_action == "reopen_tab":
+        res = qa_brave.bridge_call("reopen_tab", {})
+        if res.get("ok"):
+            return {"ok": True, "handled": True, "action": norm_action, "method": "brave_bridge", "summary": "Reopened closed tab"}
+        return None
+
+    if norm_action == "next_tab":
+        res = qa_brave.bridge_call("activate_tab", {"delta": mult})
+        if res.get("ok"):
+            t = _clean_browser_title((res.get("result") or {}).get("title") or "")
+            return {"ok": True, "handled": True, "action": norm_action, "window_title": t, "method": "brave_bridge", "summary": f"Next tab: {t}" if t else "Next tab"}
+        return None
+
+    if norm_action == "prev_tab":
+        res = qa_brave.bridge_call("activate_tab", {"delta": -mult})
+        if res.get("ok"):
+            t = _clean_browser_title((res.get("result") or {}).get("title") or "")
+            return {"ok": True, "handled": True, "action": norm_action, "window_title": t, "method": "brave_bridge", "summary": f"Previous tab: {t}" if t else "Previous tab"}
+        return None
+
+    if norm_action.startswith("tab_") and norm_action[4:].isdigit():
+        idx_n = int(norm_action[4:])
+        res = qa_brave.bridge_call("activate_tab", {"index": -1 if idx_n == 9 else idx_n})
+        if res.get("ok"):
+            t = _clean_browser_title((res.get("result") or {}).get("title") or "")
+            return {"ok": True, "handled": True, "action": norm_action, "window_title": t, "method": "brave_bridge", "summary": f"Switched to tab: {t}" if t else f"Switched to tab {idx_n}"}
+        return None
+
+    if norm_action == "switch_tab":
+        res = qa_brave.bridge_call("activate_tab", {"query": effective_query})
+        if res.get("ok"):
+            t_raw = str((res.get("result") or {}).get("title") or "")
+            t = _clean_browser_title(t_raw)
+            return {"ok": True, "handled": True, "action": norm_action, "window_title": t_raw, "method": "brave_bridge", "summary": f"Switched to tab: {t}" if t else "Switched tab"}
+        return {"ok": False, "handled": True, "action": norm_action, "error": str(res.get("error") or f"No open tab matching '{effective_query}'.")}
+
+    if norm_action in ("back", "forward", "reload", "zoom_in", "zoom_out", "zoom_reset"):
+        res = qa_brave.bridge_call("navigate", {**extra, "action": norm_action})
+        if res.get("ok"):
+            label = {"back": "Went back", "forward": "Went forward", "reload": "Reloaded page", "zoom_in": "Zoomed in", "zoom_out": "Zoomed out", "zoom_reset": "Reset zoom"}[norm_action]
+            return {"ok": True, "handled": True, "action": norm_action, "method": "brave_bridge", "summary": label}
+        return None
+
+    return None
+
+
 def execute_browser_action(
     action: str,
     amount: str = "normal",
     steps: int = 1,
     window_hint: str = "",
+    tab_query: str = "",
 ) -> dict[str, Any]:
     """Focus the right Brave window, release sidebar grabs, move cursor into unobstructed viewport, and scroll/navigate."""
     raw_action = (action or "").strip().lower().replace("-", "_").replace(" ", "_")
     if re.fullmatch(r"tab_[1-9]", raw_action):
         norm_action = raw_action
+    elif raw_action == "open_url_tab":
+        norm_action = "open_url_tab"
     else:
         norm_action = BROWSER_ACTION_SYNONYMS.get(raw_action, "")
     if not norm_action:
         return {"ok": False, "handled": False, "error": f"Unsupported browser action: {action}"}
 
-    sb_state = _release_sidebar_focus()
+    effective_query = (tab_query or "").strip()
+    if norm_action == "switch_tab":
+        if not effective_query and window_hint and not re.fullmatch(r"(?:workspace\s+|desktop\s+)?\d{1,2}", window_hint.strip(), re.IGNORECASE):
+            effective_query = window_hint.strip()
+            window_hint = ""
+        if not effective_query:
+            norm_action = "next_tab"
+        else:
+            q_low = effective_query.lower()
+            q_low = re.sub(r"^(?:the\s+|tab\s+)", "", q_low).strip()
+            q_low = re.sub(r"\s+tab$", "", q_low).strip()
+            if q_low in _TAB_ORDINAL_MAP:
+                norm_action = f"tab_{_TAB_ORDINAL_MAP[q_low]}"
+                effective_query = ""
+
+    # 1. Resolve target window FIRST before starting the sidebar release timer
     target, monitors = resolve_browser_window(window_hint)
     if target is None:
         if norm_action == "new_tab":
@@ -1086,10 +1518,30 @@ def execute_browser_action(
         if isinstance(aws, dict) and aws.get("id") is not None:
             visible_ws_ids.add(int(aws["id"]))
 
+    # 2. Switch workspace if off-screen
     if ws_id is not None and ws_id not in visible_ws_ids:
         _hypr_dispatch("workspace", str(ws_id))
 
+    # 3. Release SidebarLeft focus/seat grab right before focusing Brave
+    sb_state = _release_sidebar_focus()
+
+    # 4. Focus target Brave window
     _hypr_dispatch("focuswindow", f"address:{addr}")
+
+    mult = max(1, min(8, int(steps or 1)))
+    amt = (amount or "normal").strip().lower()
+
+    # 5. Prefer native ii-brave-bridge MV3 extension when connected (exact DOM scroll, tabs, links, zero focus races)
+    if _is_brave_bridge_ready():
+        br_res = _bridge_execute_browser_action(norm_action, amt, mult, effective_query, window_hint)
+        if br_res is not None:
+            return br_res
+    elif norm_action == "open_url_tab" and effective_query:
+        local_brave = Path.home() / ".local/bin/brave"
+        cmd_bin = str(local_brave) if local_brave.is_file() else "brave"
+        url_t = effective_query if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", effective_query) else f"https://{effective_query}"
+        subprocess.Popen([cmd_bin, url_t], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return {"ok": True, "handled": True, "action": norm_action, "method": "brave_cli", "summary": f"Opened {url_t} in new tab"}
 
     # Compute unobstructed viewport safe rect inside the target Brave window
     at = target.get("at") or [0, 0]
@@ -1134,7 +1586,212 @@ def execute_browser_action(
     method_used = "ydotool"
     summary = norm_action.replace("_", " ").capitalize()
 
-    if norm_action in ("scroll_down", "scroll_up", "page_down", "page_up", "scroll_left", "scroll_right"):
+    if norm_action == "switch_tab":
+        orig_raw = _get_client_title(addr) or title
+        orig_clean = _clean_browser_title(orig_raw)
+        orig_score = _score_tab_match(effective_query, orig_raw)
+
+        # Check if another Brave window's active tab already matches strongly
+        for c in _hypr_clients():
+            other_addr = str(c.get("address") or "")
+            if not other_addr or other_addr == addr:
+                continue
+            if _client_class_lower(c) not in BRAVE_CLASSES:
+                continue
+            if c.get("mapped") is False or c.get("hidden") is True:
+                continue
+            other_title = str(c.get("title") or "")
+            other_score = _score_tab_match(effective_query, other_title)
+            if other_score >= 0.80 and other_score > orig_score:
+                other_ws = _client_ws_id(c)
+                if other_ws is not None and other_ws not in visible_ws_ids:
+                    _hypr_dispatch("workspace", str(other_ws))
+                _hypr_dispatch("focuswindow", f"address:{other_addr}")
+                other_clean = _clean_browser_title(other_title)
+                return {
+                    "ok": True,
+                    "handled": True,
+                    "action": "switch_tab",
+                    "window_address": other_addr,
+                    "window_title": other_title,
+                    "workspace": other_ws,
+                    "method": "focuswindow",
+                    "summary": f"Switched to tab: {other_clean}",
+                }
+
+        if orig_score >= 0.84:
+            return {
+                "ok": True,
+                "handled": True,
+                "action": "switch_tab",
+                "window_address": addr,
+                "window_title": orig_raw,
+                "workspace": ws_id,
+                "method": "already_active",
+                "summary": f"Already on tab: {orig_clean}",
+            }
+
+        next_seq, next_mods, next_key, _ = BROWSER_KEY_SHORTCUTS["next_tab"]
+        prev_seq, prev_mods, prev_key, _ = BROWSER_KEY_SHORTCUTS["prev_tab"]
+        visited: list[tuple[int, str, str, float]] = []
+        wrapped = False
+        total_tabs = 1
+        same_title_streak = 0
+        saw_different_title = False
+        last_clean = orig_clean
+
+        for step_idx in range(1, 15):
+            ok, cur_raw, m_used = _send_browser_shortcut(
+                addr,
+                next_seq,
+                next_mods,
+                next_key,
+                ydo_env,
+                verify_title_change=True,
+                # Do NOT triple-fire fallbacks when ydotool succeeds: adjacent tabs can share the same title (e.g. two Instagram tabs).
+                allow_same_title_fallback=False,
+            )
+            method_used = m_used
+            cur_clean = _clean_browser_title(cur_raw)
+            if not ok:
+                break
+            if cur_clean != orig_clean:
+                saw_different_title = True
+            if cur_clean == last_clean:
+                same_title_streak += 1
+            else:
+                same_title_streak = 0
+                last_clean = cur_clean
+
+            sc = _score_tab_match(effective_query, cur_raw)
+            visited.append((step_idx, cur_raw, cur_clean, sc))
+            if sc >= 0.84:
+                return {
+                    "ok": True,
+                    "handled": True,
+                    "action": "switch_tab",
+                    "window_address": addr,
+                    "window_title": cur_raw,
+                    "workspace": ws_id,
+                    "method": method_used,
+                    "summary": f"Switched to tab: {cur_clean}",
+                }
+            if step_idx >= 2 and saw_different_title and cur_clean == orig_clean:
+                wrapped = True
+                total_tabs = step_idx
+                break
+            if not saw_different_title and same_title_streak >= 3:
+                # Re-try once with fallback keyboard path in case ydotool was swallowed by a grab
+                ok2, cur_raw2, m_used2 = _send_browser_shortcut(
+                    addr,
+                    next_seq,
+                    next_mods,
+                    next_key,
+                    ydo_env,
+                    verify_title_change=True,
+                    allow_same_title_fallback=True,
+                )
+                cur_clean2 = _clean_browser_title(cur_raw2)
+                if ok2 and cur_clean2 != orig_clean:
+                    saw_different_title = True
+                    same_title_streak = 0
+                    last_clean = cur_clean2
+                    method_used = m_used2
+                    sc2 = _score_tab_match(effective_query, cur_raw2)
+                    visited.append((step_idx + 1, cur_raw2, cur_clean2, sc2))
+                    if sc2 >= 0.84:
+                        return {
+                            "ok": True,
+                            "handled": True,
+                            "action": "switch_tab",
+                            "window_address": addr,
+                            "window_title": cur_raw2,
+                            "workspace": ws_id,
+                            "method": method_used,
+                            "summary": f"Switched to tab: {cur_clean2}",
+                        }
+                    continue
+                wrapped = True
+                total_tabs = 1
+                break
+
+        candidates = [(0, orig_raw, orig_clean, orig_score), *visited]
+        best_idx, best_raw, best_clean, best_score = max(candidates, key=lambda x: x[3])
+        cur_idx = 0 if wrapped else len(visited)
+
+        if best_score >= 0.58:
+            cur_final_raw = _get_client_title(addr) or ""
+            cur_final_clean = _clean_browser_title(cur_final_raw)
+            if cur_final_clean != best_clean:
+                # Step backwards until the live window title genuinely matches best_clean
+                # (immune to duplicate-titled adjacent tabs causing premature wrap counts).
+                max_nav = max(len(visited) + 2, 14)
+                for _ in range(max_nav):
+                    ok_nav, cur_final_raw, _m = _send_browser_shortcut(
+                        addr,
+                        prev_seq,
+                        prev_mods,
+                        prev_key,
+                        ydo_env,
+                        verify_title_change=True,
+                        allow_same_title_fallback=False,
+                    )
+                    if not ok_nav:
+                        break
+                    cur_final_clean = _clean_browser_title(cur_final_raw)
+                    if cur_final_clean == best_clean:
+                        break
+            if cur_final_clean != best_clean:
+                return {
+                    "ok": False,
+                    "handled": True,
+                    "action": "switch_tab",
+                    "window_address": addr,
+                    "window_title": cur_final_raw,
+                    "workspace": ws_id,
+                    "method": method_used,
+                    "error": f"Found tab '{best_clean}' but landed on '{cur_final_clean}' after navigating.",
+                }
+            return {
+                "ok": True,
+                "handled": True,
+                "action": "switch_tab",
+                "window_address": addr,
+                "window_title": cur_final_raw,
+                "workspace": ws_id,
+                "method": method_used,
+                "summary": f"Switched to tab: {best_clean}",
+            }
+
+        # Not found: restore original active tab
+        if cur_idx != 0:
+            for _ in range(max(len(visited), 1)):
+                cur_rest_raw = _get_client_title(addr)
+                if _clean_browser_title(cur_rest_raw) == orig_clean:
+                    break
+                _send_browser_shortcut(
+                    addr,
+                    prev_seq,
+                    prev_mods,
+                    prev_key,
+                    ydo_env,
+                    verify_title_change=True,
+                    allow_same_title_fallback=False,
+                )
+
+        seen_unique_titles: list[str] = []
+        for _i, _r, cl, _s in candidates:
+            if cl and cl not in seen_unique_titles:
+                seen_unique_titles.append(cl)
+        return {
+            "ok": False,
+            "handled": True,
+            "action": "switch_tab",
+            "seen_tabs": seen_unique_titles,
+            "error": f"No open tab matching '{effective_query}' found. Open tabs: {', '.join(seen_unique_titles)}",
+        }
+
+    elif norm_action in ("scroll_down", "scroll_up", "page_down", "page_up", "scroll_left", "scroll_right"):
         if amt == "small":
             ticks = 3 * mult
         elif amt == "large" or norm_action in ("page_down", "page_up"):
@@ -1178,7 +1835,7 @@ def execute_browser_action(
         keysym = "End" if is_bottom else "Home"
         wheel_y = -4 if is_bottom else 4
         summary = "Jumped to bottom of page" if is_bottom else "Jumped to top of page"
-        key_ok = _run_ydotool(["key", f"{keycode}:1", f"{keycode}:0"], ydo_env, timeout=1.5)
+        key_ok = _run_ydotool(["key", "-d", "15", f"{keycode}:1", f"{keycode}:0"], ydo_env, timeout=1.5)
         wheel_ok = True
         for i in range(8):
             if not _run_ydotool(["mousemove", "--wheel", "-x", "0", "-y", str(wheel_y)], ydo_env, timeout=1.5):
@@ -1193,12 +1850,26 @@ def execute_browser_action(
 
     elif norm_action in BROWSER_KEY_SHORTCUTS:
         ydo_seq, mods, keysym, summary = BROWSER_KEY_SHORTCUTS[norm_action]
-        ok = _run_ydotool(["key", *ydo_seq], ydo_env, timeout=1.5)
-        if not ok:
-            method_used = "hypr_sendshortcut"
-            ok = _hypr_dispatch("sendshortcut", f"{mods}, {keysym}, address:{addr}")
+        is_tab_change = norm_action in ("next_tab", "prev_tab") or norm_action.startswith("tab_")
+        repeat_n = mult if norm_action in ("next_tab", "prev_tab") else 1
+        ok = False
+        new_title = title
+        for _ in range(repeat_n):
+            ok, new_title, method_used = _send_browser_shortcut(
+                addr,
+                ydo_seq,
+                mods,
+                keysym,
+                ydo_env,
+                verify_title_change=is_tab_change,
+            )
+            if not ok:
+                break
         if not ok:
             return {"ok": False, "handled": False, "error": f"Failed to send {norm_action} to Brave."}
+        title = new_title or title
+        if is_tab_change and title:
+            summary = f"{summary}: {_clean_browser_title(title)}"
 
     return {
         "ok": True,
@@ -1297,8 +1968,9 @@ def execute_plan(plan: dict[str, Any]) -> dict[str, Any]:
             amount=str(plan.get("amount") or "normal"),
             steps=int(plan.get("steps") or 1),
             window_hint=str(plan.get("window_hint") or ""),
+            tab_query=str(plan.get("tab_query") or ""),
         )
-        if not bres.get("handled"):
+        if not bres.get("handled") or bres.get("ok") is False:
             return {"handled": False, "ok": False, "error": str(bres.get("error") or "Browser action failed.")}
         parts.append(str(bres.get("summary") or "Browser navigated"))
 

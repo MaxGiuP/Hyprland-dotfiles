@@ -149,9 +149,9 @@ Rectangle {
                     buttonText: modelData.name
                     iconName: modelData.icon
                     selected: root.selectedTab === index
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 450
-                    ToolTip.text: modelData.name + "  ·  Ctrl+" + (index + 1)
+                    StyledToolTip {
+                        text: modelData.name + "  ·  Ctrl+" + (index + 1)
+                    }
                     onClicked: root.selectTab(index)
                     onStepRequested: delta => {
                         root.selectTab(index + delta);

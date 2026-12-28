@@ -33,9 +33,36 @@ T.AbstractButton {
     Accessible.selected: selected
     opacity: enabled ? 1 : 0.38
     HoverHandler { cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-    ToolTip.visible: hovered && hint.length > 0 && hint !== label
-    ToolTip.text: hint
-    ToolTip.delay: 500
+    ToolTip {
+        id: calcToolTip
+        objectName: "calcToolTip"
+        visible: root.hovered && root.hint.length > 0 && root.hint !== root.label
+        delay: 500
+        padding: 0
+        margins: 6
+        x: Math.round((root.width - implicitWidth) / 2)
+        y: -implicitHeight - 6
+        implicitWidth: calcTipBg.implicitWidth
+        implicitHeight: calcTipBg.implicitHeight
+        background: Rectangle {
+            id: calcTipBg
+            implicitWidth: calcTipLabel.implicitWidth + 20
+            implicitHeight: calcTipLabel.implicitHeight + 10
+            radius: Appearance.rounding?.verysmall ?? 8
+            color: {
+                const c = Qt.color(Appearance.colors?.colTooltip ?? "#e2e2e9");
+                return Qt.rgba(c.r, c.g, c.b, 1);
+            }
+        }
+        contentItem: StyledText {
+            id: calcTipLabel
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: root.hint
+            font.pixelSize: Appearance.font?.pixelSize?.smaller ?? 12
+            color: Appearance.colors?.colOnTooltip ?? "#2e3036"
+        }
+    }
 
     background: Rectangle {
         radius: Math.min(root.rounding, width / 2, height / 2)

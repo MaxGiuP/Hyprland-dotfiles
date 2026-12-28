@@ -29,6 +29,7 @@ Singleton {
     // is limited to standard folders and honors an explicit opt-out.
     readonly property string directFileQuery: {
         if (FileSearch.enabled || fileLauncher.searchText.length < 2) return "";
+        if (root.query.startsWith("recall:") || root.currencyRequest) return "";
         if (root.query.startsWith("file:")) return fileLauncher.searchText;
         if (FileSearch.preferences.enabled === false || root.mathExpression) return "";
         return fileLauncher.searchText.length >= 3 ? fileLauncher.searchText : "";
@@ -266,6 +267,103 @@ Singleton {
     }
     readonly property string mathExpression: Providers.expression(query, Config.options.search.prefix.math)
     property string mathResult: ""
+    readonly property var currencyRequest: Providers.currency(query)
+    property var currencyResult: null
+    onCurrencyRequestChanged: {
+        currencyTimer.stop();
+        currencyResult = null;
+        if (currencyRequest) currencyTimer.restart();
+    }
+    Timer {
+        id: currencyTimer
+        interval: 160
+        repeat: false
+        onTriggered: {
+            if (!root.currencyRequest) return;
+            if (currencyProc.running) { restart(); return; }
+            currencyProc.requestKey = root.currencyRequest.raw;
+            currencyProc.command = [
+                "python3",
+                Quickshell.shellPath("scripts/desktop_expansion/finance_hub.py"),
+                JSON.stringify({
+                    action: "convert",
+                    amount: root.currencyRequest.amount,
+                    from: root.currencyRequest.from,
+                    to: root.currencyRequest.to
+                })
+            ];
+            currencyProc.running = true;
+        }
+    }
+    Process {
+        id: currencyProc
+        property string requestKey: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!root.currencyRequest || currencyProc.requestKey !== root.currencyRequest.raw) return;
+                try {
+                    const payload = JSON.parse(text);
+                    if (payload.ok && payload.data) root.currencyResult = payload.data;
+                } catch (_) { root.currencyResult = null; }
+            }
+        }
+    }
+    readonly property string recallQuery: root.query.startsWith("recall:") ? root.query.slice(7).trim() : ""
+    readonly property bool isRecallMode: root.query.startsWith("recall:")
+    property var recallMatches: []
+    onQueryChanged: {
+        if (!root.isRecallMode) {
+            recallTimer.stop();
+            recallMatches = [];
+            return;
+        }
+        recallTimer.restart();
+    }
+    Timer {
+        id: recallTimer
+        interval: 160
+        repeat: false
+        onTriggered: {
+            if (!root.isRecallMode) return;
+            if (recallProc.running) { restart(); return; }
+            recallProc.term = root.recallQuery;
+            recallProc.command = [
+                "python3",
+                Quickshell.shellPath("scripts/desktop_expansion/screen_recall.py"),
+                JSON.stringify({
+                    action: root.recallQuery.length > 0 ? "query" : "recent",
+                    query: root.recallQuery,
+                    limit: 12
+                })
+            ];
+            recallProc.running = true;
+        }
+    }
+    Process {
+        id: recallProc
+        property string term: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!root.isRecallMode || recallProc.term !== root.recallQuery) return;
+                try {
+                    const payload = JSON.parse(text);
+                    root.recallMatches = (payload.ok && payload.data?.results) ? payload.data.results : [];
+                } catch (_) { root.recallMatches = []; }
+            }
+        }
+    }
+    function recallResults() {
+        return root.recallMatches.map(item => resultComp.createObject(null, {
+            id: "recall:" + item.id,
+            name: item.windowTitle || item.appClass || Translation.tr("Screen capture"),
+            comment: item.snippet || "",
+            type: item.appClass || Translation.tr("Recall"),
+            verb: Translation.tr("Copy"),
+            iconName: "history_edu",
+            iconType: LauncherSearchResult.IconType.Material,
+            execute: () => { Quickshell.clipboardText = item.body || item.snippet || ""; }
+        }));
+    }
     onMathExpressionChanged: {
         nonAppResultsTimer.stop();
         mathResult = "";
@@ -362,6 +460,7 @@ Singleton {
         if (root.query.startsWith("file:")) return root.fileResults();
         if (root.query.startsWith("window:")) return root.windowResults(root.query.slice(7).trim());
         if (root.query.startsWith("setting:")) return root.settingResults(root.query.slice(8).trim());
+        if (root.query.startsWith("recall:")) return root.recallResults();
         ///////////// Special cases ///////////////
         if (root.query.startsWith(Config.options.search.prefix.clipboard)) {
             // Clipboard
@@ -511,7 +610,21 @@ Singleton {
         if (root.query.startsWith(Config.options.search.prefix.app)) return appResultObjects;
         if (root.query.startsWith(Config.options.search.prefix.action)) return launcherActionObjects;
         if (mathResultObject) result.push(mathResultObject);
-        const includeProviders = root.query.trim().length > 1 && !root.mathExpression;
+        if (root.currencyResult && root.currencyRequest) {
+            const conv = root.currencyResult;
+            result.push(resultComp.createObject(null, {
+                id: "fx:" + root.currencyRequest.raw,
+                name: conv.formatted,
+                comment: `1 ${conv.from} = ${Number(conv.rate).toFixed(Number(conv.rate) < 0.1 ? 6 : 4)} ${conv.to}${conv.stale ? " · cached" : ""}`,
+                verb: Translation.tr("Copy"),
+                type: Translation.tr("Currency"),
+                fontType: LauncherSearchResult.FontType.Monospace,
+                iconName: "currency_exchange",
+                iconType: LauncherSearchResult.IconType.Material,
+                execute: () => { Quickshell.clipboardText = conv.formattedResult; }
+            }));
+        }
+        const includeProviders = root.query.trim().length > 1 && !root.mathExpression && !root.currencyRequest;
         result = result.concat(Providers.blend(appResultObjects, directAppCount,
             includeProviders ? root.windowResults(root.query) : [],
             includeProviders ? root.settingResults(root.query) : [], shellDestinationObjects,

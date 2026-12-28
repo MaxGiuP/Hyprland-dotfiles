@@ -25,16 +25,43 @@ ScrollView {
     signal openNews()
     signal openEvents(var eventItem)
     contentWidth: availableWidth
+    readonly property var customLinks: {
+        const raw = Config.options?.desktopExpansion?.sidebar?.customLinks;
+        if (!raw || typeof raw.length !== "number") return [];
+        const items = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const entry = raw[i];
+            if (entry && entry.id && entry.title && entry.url) {
+                items.push({
+                    id: String(entry.id),
+                    title: String(entry.title),
+                    url: String(entry.url),
+                    icon: String(entry.icon || "open_in_new"),
+                    keywords: String(entry.keywords || ""),
+                    external: true
+                });
+            }
+        }
+        return items;
+    }
     readonly property var pinChoices: [
         {id:"calculator", title:Translation.tr("Calculator"), icon:"calculate", inline:true},
+        {id:"finance", title:Translation.tr("Finance & IBKR"), icon:"currency_exchange", inline:true},
+        {id:"recall", title:Translation.tr("Screen recall"), icon:"history_edu", inline:true},
         {id:"kde-connect", title:Translation.tr("KDE Connect"), icon:"devices", inline:true},
         {id:"clipboard", title:Translation.tr("Clipboard"), icon:"content_paste"},
         {id:"audio-scenes", title:Translation.tr("Audio scenes"), icon:"speaker_group"},
         {id:"presets", title:Translation.tr("Desktop presets"), icon:"palette"},
         {id:"settings", title:Translation.tr("Settings"), icon:"settings"}
     ].filter(tool => tool.inline || tool.id === "settings" || SettingsCatalog.pages.some(page => page.id === tool.id))
-    readonly property var pinnedActions: (Config.options?.desktopExpansion?.sidebar?.todayActions ?? [])
-        .filter(id => pinChoices.some(tool => tool.id === id)).slice(0, 3)
+        .concat(customLinks)
+    readonly property var pinnedActions: {
+        const raw = Config.options?.desktopExpansion?.sidebar?.todayActions;
+        if (!raw || typeof raw.length !== "number") return [];
+        const list = [];
+        for (let i = 0; i < raw.length; ++i) list.push(String(raw[i]));
+        return list.filter(id => pinChoices.some(tool => tool.id === id)).slice(0, 3);
+    }
     property date now: new Date()
     // Keep the full backlog on the board. Today shows work in progress,
     // new local captures, and deadlines from the past week to the next seven days.
@@ -163,20 +190,51 @@ ScrollView {
                                 width: Math.min(280, root.width - 24)
                                 x: parent.width - width
                                 y: parent.height
+                                padding: 6
                                 Material.theme: root.Material.theme
                                 Material.background: Appearance.m3colors.m3surfaceContainerHigh
                                 Material.foreground: Appearance.m3colors.m3onSurface
                                 Material.accent: Appearance.colors.colPrimary
+                                background: Rectangle {
+                                    radius: Appearance.rounding?.small ?? 12
+                                    color: Appearance.m3colors.m3surfaceContainerHigh
+                                    border.width: 1
+                                    border.color: Appearance.colors?.colLayer0Border ?? Appearance.m3colors.m3outline
+                                }
                                 Repeater {
                                     model: root.pinChoices
                                     delegate: MenuItem {
+                                        id: pinMenuItem
                                         required property var modelData
-                                        width: pinMenu.width
+                                        width: pinMenu.width - pinMenu.leftPadding - pinMenu.rightPadding
+                                        implicitHeight: 38
+                                        hoverEnabled: true
                                         text: modelData.title
                                         checkable: true
                                         checked: root.pinnedActions.includes(modelData.id)
                                         enabled: checked || root.pinnedActions.length < 3
                                         onTriggered: root.togglePin(modelData.id)
+                                        background: Rectangle {
+                                            radius: Appearance.rounding?.verysmall ?? 8
+                                            color: pinMenuItem.highlighted || pinMenuItem.hovered
+                                                ? (Appearance.colors?.colLayer2Hover ?? Appearance.m3colors.m3surfaceContainerHighest)
+                                                : "transparent"
+                                        }
+                                        contentItem: RowLayout {
+                                            spacing: 10
+                                            MaterialSymbol {
+                                                text: pinMenuItem.checked ? "check_box" : "check_box_outline_blank"
+                                                iconSize: 18
+                                                color: pinMenuItem.checked ? Appearance.colors.colPrimary : Appearance.m3colors.m3onSurfaceVariant
+                                            }
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                text: pinMenuItem.text
+                                                color: Appearance.m3colors.m3onSurface
+                                                opacity: pinMenuItem.enabled ? 1 : 0.45
+                                                elide: Text.ElideRight
+                                            }
+                                        }
                                     }
                                 }
                             }

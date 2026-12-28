@@ -242,7 +242,28 @@ ContentPage {
                     hoverEnabled: true
                     enabled: historyCard.activatable
                     cursorShape: historyCard.activatable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    property real _pressX: 0
+                    property real _pressY: 0
+                    property bool _wasDragged: false
+                    onPressed: mouse => {
+                        if (mouse.button === Qt.LeftButton) {
+                            _pressX = mouse.x
+                            _pressY = mouse.y
+                            _wasDragged = false
+                        }
+                    }
+                    onPositionChanged: mouse => {
+                        if (pressed && (mouse.buttons & Qt.LeftButton)
+                            && Math.hypot(mouse.x - _pressX, mouse.y - _pressY) >= Qt.styleHints.startDragDistance) {
+                            _wasDragged = true
+                        }
+                    }
+                    onCanceled: () => {
+                        _wasDragged = true
+                    }
                     onClicked: {
+                        if (_wasDragged)
+                            return
                         if (historyCard.notificationItem)
                             Notifications.activateNotification(historyCard.notificationItem.notificationId, historyCard)
                     }

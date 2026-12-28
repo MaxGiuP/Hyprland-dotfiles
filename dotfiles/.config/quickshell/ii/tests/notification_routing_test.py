@@ -736,6 +736,374 @@ def test_hyprland_grants_focus_on_intentional_notification_activation():
     )
 
 
+def test_notification_drag_does_not_activate():
+    """Verify dragging across NotificationGroup, NotificationItem, buttons, links, and Waffle notifications never activates them."""
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        os.symlink(ROOT / "modules", t / "modules")
+        os.symlink(ROOT / "translations", t / "translations")
+        (t / "services").mkdir()
+        (t / "services/qmldir").write_text(
+            "module qs.services\n"
+            "singleton Notifications 1.0 Notifications.qml\n"
+            "singleton Translation 1.0 Translation.qml\n"
+        )
+        (t / "services/Translation.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject { function tr(s) { return s } }\n"
+        )
+        (t / "services/Notifications.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject {\n"
+            "  property bool silent: false\n"
+            "  property var list: []\n"
+            "  property var popupList: []\n"
+            "  property var appNameList: []\n"
+            "  property var popupAppNameList: []\n"
+            "  property var groupsByAppName: ({})\n"
+            "  property var popupGroupsByAppName: ({})\n"
+            "  property int activateCalls: 0\n"
+            "  property int discardCalls: 0\n"
+            "  property int insertCodeCalls: 0\n"
+            "  property int intentCalls: 0\n"
+            "  property int timeoutCalls: 0\n"
+            "  function resetCounters() { activateCalls = 0; discardCalls = 0; insertCodeCalls = 0; intentCalls = 0; timeoutCalls = 0; }\n"
+            "  function canActivateNotification(id, skipCodeInsert) { return true }\n"
+            "  function liveActionForNotification(id, a) { return null }\n"
+            "  function defersPopupDismissalOnActivate(id, skipCodeInsert) { return false }\n"
+            "  function activateNotification(id, src, skipCodeInsert, popupIds) { activateCalls++; return true }\n"
+            "  function cancelTimeout(id) {}\n"
+            "  function resumeTimeout(id) {}\n"
+            "  function timeoutNotification(id) { timeoutCalls++ }\n"
+            "  function discardNotification(id) { discardCalls++ }\n"
+            "  function copyCode(id) {}\n"
+            "  function insertCode(id) { insertCodeCalls++; return true }\n"
+            "  function notifyActivationIntent(s) { intentCalls++ }\n"
+            "  function dismissNotificationSurfaces(v) {}\n"
+            "  function attemptInvokeAction(id, a, src) { activateCalls++ }\n"
+            "  signal codeCopyResult(int id, bool ok)\n"
+            "  signal codeInsertResult(int id, bool ok)\n"
+            "}\n"
+        )
+        (t / "GlobalStates.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject { property bool sidebarRightOpen: true }\n"
+        )
+        (t / "qmldir").write_text("module qs\nsingleton GlobalStates 1.0 GlobalStates.qml\n")
+        (t / "shell.qml").write_text("""
+import QtQuick
+import QtTest
+import Quickshell
+import qs.services
+import qs.modules.common
+import qs.modules.common.widgets
+import qs.modules.waffle.notificationCenter
+
+ShellRoot {
+    FloatingWindow {
+        id: win
+        visible: true
+        implicitWidth: 460
+        implicitHeight: 900
+        color: "#1e1e2e"
+
+        function makeGroup(name, id, bodyText, code) {
+            return {
+                appName: name,
+                appIcon: "",
+                time: Date.now(),
+                notifications: [{
+                    notificationId: id,
+                    popup: false,
+                    appName: name,
+                    appIcon: "",
+                    summary: name + " Summary",
+                    body: bodyText,
+                    image: "",
+                    time: Date.now(),
+                    urgency: "1",
+                    verificationCode: code || "",
+                    codeSender: code ? name : "",
+                    transferProgress: -1,
+                    timeoutDurationMs: 0,
+                    timeoutProgress: 0,
+                    timeoutPaused: false,
+                    actions: []
+                }]
+            };
+        }
+
+        property var notifLink: makeGroup("LinkApp", 101, '<a href="https://example.com">Very wide clickable link label text for drag test</a>', "").notifications[0]
+        property var notifCode: makeGroup("CodeApp", 102, "Your verification code is 123456", "123456").notifications[0]
+        property var groupA: makeGroup("AppA", 1, "Message body A", "")
+        property var groupB: makeGroup("AppB", 2, "Message body B", "")
+        property var groupC: ({
+            appName: "AppC",
+            appIcon: "",
+            time: Date.now(),
+            notifications: [
+                makeGroup("AppC", 3, "Older plain message", "").notifications[0],
+                makeGroup("AppC", 4, '<a href="https://example.com">Very wide clickable link label text for drag test</a>', "").notifications[0]
+            ]
+        })
+        property var groupMap: ({ "AppA": groupA, "AppB": groupB, "AppC": groupC })
+        property string testFailure: ""
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 10
+            spacing: 12
+
+            NotificationListView {
+                id: listView
+                width: parent.width
+                height: 120
+                popup: false
+                customAppNameList: ["AppA"]
+                customGroupsByAppName: win.groupMap
+            }
+
+            NotificationListView {
+                id: expandedListView
+                width: parent.width
+                height: 180
+                popup: false
+                customAppNameList: ["AppC"]
+                customGroupsByAppName: win.groupMap
+            }
+
+            WSingleNotification {
+                id: wSingle
+                width: parent.width
+                notification: win.notifLink
+                expanded: true
+            }
+
+            WNotificationGroup {
+                id: wGroup
+                width: parent.width
+                notificationGroup: win.groupB
+            }
+
+            Row {
+                id: btnRow
+                spacing: 8
+                NotificationActionButton {
+                    id: actionBtn
+                    buttonText: "Open App Action Button Wide"
+                    urgency: "1"
+                    onClicked: Notifications.activateCalls++
+                }
+                NotificationCodeButton {
+                    id: codeBtn
+                    notification: win.notifCode
+                }
+            }
+        }
+
+        TestCase {
+            id: tc
+            name: "NotificationDragSuppression"
+            when: win.visible
+
+            function assertTrue(cond, msg) {
+                if (!cond) {
+                    win.testFailure = msg;
+                    console.warn("ASSERT_FAIL: " + msg);
+                }
+            }
+
+            function assertEq(actual, expected, msg) {
+                if (actual !== expected) {
+                    const detail = msg + " (got " + actual + ", expected " + expected + ")";
+                    win.testFailure = detail;
+                    console.warn("ASSERT_FAIL: " + detail);
+                }
+            }
+
+            function findFirstTextWithLink(rootItem) {
+                if (!rootItem) return null;
+                if (rootItem.textFormat === Text.RichText && String(rootItem.text || "").indexOf("href=") !== -1)
+                    return rootItem;
+                const kids = rootItem.children || [];
+                for (let i = 0; i < kids.length; i++) {
+                    const hit = findFirstTextWithLink(kids[i]);
+                    if (hit) return hit;
+                }
+                return null;
+            }
+
+            function findFirstNotificationItem(rootItem) {
+                if (!rootItem) return null;
+                if (rootItem.notificationObject && rootItem.notificationObject.notificationId > 0)
+                    return rootItem;
+                const kids = rootItem.children || [];
+                for (let i = 0; i < kids.length; i++) {
+                    const hit = findFirstNotificationItem(kids[i]);
+                    if (hit) return hit;
+                }
+                return null;
+            }
+
+            function drag(item, x1, y1, x2, y2, midX, midY) {
+                tc.mousePress(item, x1, y1, Qt.LeftButton);
+                if (midX !== undefined && midY !== undefined)
+                    tc.mouseMove(item, midX, midY, 10, Qt.LeftButton);
+                tc.mouseMove(item, x2, y2, 10, Qt.LeftButton);
+                tc.mouseRelease(item, x2, y2, Qt.LeftButton);
+            }
+
+            function test_all_drag_surfaces() {
+                tc.wait(100);
+                const group = listView.itemAtIndex(0);
+                assertTrue(!!group, "NotificationGroup delegate missing");
+
+                // 1a. Collapsed NotificationGroup: pure click activates once
+                Notifications.resetCounters();
+                tc.mouseClick(group, 80, group.height / 2, Qt.LeftButton);
+                assertEq(Notifications.activateCalls, 1, "collapsed pure click should activate once");
+
+                // 1b. Collapsed NotificationGroup: micro-jitter (< startDragDistance) activates once
+                Notifications.resetCounters();
+                drag(group, 80, group.height / 2, 82, group.height / 2);
+                assertEq(Notifications.activateCalls, 1, "collapsed micro-jitter click should activate once");
+
+                // 1c. Collapsed NotificationGroup: partial right drag (+30px) does NOT activate or dismiss
+                Notifications.resetCounters();
+                drag(group, 80, group.height / 2, 110, group.height / 2);
+                assertEq(Notifications.activateCalls, 0, "collapsed partial right drag must not activate");
+                assertEq(Notifications.discardCalls, 0, "collapsed partial right drag must not dismiss");
+
+                // 1d. Collapsed NotificationGroup: vertical drag (+30px) does NOT activate
+                Notifications.resetCounters();
+                drag(group, 80, 10, 80, 40);
+                assertEq(Notifications.activateCalls, 0, "collapsed vertical drag must not activate");
+
+                // 1e. Collapsed NotificationGroup: drag +90px out and back to start does NOT activate or dismiss
+                Notifications.resetCounters();
+                drag(group, 80, group.height / 2, 80, group.height / 2, 170, group.height / 2);
+                assertEq(Notifications.activateCalls, 0, "collapsed out-and-back drag must not activate");
+                assertEq(Notifications.discardCalls, 0, "collapsed out-and-back drag must not dismiss");
+
+                // 1f. Collapsed NotificationGroup: dismiss drag (+120px right) does NOT activate (and dismisses)
+                Notifications.resetCounters();
+                drag(group, 60, group.height / 2, 180, group.height / 2);
+                assertEq(Notifications.activateCalls, 0, "collapsed right dismiss drag must not activate");
+                tc.wait(450);
+                assertEq(Notifications.discardCalls, 1, "collapsed right dismiss drag should dismiss");
+
+                // 1g. Collapsed NotificationGroup: dismiss drag (-120px left) does NOT activate
+                Notifications.resetCounters();
+                drag(group, 260, group.height / 2, 140, group.height / 2);
+                assertEq(Notifications.activateCalls, 0, "collapsed left dismiss drag must not activate");
+                tc.wait(450);
+
+                // 2. Expanded NotificationGroup & NotificationItem (fresh non-dismissed group)
+                const expGroup = expandedListView.itemAtIndex(0);
+                assertTrue(!!expGroup, "Expanded NotificationGroup delegate missing");
+                expGroup.expanded = true;
+                tc.wait(250);
+                const notifItem = findFirstNotificationItem(expGroup);
+                assertTrue(!!notifItem, "Expanded NotificationItem missing");
+
+                // 2a. Drag on expanded group header must NOT activate
+                Notifications.resetCounters();
+                drag(expGroup, 80, 18, 130, 18);
+                assertEq(Notifications.activateCalls, 0, "expanded group header drag must not activate");
+
+                // 2b. Click on expanded NotificationItem activates once (summary row, clear of action buttons)
+                Notifications.resetCounters();
+                tc.mouseClick(notifItem, 80, 12, Qt.LeftButton);
+                assertEq(Notifications.activateCalls, 1, "expanded item click should activate once");
+
+                // 2c. Drag on RichText link inside expanded NotificationItem must NOT trigger linkActivated
+                const richLink = findFirstTextWithLink(notifItem);
+                assertTrue(!!richLink, "RichText link in expanded NotificationItem missing");
+                if (richLink) {
+                    Notifications.resetCounters();
+                    drag(richLink, 10, 8, 90, 8);
+                    assertEq(Notifications.intentCalls, 0, "dragging RichText link in NotificationItem must not activate link");
+                }
+
+                // 2d. Partial & dismiss drags on expanded NotificationItem must NOT activate
+                Notifications.resetCounters();
+                drag(notifItem, 80, 8, 110, 8);
+                assertEq(Notifications.activateCalls, 0, "expanded item partial drag must not activate");
+
+                Notifications.resetCounters();
+                drag(notifItem, 60, 8, 180, 8);
+                assertEq(Notifications.activateCalls, 0, "expanded item dismiss drag must not activate");
+                tc.wait(450);
+
+                // 3. NotificationActionButton & NotificationCodeButton
+                Notifications.resetCounters();
+                drag(actionBtn, 10, actionBtn.height / 2, actionBtn.width - 10, actionBtn.height / 2);
+                assertEq(Notifications.activateCalls, 0, "dragging NotificationActionButton must not click");
+                tc.mouseClick(actionBtn, actionBtn.width / 2, actionBtn.height / 2, Qt.LeftButton);
+                assertEq(Notifications.activateCalls, 1, "clicking NotificationActionButton should click");
+
+                Notifications.resetCounters();
+                drag(codeBtn, 10, codeBtn.height / 2, codeBtn.width - 10, codeBtn.height / 2);
+                assertEq(Notifications.insertCodeCalls, 0, "dragging NotificationCodeButton must not insert code");
+                tc.mouseClick(codeBtn, codeBtn.width / 2, codeBtn.height / 2, Qt.LeftButton);
+                assertEq(Notifications.insertCodeCalls, 1, "clicking NotificationCodeButton should insert code");
+
+                // 4. WSingleNotification & WNotificationGroup (left, right, vertical drag vs click)
+                Notifications.resetCounters();
+                drag(wSingle, 220, 40, 100, 40);
+                assertEq(Notifications.activateCalls, 0, "WSingleNotification left drag must not activate");
+                drag(wSingle, 100, 40, 140, 40);
+                assertEq(Notifications.activateCalls, 0, "WSingleNotification right partial drag must not activate");
+                drag(wSingle, 100, 20, 100, 50);
+                assertEq(Notifications.activateCalls, 0, "WSingleNotification vertical drag must not activate");
+                tc.wait(250);
+                tc.mouseClick(wSingle, 80, 12, Qt.LeftButton);
+                assertEq(Notifications.activateCalls, 1, "WSingleNotification pure click should activate once");
+
+                Notifications.resetCounters();
+                drag(wGroup, 220, 20, 100, 20);
+                assertEq(Notifications.activateCalls, 0, "WNotificationGroup left drag must not activate");
+                drag(wGroup, 100, 20, 140, 20);
+                assertEq(Notifications.activateCalls, 0, "WNotificationGroup right partial drag must not activate");
+                drag(wGroup, 100, 10, 100, 40);
+                assertEq(Notifications.activateCalls, 0, "WNotificationGroup vertical drag must not activate");
+                tc.wait(250);
+                tc.mouseClick(wGroup, 80, 20, Qt.LeftButton);
+                assertEq(Notifications.activateCalls, 1, "WNotificationGroup pure click should activate once");
+
+                // 4b. RichText link drag inside WSingleNotification must NOT activate link
+                const wLink = findFirstTextWithLink(wSingle);
+                assertTrue(!!wLink, "RichText link in WSingleNotification missing");
+                if (wLink) {
+                    Notifications.resetCounters();
+                    drag(wLink, 10, 8, 90, 8);
+                    assertEq(Notifications.intentCalls, 0, "dragging RichText link in WSingleNotification must not activate link");
+                }
+
+                if (win.testFailure.length > 0) {
+                    console.warn("NOTIF_DRAG_FAIL: " + win.testFailure);
+                } else {
+                    console.warn("NOTIF_DRAG_OK");
+                }
+            }
+        }
+    }
+}
+""")
+        env = os.environ.copy()
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        env["QS_NO_RELOAD_POPUP"] = "1"
+        res = subprocess.run(
+            ["/usr/bin/quickshell", "-p", str(t / "shell.qml")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=25,
+        )
+        output = res.stdout + res.stderr
+        assert res.returncode == 0, f"quickshell failed (rc={res.returncode}):\n{output}"
+        assert "NOTIF_DRAG_FAIL" not in output, output
+        assert "NOTIF_DRAG_OK" in output, output
+        assert "FAIL!" not in output, output
+
+
 def test_wayland_virtual_pointer_click_e2e():
     """Exercise real Wayland pointer clicks on NotificationPopup & NotificationListView with real wtype, wl-paste, and TaskbarApps."""
     import json
@@ -929,15 +1297,31 @@ try:
         ptr.button(now + 30, 0x110, 1); ptr.frame(); d.roundtrip(); time.sleep(0.03)
         ptr.button(now + 60, 0x110, 0); ptr.frame(); d.roundtrip()
 
+    def drag(x1, y1, x2, y2, steps=5):
+        now = int(time.monotonic() * 1000) & 0xFFFFFFFF
+        ptr.motion_absolute(now, int(x1), int(y1), 1920, 1080); ptr.frame(); d.roundtrip(); time.sleep(0.03)
+        ptr.button(now + 20, 0x110, 1); ptr.frame(); d.roundtrip(); time.sleep(0.03)
+        for s in range(1, steps + 1):
+            ix = x1 + (x2 - x1) * s / steps
+            iy = y1 + (y2 - y1) * s / steps
+            ptr.motion_absolute(now + 20 + s * 15, int(ix), int(iy), 1920, 1080); ptr.frame(); d.roundtrip(); time.sleep(0.02)
+        ptr.button(now + 20 + (steps + 1) * 15, 0x110, 0); ptr.frame(); d.roundtrip()
+
     def ipc(*a):
         return subprocess.check_output(["/usr/bin/quickshell", "ipc", "--any-display", "-p", "{t / 'driver.qml'}", "call", "testProbe", *a], text=True).strip()
 
-    # 1. Click Gmail card in Notification Center -> launches default mail client
+    # 1a. Drag (< 70px dismiss threshold) across Gmail card in Notification Center -> must NOT launch mail client
     ipc("setCenterOpen", "true"); time.sleep(0.25)
     st = json.loads(ipc("dumpState"))
     gm = next(i for i in st["items"] if i["appName"] == "Gmail")
-    click(30 + gm["x"] + gm["w"]/2, 30 + gm["y"] + gm["h"]/2); time.sleep(0.4)
-    launches = [json.loads(l) for l in Path("{launched_log}").read_text().splitlines()]
+    gx, gy = 30 + gm["x"] + gm["w"]/2, 30 + gm["y"] + gm["h"]/2
+    drag(gx - 20, gy, gx + 20, gy); time.sleep(0.35)
+    log_path = Path("{launched_log}")
+    assert not log_path.exists() or log_path.read_text().strip() == "", "Drag unexpectedly launched app: " + log_path.read_text()
+
+    # 1b. Click Gmail card in Notification Center -> launches default mail client
+    click(gx, gy); time.sleep(0.4)
+    launches = [json.loads(l) for l in log_path.read_text().splitlines()]
     assert any("quickmail" in " ".join(l["argv"]).lower() for l in launches), launches
 
     # 2. Focus OTP TextInput, send live OTP popup, click [Insert code] pill button on top-right popup

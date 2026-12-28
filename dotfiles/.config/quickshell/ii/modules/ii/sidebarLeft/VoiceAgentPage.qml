@@ -2858,6 +2858,21 @@ FocusScope {
                             rightPadding: 4
                             enabled: !QuickAgent.running
 
+                            onActiveFocusChanged: {
+                                if (!activeFocus && QuickAgent.liveVoiceActive)
+                                    QuickAgent.liveInputRequested = false;
+                            }
+
+                            TapHandler {
+                                onPressedChanged: {
+                                    if (pressed) {
+                                        if (QuickAgent.liveVoiceActive)
+                                            QuickAgent.liveInputRequested = true;
+                                        Qt.callLater(() => promptInput.forceActiveFocus());
+                                    }
+                                }
+                            }
+
                             Keys.onReturnPressed: event => {
                                 if (event.modifiers & Qt.ShiftModifier) {
                                     event.accepted = false;

@@ -60,8 +60,31 @@ MouseArea {
     implicitHeight: contentItem.implicitHeight
     implicitWidth: contentItem.implicitWidth
 
+    property real _pressX: 0
+    property real _pressY: 0
+    property bool _wasDragged: false
+
+    onPressed: mouse => {
+        if (mouse.button === Qt.LeftButton) {
+            root._pressX = mouse.x;
+            root._pressY = mouse.y;
+            root._wasDragged = false;
+        }
+    }
+
+    onPositionChanged: mouse => {
+        if (root.pressed && (mouse.buttons & Qt.LeftButton)
+            && Math.hypot(mouse.x - root._pressX, mouse.y - root._pressY) >= Qt.styleHints.startDragDistance) {
+            root._wasDragged = true;
+        }
+    }
+
+    onCanceled: () => {
+        root._wasDragged = true;
+    }
+
     onClicked: mouse => {
-        if (mouse.button === Qt.LeftButton)
+        if (mouse.button === Qt.LeftButton && !root._wasDragged)
             root.handleLeftClick();
     }
 
@@ -75,8 +98,10 @@ MouseArea {
         target: contentItem
         minimumX: 0
         onActiveChanged: {
-            if (drag.active)
+            if (drag.active) {
+                root._wasDragged = true;
                 return;
+            }
             if (contentItem.x > root.dragDismissThreshold) {
                 root.dismiss();
             } else {
@@ -256,6 +281,8 @@ MouseArea {
     }
 
     component BodyText: WText {
+        id: bodyTextItem
+        property bool _linkDragged: false
         Layout.fillWidth: true
         Layout.fillHeight: true
         elide: Text.ElideRight
@@ -270,7 +297,24 @@ MouseArea {
         }
         color: Looks.colors.subfg
         textFormat: root.expanded ? Text.RichText : Text.StyledText
+        PointHandler {
+            acceptedButtons: Qt.LeftButton
+            onActiveChanged: {
+                if (active)
+                    bodyTextItem._linkDragged = false;
+            }
+            onPointChanged: {
+                if (active && Math.hypot(
+                    point.position.x - point.pressPosition.x,
+                    point.position.y - point.pressPosition.y
+                ) >= Qt.styleHints.startDragDistance) {
+                    bodyTextItem._linkDragged = true;
+                }
+            }
+        }
         onLinkActivated: link => {
+            if (bodyTextItem._linkDragged)
+                return;
             Notifications.notifyActivationIntent(3);
             Notifications.dismissNotificationSurfaces(false);
             Qt.openUrlExternally(link);

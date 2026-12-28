@@ -804,6 +804,14 @@ ContentPage {
                 enabled: root.settingsHost !== null
                 onClicked: root.navigate("accounts")
             }
+
+            RippleButtonWithIcon {
+                Layout.fillWidth: true
+                materialIcon: "insights"
+                mainText: Translation.tr("Usage & feature insights")
+                enabled: root.settingsHost !== null
+                onClicked: root.navigate("usage")
+            }
         }
     }
 }

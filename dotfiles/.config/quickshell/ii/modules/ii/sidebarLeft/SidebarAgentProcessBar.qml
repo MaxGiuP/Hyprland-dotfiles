@@ -59,11 +59,19 @@ Rectangle {
     }
 
     property real pulsePhase: 1.0
-    SequentialAnimation on pulsePhase {
+    Timer {
+        property real phase: 0.0
+        interval: 125
+        repeat: true
         running: root.panelActive && root.workingAgents > 0 && !Appearance.reduceMotion
-        loops: Animation.Infinite
-        NumberAnimation { from: 1.0; to: 0.35; duration: 760; easing.type: Easing.InOutSine }
-        NumberAnimation { from: 0.35; to: 1.0; duration: 760; easing.type: Easing.InOutSine }
+        onRunningChanged: {
+            phase = 0.0
+            if (!running) root.pulsePhase = 1.0
+        }
+        onTriggered: {
+            phase = (phase + (2.0 * Math.PI * interval / 1520.0)) % (2.0 * Math.PI)
+            root.pulsePhase = 0.675 + 0.325 * Math.cos(phase)
+        }
     }
 
     ColumnLayout {
@@ -190,7 +198,7 @@ Rectangle {
                                 ? `${Translation.tr("Nearly done")} · ${AgentProcessMonitor.formatDuration(root.leadElapsedSec)}`
                                 : `${Math.round(root.leadProgress * 100)}% · ${AgentProcessMonitor.formatDuration(root.leadElapsedSec)}`
                             font.family: Appearance.font.family.monospace
-                            font.pixelSize: Math.round(14 * Appearance.accessibilityTextScale)
+                            font.pixelSize: Math.round(14 * (Appearance.accessibilityTextScale ?? 1))
                             font.weight: Font.DemiBold
                             color: root.nearlyDoneCount > 0
                                 ? root.colOnEmeraldContainer

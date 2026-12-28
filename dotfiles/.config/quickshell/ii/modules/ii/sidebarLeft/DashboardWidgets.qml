@@ -25,7 +25,7 @@ ColumnLayout {
             source: ({weather:"SidebarWeatherCard.qml",news:"SidebarNewsCard.qml",markets:"SidebarMarketsCard.qml"})[modelData]
             onLoaded: {
                 item.panelActive = Qt.binding(() => root.panelActive);
-                if (modelData === "news") item.showAll.connect(root.showNews);
+                if (modelData === "news" && item.showAll) item.showAll.connect(root.showNews);
             }
         }
     }

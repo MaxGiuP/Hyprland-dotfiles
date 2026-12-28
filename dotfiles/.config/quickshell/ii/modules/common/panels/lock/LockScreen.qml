@@ -19,6 +19,23 @@ Scope {
     property bool sessionLockActive: false
     property bool releaseInProgress: false
     property bool startupInitialized: false
+    property double lockedActivityMs: 0
+    property double lastTickWallMs: 0
+    property bool dpmsSentForCurrentIdle: false
+
+    function updateRemainingSleep() {
+        const totalMs = IdleLockConfig.sleepAfterLockedMinutes() * 60000;
+        const elapsedMs = root.lockedActivityMs > 0 ? Math.max(0, Date.now() - root.lockedActivityMs) : 0;
+        lockContext.remainingSleepMinutes = Math.max(1, Math.ceil(Math.max(0, totalMs - elapsedMs) / 60000));
+    }
+
+    function noteLockActivity() {
+        const now = Date.now();
+        root.lockedActivityMs = now;
+        root.lastTickWallMs = now;
+        root.dpmsSentForCurrentIdle = false;
+        root.updateRemainingSleep();
+    }
 
     LockRecovery {
         id: lockRecovery
@@ -175,6 +192,8 @@ Scope {
         GlobalStates.screenLockHideBar = false;
         // Clear recovery state only after the authenticated release completes.
         lockRecovery.setLocked(false);
+        Idle.toggleLockSleepInhibit(false);
+        root.dpmsSentForCurrentIdle = false;
         if (alsoInhibitIdle) {
             lockContext.alsoInhibitIdle = false;
             Idle.toggleInhibit(true);
@@ -242,12 +261,15 @@ Scope {
 
     LockContext {
         id: lockContext
+        onUserActivity: root.noteLockActivity()
 
         Connections {
             target: GlobalStates
             function onScreenLockedChanged() {
                 if (GlobalStates.screenLocked) {
                     lockRecovery.setLocked(true);
+                    Idle.toggleLockSleepInhibit(false);
+                    root.noteLockActivity();
                     root.releaseInProgress = false;
                     root.lockContentActive = true;
                     root.sessionLockActive = true;
@@ -259,6 +281,8 @@ Scope {
                     lockContext.tryFingerUnlock();
                     root.startLockBlurIntro();
                 } else {
+                    Idle.toggleLockSleepInhibit(false);
+                    root.dpmsSentForCurrentIdle = false;
                     root.releaseInProgress = false;
                     root.lockContentActive = false;
                     root.sessionLockActive = false;
@@ -294,6 +318,65 @@ Scope {
         interval: root.unlockReleaseDelayMs
         repeat: false
         onTriggered: root.releaseLock()
+    }
+
+    Timer {
+        id: lockedIdleTimer
+        interval: 5000
+        repeat: true
+        running: GlobalStates.screenLocked && root.sessionLockActive && !root.releaseInProgress
+        onTriggered: {
+            const now = Date.now();
+            // Detect wake from suspend / wall-clock jump and start a fresh post-lock window
+            if (root.lastTickWallMs > 0 && (now - root.lastTickWallMs) > 20000) {
+                root.noteLockActivity();
+                return;
+            }
+            root.lastTickWallMs = now;
+            const elapsedMs = Math.max(0, now - root.lockedActivityMs);
+            root.updateRemainingSleep();
+
+            if (!sessionLock.secure)
+                return;
+
+            if (IdleLockConfig.displayOffWhenLockedEnabled()
+                && !root.dpmsSentForCurrentIdle
+                && elapsedMs >= IdleLockConfig.displayOffLockedMinutes() * 60000) {
+                root.dpmsSentForCurrentIdle = true;
+                Quickshell.execDetached(["hyprctl", "dispatch", "dpms", "off"]);
+            }
+
+            if (IdleLockConfig.sleepWhenLockedEnabled()
+                && !Idle.lockSleepInhibit
+                && elapsedMs >= IdleLockConfig.sleepAfterLockedMinutes() * 60000) {
+                root.noteLockActivity();
+                Session.suspend();
+            }
+        }
+    }
+
+    Connections {
+        target: Idle
+        function onLockSleepInhibitChanged() {
+            if (!Idle.lockSleepInhibit && GlobalStates.screenLocked)
+                root.noteLockActivity();
+        }
+    }
+
+    Connections {
+        target: Config.options.lock
+        function onSleepAfterLockedTimeoutChanged() {
+            root.updateRemainingSleep();
+        }
+        function onSleepWhenLockedChanged() {
+            root.updateRemainingSleep();
+        }
+        function onDisplayOffTimeoutChanged() {
+            root.dpmsSentForCurrentIdle = false;
+        }
+        function onDisplayOffWhenLockedChanged() {
+            root.dpmsSentForCurrentIdle = false;
+        }
     }
 
     WlSessionLock {
@@ -345,6 +428,8 @@ Scope {
             || root.sessionLockActive
             || root.releaseInProgress
         readonly property bool idleInhibited: Idle.inhibit
+        readonly property bool autoLockEnabled: IdleLockConfig.autoLockEnabled()
+        readonly property bool lockSleepInhibited: Idle.lockSleepInhibit || !IdleLockConfig.sleepWhenLockedEnabled()
         readonly property bool secure: sessionLock.secure
 
         function status() {
@@ -364,10 +449,15 @@ Scope {
             Idle.toggleInhibit(inhibited);
         }
 
+        function setLockSleepInhibited(inhibited: bool): void {
+            Idle.toggleLockSleepInhibit(inhibited);
+        }
+
         function activate(): void {
             root.lock();
         }
         function focus(): void {
+            root.noteLockActivity();
             lockContext.shouldReFocus();
         }
     }

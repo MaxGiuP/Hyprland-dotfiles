@@ -50,15 +50,15 @@ hl.config({
         },
     },
     dwindle = {
-        preserve_split = false,
-        smart_split = true,
+        preserve_split = true,
+        smart_split = false,
         smart_resizing = true,
         force_split = 0,
-        use_active_for_splits = false,
+        use_active_for_splits = true,
         precise_mouse_move = false,
     },
     decoration = {
-        rounding_power = 2.4,
+        rounding_power = 2.6,
         rounding = 18,
         blur = {
             enabled = true,
@@ -67,29 +67,45 @@ hl.config({
             new_optimizations = true,
             size = 7,
             passes = 3,
-            brightness = 1,
-            noise = 0.05,
-            contrast = 0.89,
-            vibrancy = 0.5,
-            vibrancy_darkness = 0.5,
-            popups = false,
+            brightness = 1.0,
+            noise = 0.018,
+            contrast = 0.93,
+            vibrancy = 0.28,
+            vibrancy_darkness = 0.22,
+            popups = true,
             popups_ignorealpha = 0.6,
             input_methods = true,
             input_methods_ignorealpha = 0.8,
         },
         shadow = {
             enabled = true,
-            range = 50,
-            offset = {0, 4},
-            render_power = 4,
-            color = "rgba(00000027)",
+            range = 24,
+            offset = {0, 3},
+            render_power = 3,
+            color = "rgba(00000034)",
+            color_inactive = "rgba(0000001c)",
         },
         dim_inactive = true,
-        dim_strength = 0.05,
-        dim_special = 0.07,
+        dim_strength = 0.045,
+        dim_special = 0.16,
+    },
+    group = {
+        groupbar = {
+            font_family = "Google Sans Flex",
+            font_size = 11,
+            font_weight_active = 600,
+            font_weight_inactive = 450,
+            height = 22,
+            indicator_height = 3,
+            rounding = 8,
+            rounding_power = 2.6,
+            gaps_in = 4,
+            gaps_out = 4,
+        },
     },
     animations = {
         enabled = true,
+        workspace_wraparound = true,
     },
     input = {
         kb_layout = "it,de",
@@ -139,29 +155,39 @@ hl.config({
     },
 })
 
+hl.curve("caelestiaSpring", { type = "bezier", points = { {0.05, 0.88}, {0.10, 1.03} } })
+hl.curve("caelestiaMove", { type = "bezier", points = { {0.08, 0.92}, {0.14, 1.02} } })
+hl.curve("caelestiaDecel", { type = "bezier", points = { {0.05, 0.82}, {0.08, 1.00} } })
 hl.curve("expressiveFastSpatial", { type = "bezier", points = { {0.42, 1.67}, {0.21, 0.90} } })
 hl.curve("expressiveSlowSpatial", { type = "bezier", points = { {0.39, 1.29}, {0.35, 0.98} } })
 hl.curve("expressiveDefaultSpatial", { type = "bezier", points = { {0.38, 1.21}, {0.22, 1.00} } })
-hl.curve("emphasizedDecel", { type = "bezier", points = { {0.05, 0.7}, {0.1, 1} } })
-hl.curve("emphasizedAccel", { type = "bezier", points = { {0.3, 0}, {0.8, 0.15} } })
-hl.curve("standardDecel", { type = "bezier", points = { {0, 0}, {0, 1} } })
-hl.curve("menu_decel", { type = "bezier", points = { {0.1, 1}, {0, 1} } })
-hl.curve("menu_accel", { type = "bezier", points = { {0.52, 0.03}, {0.72, 0.08} } })
-hl.curve("stall", { type = "bezier", points = { {1, -0.1}, {0.7, 0.85} } })
+hl.curve("emphasizedDecel", { type = "bezier", points = { {0.05, 0.70}, {0.10, 1.00} } })
+hl.curve("emphasizedAccel", { type = "bezier", points = { {0.30, 0.00}, {0.80, 0.15} } })
+hl.curve("standardDecel", { type = "bezier", points = { {0.00, 0.00}, {0.00, 1.00} } })
+hl.curve("menu_decel", { type = "bezier", points = { {0.10, 1.00}, {0.00, 1.00} } })
+hl.curve("menu_accel", { type = "bezier", points = { {0.38, 0.04}, {0.85, 0.12} } })
 
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 3, bezier = "emphasizedDecel", style = "popin 80%" })
-hl.animation({ leaf = "fadeIn", enabled = true, speed = 3, bezier = "emphasizedDecel" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 2, bezier = "emphasizedDecel", style = "popin 90%" })
-hl.animation({ leaf = "fadeOut", enabled = true, speed = 2, bezier = "emphasizedDecel" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 3, bezier = "emphasizedDecel", style = "slide" })
-hl.animation({ leaf = "border", enabled = true, speed = 10, bezier = "emphasizedDecel" })
-hl.animation({ leaf = "layersIn", enabled = true, speed = 2.7, bezier = "emphasizedDecel", style = "popin 93%" })
-hl.animation({ leaf = "layersOut", enabled = true, speed = 2.4, bezier = "menu_accel", style = "popin 94%" })
-hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 0.5, bezier = "menu_decel" })
-hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 2.7, bezier = "stall" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 4.5, bezier = "menu_decel", style = "slide" })
-hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 2.8, bezier = "emphasizedDecel", style = "slidevert" })
-hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 1.2, bezier = "emphasizedAccel", style = "slidevert" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.1, bezier = "caelestiaSpring", style = "popin 82%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 2.0, bezier = "emphasizedAccel", style = "popin 88%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 2.9, bezier = "caelestiaMove", style = "slide" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.6, bezier = "emphasizedDecel" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.8, bezier = "emphasizedAccel" })
+hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.2, bezier = "standardDecel" })
+hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.2, bezier = "standardDecel" })
+hl.animation({ leaf = "fadeShadow", enabled = true, speed = 2.2, bezier = "standardDecel" })
+hl.animation({ leaf = "fadePopupsIn", enabled = true, speed = 2.0, bezier = "menu_decel" })
+hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 1.5, bezier = "menu_accel" })
+hl.animation({ leaf = "border", enabled = true, speed = 2.5, bezier = "standardDecel" })
+hl.animation({ leaf = "layersIn", enabled = true, speed = 2.5, bezier = "menu_decel", style = "popin 94%" })
+hl.animation({ leaf = "layersOut", enabled = true, speed = 1.8, bezier = "menu_accel", style = "popin 95%" })
+hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 2.0, bezier = "menu_decel" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.6, bezier = "menu_accel" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 4.2, bezier = "menu_decel", style = "slide" })
+hl.animation({ leaf = "workspacesIn", enabled = true, speed = 4.2, bezier = "menu_decel", style = "slide" })
+hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.2, bezier = "menu_decel", style = "slide" })
+hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 2.8, bezier = "caelestiaDecel", style = "slidevert" })
+hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 2.0, bezier = "emphasizedAccel", style = "slidevert" })
+hl.animation({ leaf = "zoomFactor", enabled = true, speed = 2.8, bezier = "caelestiaDecel" })
 
 -- Saved desktop monitor positions and rotations are loaded by monitors.lua.
 hl.monitor({ output = "HDMI-A-2", mode = "preferred", position = "auto-right", scale = 1 })

@@ -141,6 +141,7 @@ PanelWindow {
             id: dragArea
             anchors.fill: parent
             hoverEnabled: true
+            dragThreshold: 0
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.CrossCursor
 

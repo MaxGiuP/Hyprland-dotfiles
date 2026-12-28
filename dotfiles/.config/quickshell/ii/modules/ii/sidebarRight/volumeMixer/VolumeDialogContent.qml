@@ -51,6 +51,63 @@ ColumnLayout {
         }
     }
 
+    RippleButton {
+        visible: root.isSink
+        Layout.fillWidth: true
+        implicitHeight: 38
+        buttonRadius: Appearance.rounding.small
+        colBackground: PipewireEqualizer.enabled
+            ? Appearance.colors.colSecondaryContainer
+            : Appearance.colors.colLayer1
+        colBackgroundHover: PipewireEqualizer.enabled
+            ? Appearance.colors.colSecondaryContainerHover
+            : Appearance.colors.colLayer1Hover
+        onClicked: GlobalStates.openSettingsPage("audio", 3)
+
+        contentItem: RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 8
+
+            MaterialSymbol {
+                text: "equalizer"
+                iconSize: 18
+                color: PipewireEqualizer.enabled
+                    ? Appearance.colors.colOnSecondaryContainer
+                    : Appearance.colors.colOnLayer1
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                text: Translation.tr("10-band equalizer")
+                font.pixelSize: Appearance.font.pixelSize.small
+                font.weight: Font.Medium
+                color: PipewireEqualizer.enabled
+                    ? Appearance.colors.colOnSecondaryContainer
+                    : Appearance.colors.colOnLayer1
+            }
+
+            StyledText {
+                text: PipewireEqualizer.enabled
+                    ? PipewireEqualizer.activePresetLabel
+                    : Translation.tr("Off")
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                color: PipewireEqualizer.enabled
+                    ? Appearance.colors.colOnSecondaryContainer
+                    : Appearance.m3colors.m3onSurfaceVariant
+            }
+
+            MaterialSymbol {
+                text: "chevron_right"
+                iconSize: 18
+                color: PipewireEqualizer.enabled
+                    ? Appearance.colors.colOnSecondaryContainer
+                    : Appearance.m3colors.m3onSurfaceVariant
+            }
+        }
+    }
+
     StyledComboBox {
         id: deviceSelector
         Layout.fillHeight: false

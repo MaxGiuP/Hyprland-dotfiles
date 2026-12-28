@@ -21,6 +21,7 @@ QtObject {
     readonly property int gaming: SettingsCatalog.indexOf("gaming")
     readonly property int services: SettingsCatalog.indexOf("services")
     readonly property int hyprland: SettingsCatalog.indexOf("hyprland")
+    readonly property int usage: SettingsCatalog.indexOf("usage")
 
     readonly property var entries: [
         { label: "Wi-Fi networks", page: root.connectivity, subTab: 0, sectionId: "networks", icon: "wifi" },
@@ -58,6 +59,8 @@ QtObject {
         { label: "Power profile", page: root.display, subTab: 2, icon: "energy_savings_leaf" },
         { label: "Battery health", page: root.display, subTab: 2, icon: "battery_android_full" },
         { label: "Automatic suspend on low battery", page: root.display, subTab: 2, icon: "bedtime" },
+        { label: "Inactivity, lock and sleep", page: root.display, subTab: 2, icon: "lock_clock", keywords: "auto-lock sleep suspend timeout idle locked Ruhezustand Sperren Inaktivität" },
+        { label: "Keep awake (coffee mode)", page: root.display, subTab: 2, icon: "coffee", keywords: "caffeine prevent lock stay on wach halten Kaffee" },
 
         { label: "Default output device", page: root.audio, subTab: 0, icon: "speaker" },
         { label: "Application audio streams", page: root.audio, subTab: 0, icon: "apps" },
@@ -158,6 +161,10 @@ QtObject {
         { label: "Removable drives mount and eject", page: SettingsCatalog.indexOf("system-tools"), subTab: 2, icon: "usb" },
         { label: "Timed quiet and screen-sharing privacy", page: SettingsCatalog.indexOf("focus-tools"), subTab: 0, icon: "notifications_paused" },
         { label: "Indexed filename and file content search", page: SettingsCatalog.indexOf("file-search"), subTab: 0, icon: "manage_search" },
-        { label: "Sidebar dashboard weather news and market widgets", page: SettingsCatalog.indexOf("sidebar-widgets"), subTab: 0, icon: "dashboard_customize" }
+        { label: "Sidebar dashboard weather news and market widgets", page: SettingsCatalog.indexOf("sidebar-widgets"), subTab: 0, icon: "dashboard_customize" },
+        { label: "Usage graphs and desktop analytics", page: root.usage, subTab: 0, icon: "insights" },
+        { label: "Workflow transition map", page: root.usage, subTab: 1, icon: "hub" },
+        { label: "Unused and ignored features prune audit", page: root.usage, subTab: 2, icon: "auto_delete" },
+        { label: "Shortcut coach and keybind usage", page: root.usage, subTab: 2, icon: "keyboard" }
     ]
 }

@@ -69,7 +69,7 @@ PopupWindow {
                 margins: root.padding
             }
 
-            color: Appearance.colors.colLayer0
+            color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
             radius: Appearance.rounding.windowRounding
             border.width: 1
             border.color: Appearance.colors.colLayer0Border

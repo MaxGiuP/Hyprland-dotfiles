@@ -161,7 +161,7 @@ Item {
         anchors.fill: parent
         implicitHeight: parent.height - Appearance.sizes.hyprlandGapsOut * 2
         implicitWidth: sidebarWidth - Appearance.sizes.hyprlandGapsOut * 2
-        color: Appearance.colors.colLayer0
+        color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
         border.width: 1
         border.color: Appearance.colors.colLayer0Border
         radius: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
@@ -322,16 +322,16 @@ Item {
             color: Idle.inhibit ? Appearance.colors.colPrimary : Appearance.m3colors.m3onSurfaceVariant
             wrapMode: Text.Wrap
             text: Idle.inhibit
-                ? Translation.tr("Automatic lock, display off and sleep paused")
-                : Translation.tr("Choose when inactivity locks the session and when the already-locked system goes to sleep.")
+                ? Translation.tr("Coffee mode active: automatic locking is paused and the system stays on.")
+                : Translation.tr("Choose when inactivity locks the session and how long after being locked the system goes to sleep.")
         }
 
         ConfigSpinBox {
             Layout.fillWidth: true
-            enabled: idleLockDialog.timeoutSettingsEnabled
+            enabled: Config.options.lock.autoLock && !Idle.inhibit
             icon: "timer"
-            text: Translation.tr("Lock after (min)")
-            value: Config.options.lock.timeout
+            text: Translation.tr("Lock after inactivity (min)")
+            value: IdleLockConfig.lockTimeoutMinutes()
             from: 1
             to: 240
             stepSize: 1
@@ -340,14 +340,14 @@ Item {
 
         ConfigSpinBox {
             Layout.fillWidth: true
-            enabled: idleLockDialog.timeoutSettingsEnabled
+            enabled: Config.options.lock.sleepWhenLocked
             icon: "bedtime"
-            text: Translation.tr("Sleep after (min)")
-            value: Config.options.lock.suspendTimeout
-            from: IdleLockConfig.lockTimeoutMinutes() + 5
-            to: 480
+            text: Translation.tr("Sleep after locked (min)")
+            value: IdleLockConfig.sleepAfterLockedMinutes()
+            from: 1
+            to: 240
             stepSize: 5
-            onValueChanged: IdleLockConfig.setSuspendTimeout(value)
+            onValueChanged: IdleLockConfig.setSleepAfterLockedTimeout(value)
         }
 
         WindowDialogButtonRow {

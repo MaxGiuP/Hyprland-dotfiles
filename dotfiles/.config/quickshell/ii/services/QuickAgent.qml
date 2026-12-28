@@ -41,7 +41,7 @@ Singleton {
     readonly property bool wakeWordEnabled: Persistent.ready ? (Persistent.states.ai.quickAgentWakeWord ?? true) : true
     readonly property bool voiceReplyEnabled: Persistent.ready ? (Persistent.states.ai.quickAgentVoiceReply ?? true) : true
     readonly property string liveVoiceName: Persistent.ready ? (Persistent.states.ai.quickAgentLiveVoice || "Aoede") : "Aoede"
-    readonly property string liveThinkingLevel: Persistent.ready ? (Persistent.states.ai.quickAgentLiveThinking || "minimal") : "minimal"
+    readonly property string liveThinkingLevel: Persistent.ready ? (Persistent.states.ai.quickAgentLiveThinking || "medium") : "medium"
     readonly property string liveSessionMode: Persistent.ready ? (Persistent.states.ai.quickAgentLiveMode || "assistant") : "assistant"
     readonly property string liveTranslateLang: Persistent.ready ? (Persistent.states.ai.quickAgentTranslateLang || "de") : "de"
     readonly property var liveVoiceOptions: ["Aoede", "Puck", "Kore", "Fenrir", "Charon", "Leda", "Orus", "Zephyr"]
@@ -66,6 +66,7 @@ Singleton {
     property bool geminiApiSaving: false
     property int _creditClaimPollRemaining: 0
     property bool liveScreenShare: false
+    property bool liveInputRequested: false
     property bool _pendingLiveConfigRestart: false
     property bool _pendingLiveEnd: false
     property string _pendingWakeRemainder: ""
@@ -481,7 +482,7 @@ Singleton {
             "--spawn-if-missing",
             "--voice", root.liveVoiceName || "Aoede",
             "--mode", root.liveSessionMode || "assistant",
-            "--thinking", root.liveThinkingLevel || "minimal",
+            "--thinking", root.liveThinkingLevel || "medium",
             "--target-lang", root.liveTranslateLang || "de"
         ];
         if (replaceDaemon) {
@@ -535,7 +536,7 @@ Singleton {
     }
 
     function setLiveThinkingLevel(level) {
-        const next = String(level || "minimal").trim().toLowerCase();
+        const next = String(level || "medium").trim().toLowerCase();
         if (!next || next === root.liveThinkingLevel)
             return;
         if (Persistent.ready) {
@@ -690,6 +691,7 @@ Singleton {
         }
         root.liveVoiceActive = true;
         root.liveMicMuted = false;
+        root.liveInputRequested = false;
         root.liveEngine = "gemini-4-live";
         root.geminiLiveConnecting = true;
         root.geminiLiveConnected = false;
@@ -720,6 +722,7 @@ Singleton {
         root._pendingLiveConfigRestart = false;
         root._pendingWakeRemainder = "";
         root.liveMicMuted = false;
+        root.liveInputRequested = false;
         root.geminiLiveConnecting = false;
         root.geminiLiveConnected = false;
         root.geminiLiveSpeaking = false;
@@ -1001,6 +1004,7 @@ Singleton {
         if (!text)
             return;
         if (attachImg.length === 0 && root.liveSessionMode !== "translate" && root.liveVoiceActive && root.liveEngine === "gemini-4-live" && geminiLiveProc.running) {
+            root.liveInputRequested = false;
             root._sendGeminiLiveCmd({ cmd: "send_text", text: text });
             return;
         }
@@ -1283,6 +1287,10 @@ Singleton {
                     }
                     if (ev.mode && Persistent.ready && Persistent.states.ai.quickAgentLiveMode !== String(ev.mode)) {
                         Persistent.states.ai.quickAgentLiveMode = String(ev.mode);
+                        needRestart = true;
+                    }
+                    if (ev.thinking && Persistent.ready && Persistent.states.ai.quickAgentLiveThinking !== String(ev.thinking)) {
+                        Persistent.states.ai.quickAgentLiveThinking = String(ev.thinking);
                         needRestart = true;
                     }
                     if (ev.screen_share !== undefined) {

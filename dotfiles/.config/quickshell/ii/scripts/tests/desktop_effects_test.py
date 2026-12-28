@@ -43,6 +43,14 @@ end
         self.assertIn('hl.config({general = {col = {active_border = "rgba(89b4fadd)"}}})', commands)
         self.assertFalse(any("exec bad" in command for command in commands))
 
+    def test_secondary_accent_builds_gradient_border(self):
+        module = self.load_module()
+        commands = module.build_commands("balanced", False, "#c3c6d6", "#c1c6dd")
+        self.assertIn('hl.config({general = {col = {active_border = {colors = {"rgba(c3c6d6ee)", "rgba(c1c6dd99)"}, angle = 45}}}})', commands)
+        bad = module.build_commands("balanced", False, "#c3c6d6", "#bad; exec oops")
+        self.assertIn('hl.config({general = {col = {active_border = "rgba(c3c6d6dd)"}}})', bad)
+        self.assertFalse(any("exec oops" in command for command in bad))
+
 
 if __name__ == "__main__":
     unittest.main()

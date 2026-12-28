@@ -23,6 +23,21 @@ import Linmax.NotificationActivation 1.0
  */
 Singleton {
 	id: root
+    signal outcomeRecorded(string appName, string outcome)
+
+    function emitOutcome(notif, outcome, terminal = true) {
+        if (!notif)
+            return;
+        if (terminal && notif.outcomeLogged)
+            return;
+        const label = String(notif.appName || notif.desktopEntry || "unknown").trim();
+        if (!label)
+            return;
+        if (terminal)
+            notif.outcomeLogged = true;
+        root.outcomeRecorded(label, outcome);
+    }
+
     component Notif: QtObject {
         id: wrapper
         required property int notificationId // Could just be `id` but it conflicts with the default prop in QtObject
@@ -87,6 +102,7 @@ Singleton {
         property bool isPhoneNotif: false
         property string deviceId: ""
         property string deviceName: ""
+        property bool outcomeLogged: false
 
         onNotificationChanged: {
             if (notification === null && root.getNotificationById(notificationId) === wrapper) {
@@ -263,6 +279,8 @@ Singleton {
                 root.timeoutNotification(older.notificationId);
         }
         // Transient messages still need to expire when suppressed.
+        if (notif.popup)
+            root.emitOutcome(notif, "shown", false);
         if (notif.popup || notif.isTransient)
             root.configurePopupTimeout(notif, interval);
         root.list = root.trimListToHistory([...root.list, notif]);
@@ -363,10 +381,13 @@ Singleton {
         notifObject.timeoutPaused = true;
         notifObject.timer = null;
 
-        if (notifObject.isTransient)
+        if (notifObject.isTransient) {
+            root.emitOutcome(notifObject, "expired", true);
             root.discardNotification(notificationId, true);
-        else
+        } else {
+            root.emitOutcome(notifObject, "expired", true);
             root.timeoutNotification(notificationId, false);
+        }
     }
     
     function appNameListForGroups(groups) {
@@ -562,9 +583,11 @@ Singleton {
     }
 
     function copyCode(id) {
-        const code = root.getNotificationById(id)?.verificationCode;
+        const notif = root.getNotificationById(id);
+        const code = notif?.verificationCode;
         if (!code || GlobalStates.screenLocked)
             return;
+        root.emitOutcome(notif, "activated", true);
         const job = copyProcess.createObject(root, {sourceId: id, payload: code});
         job.running = true;
     }
@@ -622,6 +645,7 @@ Singleton {
         const code = notif?.verificationCode ?? "";
         if (!code)
             return false;
+        root.emitOutcome(notif, "activated", true);
         return root.insertCodeWithText(code, id, notif);
     }
 
@@ -635,6 +659,8 @@ Singleton {
         const tracked = root.trackedNotificationById(id);
         if (index !== -1) {
             const removedNotif = root.list[index];
+            if (!expired)
+                root.emitOutcome(removedNotif, "dismissed", true);
             root.list.splice(index, 1);
             root.disposeNotificationWrapper(removedNotif);
             root.persistNotifications();
@@ -648,7 +674,10 @@ Singleton {
     }
 
     function discardAllNotifications() {
-        root.list.forEach(notif => root.disposeNotificationWrapper(notif));
+        root.list.forEach(notif => {
+            root.emitOutcome(notif, "dismissed", true);
+            root.disposeNotificationWrapper(notif);
+        });
         root.list = []
         triggerListChange()
         root.persistNotifications();
@@ -943,6 +972,7 @@ Singleton {
             return false;
         }
         if (!dismissOnly) {
+            root.emitOutcome(notif, "activated", true);
             root.scheduleActionWindowFallback(grantToken, notif, hadPanelSurface);
         }
         return true;
@@ -1389,8 +1419,10 @@ Singleton {
         //    triggering kdeconnectd's phone-only default intent.
         if (NotificationRouting.isKdeConnectNotification(notif)) {
             const kdeDestination = NotificationRouting.resolveSpecialDestination(notif);
-            if (kdeDestination && root.openSpecialDestination(kdeDestination, notif))
+            if (kdeDestination && root.openSpecialDestination(kdeDestination, notif)) {
+                root.emitOutcome(notif, "activated", true);
                 return true;
+            }
         }
 
         // 3. Live sender default action: restores the exact conversation,
@@ -1417,6 +1449,7 @@ Singleton {
                 root.consumePendingSurfaceDismissal(notification.id, false);
                 return false;
             }
+            root.emitOutcome(notif, "activated", true);
             root.scheduleActionWindowFallback(grantToken, notif, hadPanelSurface);
             return true;
         }
@@ -1426,6 +1459,7 @@ Singleton {
         //    timer, or folder.
         const specialDestination = NotificationRouting.resolveSpecialDestination(notif);
         if (specialDestination && root.openSpecialDestination(specialDestination, notif)) {
+            root.emitOutcome(notif, "activated", true);
             return true;
         }
 
@@ -1436,12 +1470,16 @@ Singleton {
             const hadPanelSurface = !root.isStandaloneSettingsApp
                 && (GlobalStates.sidebarRightOpen || GlobalStates.overlayOpen);
             root.dismissNotificationSurfaces(false);
-            return root.openNotificationSourceApp(id, hadPanelSurface);
+            const opened = root.openNotificationSourceApp(id, hadPanelSurface);
+            if (opened)
+                root.emitOutcome(notif, "activated", true);
+            return opened;
         }
 
         // 6. Fallback to embedded URLs or local file paths in the notification.
         const contentDestination = NotificationRouting.resolveContentDestination(notif);
         if (contentDestination && root.openContentDestination(contentDestination)) {
+            root.emitOutcome(notif, "activated", true);
             return true;
         }
 

@@ -31,9 +31,36 @@ T.AbstractButton {
     hoverEnabled: true
     Accessible.name: buttonText
     HoverHandler { cursorShape: Qt.PointingHandCursor }
-    ToolTip.visible: root.hovered && root.iconOnly && root.buttonText.length > 0
-    ToolTip.text: root.buttonText
-    ToolTip.delay: 450
+    ToolTip {
+        id: actionToolTip
+        objectName: "actionToolTip"
+        visible: root.hovered && root.iconOnly && root.buttonText.length > 0
+        delay: 350
+        padding: 0
+        margins: 6
+        x: Math.round((root.width - implicitWidth) / 2)
+        y: root.height + 6
+        implicitWidth: tipBg.implicitWidth
+        implicitHeight: tipBg.implicitHeight
+        background: Rectangle {
+            id: tipBg
+            implicitWidth: tipLabel.implicitWidth + 20
+            implicitHeight: tipLabel.implicitHeight + 10
+            radius: Appearance.rounding?.verysmall ?? 8
+            color: {
+                const c = Qt.color(Appearance.colors?.colTooltip ?? "#e2e2e9");
+                return Qt.rgba(c.r, c.g, c.b, 1);
+            }
+        }
+        contentItem: StyledText {
+            id: tipLabel
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: root.buttonText
+            font.pixelSize: Appearance.font?.pixelSize?.smaller ?? 12
+            color: Appearance.colors?.colOnTooltip ?? "#2e3036"
+        }
+    }
 
     background: Rectangle {
         radius: root.actionStyle === "row" ? 12 : Math.min(width, height) / 2

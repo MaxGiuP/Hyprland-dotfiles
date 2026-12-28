@@ -32,6 +32,14 @@ Variants {
         // Hide when fullscreen
         // Workspaces
         property HyprlandMonitor monitor: Hyprland.monitorFor(screenScope.modelData)
+        readonly property string screenName: screenScope.modelData?.name ?? monitor?.name ?? ""
+        readonly property bool sidebarLeftOpenOnMonitor: GlobalStates.sidebarLeftOpen
+            && !GlobalStates.sidebarLeftDetached
+            && screenName.length > 0
+            && (GlobalStates.pinnedSidebarLeftScreen || GlobalStates.sidebarLeftScreen) === screenName
+        readonly property bool sidebarRightOpenOnMonitor: GlobalStates.sidebarRightOpen
+            && screenName.length > 0
+            && GlobalStates.sidebarRightScreen === screenName
         readonly property var monitorData: HyprlandData.monitors.find(m => m.name === monitor?.name)
         readonly property string visibleSpecialWorkspace: `${monitorData?.specialWorkspace?.name ?? ""}`
         readonly property string activeWorkspaceName: `${monitorData?.activeWorkspace?.name ?? ""}`
@@ -397,7 +405,7 @@ Variants {
                         result = ((bgRoot.monitor.activeWorkspace?.id - lower) / range);
                     }
                     if (Config.options.background.parallax.enableSidebar) {
-                        result += (0.15 * GlobalStates.sidebarRightOpen - 0.15 * GlobalStates.sidebarLeftOpen);
+                        result += (0.15 * bgRoot.sidebarRightOpenOnMonitor - 0.15 * bgRoot.sidebarLeftOpenOnMonitor);
                     }
                     return result;
                 }

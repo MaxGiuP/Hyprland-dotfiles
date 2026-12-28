@@ -284,10 +284,18 @@ ContentPage {
             }
         }
 
+        ConfigSwitch {
+            buttonIcon: "lock_clock"
+            text: Translation.tr("Lock automatically after inactivity")
+            checked: Config.options.lock.autoLock
+            onClicked: IdleLockConfig.setAutoLockEnabled(!Config.options.lock.autoLock)
+        }
+
         ConfigSpinBox {
             icon: "timer"
-            text: Translation.tr("Auto-lock delay")
-            value: Config.options.lock.timeout
+            text: Translation.tr("Lock after inactivity (min)")
+            enabled: Config.options.lock.autoLock && !Idle.inhibit
+            value: IdleLockConfig.lockTimeoutMinutes()
             from: 1
             to: 240
             stepSize: 1
@@ -295,19 +303,27 @@ ContentPage {
                 IdleLockConfig.setLockTimeout(value);
             }
             StyledToolTip {
-                text: Translation.tr("Controls the idle lock timeout used by hypridle. Use Keep awake in the right sidebar to pause idle actions temporarily.")
+                text: Translation.tr("Controls the inactivity timeout before locking. Use the coffee cup (Keep awake) to pause automatic locking.")
             }
+        }
+
+        ConfigSwitch {
+            buttonIcon: "bedtime"
+            text: Translation.tr("Go to sleep after being locked")
+            checked: Config.options.lock.sleepWhenLocked
+            onClicked: IdleLockConfig.setSleepWhenLockedEnabled(!Config.options.lock.sleepWhenLocked)
         }
 
         ConfigSpinBox {
             icon: "bedtime"
-            text: Translation.tr("Automatic sleep delay")
-            value: Config.options.lock.suspendTimeout
-            from: IdleLockConfig.lockTimeoutMinutes() + 5
-            to: 480
+            text: Translation.tr("Sleep after being locked (min)")
+            enabled: Config.options.lock.sleepWhenLocked
+            value: IdleLockConfig.sleepAfterLockedMinutes()
+            from: 1
+            to: 240
             stepSize: 5
             onValueChanged: {
-                IdleLockConfig.setSuspendTimeout(value);
+                IdleLockConfig.setSleepAfterLockedTimeout(value);
             }
         }
 

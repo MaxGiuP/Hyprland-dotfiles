@@ -1,3 +1,4 @@
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -27,6 +28,7 @@ Scope { // Scope
     Loader {
         id: cheatsheetLoader
         active: false
+        onActiveChanged: GlobalStates.cheatsheetOpen = active
 
         sourceComponent: PanelWindow { // Window
             id: cheatsheetRoot

@@ -14,8 +14,10 @@ if [ -z "$QS_BIN" ]; then
     done
 fi
 
-# Only a positive coffee request may suppress an automatic lock.
-# A missing or unresponsive shell must never disable locking.
+# Only a positive coffee request or explicit auto-lock disable may suppress
+# automatic locking. A missing or unresponsive shell must never disable locking.
 [ -n "$QS_BIN" ] || exit 0
 inhibited="$(timeout 1s "$QS_BIN" -c "$QS_CONFIG" ipc prop get lock idleInhibited 2>/dev/null)" || exit 0
-[ "$inhibited" != "true" ]
+[ "$inhibited" != "true" ] || exit 1
+autolock="$(timeout 1s "$QS_BIN" -c "$QS_CONFIG" ipc prop get lock autoLockEnabled 2>/dev/null)" || exit 0
+[ "$autolock" != "false" ]

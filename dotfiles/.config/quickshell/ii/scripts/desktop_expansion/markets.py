@@ -81,9 +81,14 @@ def cached_quote(path, symbol):
     try:
         with path.open("rb") as stream:
             old = json.loads(stream.read(MAX_BYTES))
-        if (old["symbol"] == symbol and positive(old["price"]) and positive(old["quotedAt"])
-                and positive(old["fetchedAt"]) and old["series"][-1] == old["price"]):
-            return old
+        if old["symbol"] != symbol or not positive(old["price"]) or not positive(old["quotedAt"]) or not positive(old["fetchedAt"]):
+            return None
+        series = old.get("series")
+        if series is None:
+            old["series"] = [old["price"]]
+        elif not isinstance(series, list) or not series or series[-1] != old["price"]:
+            return None
+        return old
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
 

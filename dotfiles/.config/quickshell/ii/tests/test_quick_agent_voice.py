@@ -369,6 +369,7 @@ def test_execute_browser_action_scroll_down_releases_sidebar_and_uses_negative_w
         return True
 
     monkeypatch.setattr(qa_desktop, "_release_sidebar_focus", fake_release)
+    monkeypatch.setattr(qa_desktop, "_is_brave_bridge_ready", lambda: False)
     monkeypatch.setattr(qa_desktop, "resolve_browser_window", fake_resolve)
     monkeypatch.setattr(qa_desktop, "_hypr_dispatch", fake_dispatch)
     monkeypatch.setattr(qa_desktop, "_hypr_cursor_pos", lambda: (100, 300))  # Under open SidebarLeft
@@ -392,6 +393,130 @@ def test_execute_browser_action_scroll_down_releases_sidebar_and_uses_negative_w
     for args, sock in ydotool_calls:
         assert args == ["mousemove", "--wheel", "-x", "0", "-y", "-2"]
         assert sock == "/run/user/1000/.ydotool_socket"
+
+
+def test_tab_switching_fast_parser_and_fuzzy_matcher():
+    for phrase in ("change tab", "switch tabs", "switch tab", "next tab", "cycle tab"):
+        p = qa_desktop.parse_fast_plan(phrase)
+        assert p is not None and p["intent"] == "browser_action" and p["sub_action"] == "next_tab", phrase
+
+    assert qa_desktop.parse_fast_plan("first tab")["sub_action"] == "tab_1"
+    assert qa_desktop.parse_fast_plan("go to tab 2")["sub_action"] == "tab_2"
+    assert qa_desktop.parse_fast_plan("last tab")["sub_action"] == "tab_9"
+
+    p_close_yt = qa_desktop.parse_fast_plan("close the youtube tab")
+    assert p_close_yt is not None and p_close_yt["sub_action"] == "close_tab"
+    assert p_close_yt["tab_query"].lower() == "youtube"
+
+    p_open_gh = qa_desktop.parse_fast_plan("open github.com in a new tab")
+    assert p_open_gh is not None and p_open_gh["sub_action"] == "open_url_tab"
+    assert p_open_gh["tab_query"].lower() == "github.com"
+
+    p_lr = qa_desktop.parse_fast_plan("switch to the Lorena Rae tab")
+    assert p_lr is not None and p_lr["sub_action"] == "switch_tab"
+    assert p_lr["tab_query"].lower() == "lorena rae"
+
+    p_yt = qa_desktop.parse_fast_plan("go to the YouTube tab")
+    assert p_yt is not None and p_yt["sub_action"] == "switch_tab"
+    assert p_yt["tab_query"].lower() == "youtube"
+
+    lorena_title = "Lorena Rae Jones (@lorena) • Foto e video di Instagram - Brave"
+    assert qa_desktop._score_tab_match("Lauren and Ray", lorena_title) >= 0.65
+    assert qa_desktop._score_tab_match("Lauren and Rae", lorena_title) >= 0.65
+    assert qa_desktop._score_tab_match("Lauren and Ray", "Instagram - Brave") < 0.35
+
+
+def test_execute_browser_action_next_tab_and_switch_tab(monkeypatch):
+    tabs = [
+        "Instagram - Brave",
+        "GitHub - Brave",
+        "Lorena Rae Jones (@lorena) • Foto e video di Instagram - Brave",
+    ]
+    idx = {"i": 0}
+    ydotool_calls = []
+
+    def fake_resolve(hint=""):
+        return (
+            {
+                "address": "0xig2",
+                "class": "brave-browser",
+                "title": tabs[idx["i"]],
+                "workspace": {"id": 2},
+                "monitor": 1,
+                "at": [6, 51],
+                "size": [2548, 1383],
+                "mapped": True,
+                "hidden": False,
+            },
+            [
+                {"id": 1, "name": "DP-1", "x": 0, "y": 0, "width": 2560, "height": 1440, "transform": 0, "scale": 1, "focused": True, "activeWorkspace": {"id": 2}}
+            ],
+        )
+
+    def fake_clients():
+        return [
+            {
+                "address": "0xig2",
+                "class": "brave-browser",
+                "title": tabs[idx["i"]],
+                "workspace": {"id": 2},
+                "monitor": 1,
+                "mapped": True,
+                "hidden": False,
+            }
+        ]
+
+    def fake_ydo(args, env, timeout=2.0):
+        ydotool_calls.append(args)
+        if "109:1" in args:
+            idx["i"] = (idx["i"] + 1) % len(tabs)
+        elif "104:1" in args:
+            idx["i"] = (idx["i"] - 1) % len(tabs)
+        return True
+
+    monkeypatch.setattr(qa_desktop, "_release_sidebar_focus", lambda: {"sidebarLeftOpen": False})
+    monkeypatch.setattr(qa_desktop, "_is_brave_bridge_ready", lambda: False)
+    monkeypatch.setattr(qa_desktop, "resolve_browser_window", fake_resolve)
+    monkeypatch.setattr(qa_desktop, "_hypr_clients", fake_clients)
+    monkeypatch.setattr(qa_desktop, "_hypr_dispatch", lambda d, a="": True)
+    monkeypatch.setattr(qa_desktop, "_hypr_cursor_pos", lambda: (1000, 700))
+    monkeypatch.setattr(qa_desktop, "_ydotool_env", lambda: {"YDOTOOL_SOCKET": "/run/user/1000/.ydotool_socket"})
+    monkeypatch.setattr(qa_desktop, "_run_ydotool", fake_ydo)
+    monkeypatch.setattr(qa_desktop.time, "sleep", lambda _s: None)
+
+    # 1. next_tab uses -d 15 and Ctrl+PageDown (29, 109)
+    res_next = qa_desktop.execute_browser_action("next_tab")
+    assert res_next["ok"] is True
+    assert idx["i"] == 1
+    assert ydotool_calls[0] == ["key", "-d", "15", "29:1", "109:1", "109:0", "29:0"]
+    assert "GitHub" in res_next["summary"]
+
+    # 2. switch_tab with fuzzy phonetic voice query finds Lorena Rae tab
+    idx["i"] = 0
+    res_sw = qa_desktop.execute_browser_action("switch_tab", tab_query="Lauren and Ray")
+    assert res_sw["ok"] is True
+    assert res_sw["handled"] is True
+    assert idx["i"] == 2
+    assert "Lorena Rae" in res_sw["window_title"]
+
+    # 3. switch_tab handles two adjacent tabs sharing identical titles (e.g. two Instagram tabs)
+    tabs[:] = [
+        "Lorena Rae Jones (@lorena) • Foto e video di Instagram - Brave",
+        "Instagram - Brave",
+        "Instagram - Brave",
+    ]
+    idx["i"] = 1
+    res_dup = qa_desktop.execute_browser_action("switch_tab", tab_query="Lauren and Ray")
+    assert res_dup["ok"] is True
+    assert idx["i"] == 0
+    assert "Lorena Rae" in res_dup["window_title"]
+
+    # 4. switch_tab handles premature duplicate-title wrap (start on tab 2 of [Lorena, IG, IG])
+    idx["i"] = 2
+    res_wrap = qa_desktop.execute_browser_action("switch_tab", tab_query="Lauren and Ray")
+    assert res_wrap["ok"] is True
+    assert idx["i"] == 0
+    assert "Lorena Rae" in res_wrap["window_title"]
 
 
 def test_preprocess_audio_normalizes_quiet_speech_and_preserves_silence():

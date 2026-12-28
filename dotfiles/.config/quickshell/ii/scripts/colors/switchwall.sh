@@ -119,15 +119,21 @@ post_process() {
     if command -v hyprctl >/dev/null 2>&1 \
             && command -v jq >/dev/null 2>&1 \
             && [ -f "$STATE_DIR/user/generated/colors.json" ]; then
-        local active_border inactive_border background
+        local active_border inactive_border background tertiary border_expr
         active_border=$(jq -r '.primary // .outline // empty' "$STATE_DIR/user/generated/colors.json")
+        tertiary=$(jq -r '.tertiary // .primary // empty' "$STATE_DIR/user/generated/colors.json")
         inactive_border=$(jq -r '.outline_variant // empty' "$STATE_DIR/user/generated/colors.json")
         background=$(jq -r '.background // empty' "$STATE_DIR/user/generated/colors.json")
         if [[ "$active_border" =~ ^#[A-Fa-f0-9]{6}$ \
                 && "$inactive_border" =~ ^#[A-Fa-f0-9]{6}$ \
                 && "$background" =~ ^#[A-Fa-f0-9]{6}$ ]]; then
+            if [[ "$tertiary" =~ ^#[A-Fa-f0-9]{6}$ ]]; then
+                border_expr="{colors={\"rgba(${active_border#\#}ee)\",\"rgba(${tertiary#\#}99)\"},angle=45}"
+            else
+                border_expr="\"rgba(${active_border#\#}dd)\""
+            fi
             hyprctl eval \
-                "hl.config({general={col={active_border=\"rgba(${active_border#\#}dd)\",inactive_border=\"rgba(${inactive_border#\#}55)\"}},misc={background_color=\"rgba(${background#\#}FF)\"}})" \
+                "hl.config({general={col={active_border=${border_expr},inactive_border=\"rgba(${inactive_border#\#}44)\"}},misc={background_color=\"rgba(${background#\#}FF)\"}})" \
                 >/dev/null 2>&1 || true
         fi
     fi

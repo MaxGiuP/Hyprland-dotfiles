@@ -104,6 +104,8 @@ Item { // Notification item area
 
         onClicked: (mouse) => {
             if (mouse.button === Qt.LeftButton) {
+                if (dragManager.wasDragged)
+                    return;
                 root.handleLeftClick();
             }
             if (mouse.button === Qt.MiddleButton) {
@@ -230,6 +232,7 @@ Item { // Notification item area
 
                 StyledText { // Notification body (expanded)
                     id: notificationBodyText
+                    property bool _linkDragged: false
                     Behavior on opacity {
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                     }
@@ -245,7 +248,25 @@ Item { // Notification item area
                             `${NotificationUtils.processNotificationBody(notificationObject.body, notificationObject.appName || notificationObject.summary).replace(/\n/g, "<br/>")}`
                     }
 
+                    PointHandler {
+                        acceptedButtons: Qt.LeftButton
+                        onActiveChanged: {
+                            if (active)
+                                notificationBodyText._linkDragged = false;
+                        }
+                        onPointChanged: {
+                            if (active && Math.hypot(
+                                point.position.x - point.pressPosition.x,
+                                point.position.y - point.pressPosition.y
+                            ) >= Qt.styleHints.startDragDistance) {
+                                notificationBodyText._linkDragged = true;
+                            }
+                        }
+                    }
+
                     onLinkActivated: (link) => {
+                        if (notificationBodyText._linkDragged)
+                            return;
                         Notifications.notifyActivationIntent(3);
                         Notifications.dismissNotificationSurfaces(false);
                         Qt.openUrlExternally(link);
@@ -274,6 +295,8 @@ Item { // Notification item area
                         anchors.fill: parent
                         implicitHeight: actionRowLayout.implicitHeight
                         contentWidth: actionRowLayout.implicitWidth
+                        flickableDirection: Flickable.HorizontalFlick
+                        interactive: contentWidth > width + 1
 
                         Behavior on opacity {
                             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)

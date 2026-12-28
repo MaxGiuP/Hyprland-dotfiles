@@ -14,9 +14,9 @@ StyledPopup {
     keepOpenOnPopupHover: true
     alignLeftToHoverTarget: true
     contentPadding: 16
-    surfaceRadius: Appearance.rounding.large
-    surfaceColor: Appearance.m3colors.m3surfaceContainerHigh
-    surfaceBorderColor: Appearance.m3colors.m3outlineVariant
+    surfaceRadius: Appearance.rounding.windowRounding
+    surfaceColor: ColorUtils.applyAlpha(Appearance.colors.colLayer0, 1)
+    surfaceBorderColor: Appearance.colors.colLayer0Border
 
     property string preferredScreen: ""
     property real contentWidth: 356
@@ -25,8 +25,8 @@ StyledPopup {
     readonly property color m3Success: Appearance.m3colors.m3success ?? "#B5CCBA"
     readonly property color m3SuccessContainer: Appearance.m3colors.m3successContainer ?? Appearance.m3colors.m3secondaryContainer
     readonly property color m3OnSuccessContainer: Appearance.m3colors.m3onSuccessContainer ?? Appearance.m3colors.m3onSecondaryContainer
-    readonly property color m3CardSurface: Appearance.m3colors.m3surfaceContainerHighest
-    readonly property color m3CardSurfaceHover: ColorUtils.mix(Appearance.m3colors.m3surfaceContainerHighest, Appearance.m3colors.m3onSurface, 0.92)
+    readonly property color m3CardSurface: Appearance.m3colors.m3surfaceContainer
+    readonly property color m3CardSurfaceHover: Appearance.m3colors.m3surfaceContainerHigh
 
     readonly property var workingAgents: {
         const list = (typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor && Array.isArray(AgentProcessMonitor.agents))
@@ -576,7 +576,7 @@ StyledPopup {
                             implicitHeight: 26
                             implicitWidth: clearLbl.implicitWidth + 18
                             buttonRadius: Appearance.rounding.full
-                            colBackground: Appearance.m3colors.m3surfaceContainer
+                            colBackground: Appearance.m3colors.m3surfaceContainerHigh
                             colBackgroundHover: Appearance.m3colors.m3surfaceContainerHighest
                             onClicked: {
                                 if (typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor && typeof AgentProcessMonitor.acknowledgeFinished === "function")

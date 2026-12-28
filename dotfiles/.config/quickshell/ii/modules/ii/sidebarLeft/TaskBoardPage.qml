@@ -466,9 +466,33 @@ ColumnLayout {
                                                             visible: !holder.modelData.remote || (!!holder.modelData.writable && !holder.modelData.readOnly)
                                                             onActivated: index => TaskBoard.move(cardBody.taskKey, root.lanes[index].name)
                                                             Accessible.name: Translation.tr("Move task")
-                                                            ToolTip.text: Accessible.name
-                                                            ToolTip.delay: 450
-                                                            ToolTip.visible: hovered && !down
+                                                            ToolTip {
+                                                                id: laneToolTip
+                                                                visible: lanePicker.hovered && !lanePicker.down
+                                                                delay: 450
+                                                                padding: 0
+                                                                margins: 6
+                                                                implicitWidth: laneTipBg.implicitWidth
+                                                                implicitHeight: laneTipBg.implicitHeight
+                                                                background: Rectangle {
+                                                                    id: laneTipBg
+                                                                    implicitWidth: laneTipLabel.implicitWidth + 20
+                                                                    implicitHeight: laneTipLabel.implicitHeight + 10
+                                                                    radius: Appearance.rounding?.verysmall ?? 8
+                                                                    color: {
+                                                                        const c = Qt.color(Appearance.colors?.colTooltip ?? "#e2e2e9");
+                                                                        return Qt.rgba(c.r, c.g, c.b, 1);
+                                                                    }
+                                                                }
+                                                                contentItem: StyledText {
+                                                                    id: laneTipLabel
+                                                                    horizontalAlignment: Text.AlignHCenter
+                                                                    verticalAlignment: Text.AlignVCenter
+                                                                    text: lanePicker.Accessible.name
+                                                                    font.pixelSize: Appearance.font?.pixelSize?.smaller ?? 12
+                                                                    color: Appearance.colors?.colOnTooltip ?? "#2e3036"
+                                                                }
+                                                            }
                                                             hoverEnabled: true
                                                             wheelEnabled: false
                                                             popup.width: 160

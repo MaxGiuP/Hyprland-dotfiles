@@ -94,6 +94,13 @@ ShellRoot {
                 state.openSidebarLeft()
                 state.openSidebarRight()
                 check("primary", "primary")
+                state.pinnedSidebarLeftScreen = "primary"
+                Config.options = { sidebar: { keepLeftSidebarPinned: true } }
+                state.closeSidebarLeft()
+                state.closeSidebarRight()
+                break
+            case 9:
+                check("primary", "")
                 console.log("PASS sidebar screens")
                 Qt.quit()
             }
@@ -122,6 +129,7 @@ class SidebarScreen(unittest.TestCase):
 }
 """)
             for name, body in {
+                "Config": "property var options: ({})",
                 "Persistent": "property bool ready: false",
                 "HyprlandData": 'property var monitors: [{name:"primary", focused:true}]',
                 "Notifications": "function timeoutAll() {} function markAllRead() {}",

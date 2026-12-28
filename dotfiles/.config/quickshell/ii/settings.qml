@@ -67,6 +67,7 @@ ApplicationWindow {
     onCurrentPageChanged: {
         if (root.searchQuery.length > 0)
             root.searchQuery = ""
+        usagePageRecordTimer.restart()
     }
 
     function applyRequestedNavigationTo(item) {
@@ -125,6 +126,35 @@ ApplicationWindow {
         id: configPathCopyResetTimer
         interval: 1500
         onTriggered: root.configPathCopied = false
+    }
+
+    Timer {
+        id: usagePageRecordTimer
+        interval: 1200
+        repeat: false
+        onTriggered: {
+            if (!root.visible || !Config.ready || Directories.shellConfigPath === "fixture-only")
+                return
+            const pageId = root.pages[root.currentPage]?.id ?? ""
+            if (!pageId)
+                return
+            usagePageRecordProc.command = [
+                "python3",
+                Quickshell.shellPath("scripts/system/ii_usage.py"),
+                "record",
+                "--feature",
+                `settings:${pageId}`,
+                "--category",
+                "settings",
+                "--action",
+                "1"
+            ]
+            usagePageRecordProc.running = true
+        }
+    }
+
+    Process {
+        id: usagePageRecordProc
     }
 
     Connections {

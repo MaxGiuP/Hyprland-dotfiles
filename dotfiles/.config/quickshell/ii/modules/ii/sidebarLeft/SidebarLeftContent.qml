@@ -28,13 +28,35 @@ Item {
     readonly property bool toolsActive: currentSurface === "tools" && currentSubpage === ""
     property var pendingTaskView: null
     property bool restoring: false
+    readonly property var customLinks: {
+        const raw = Config.options?.desktopExpansion?.sidebar?.customLinks;
+        if (!raw || typeof raw.length !== "number") return [];
+        const items = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const entry = raw[i];
+            if (entry && entry.id && entry.title && entry.url) {
+                items.push({
+                    id: String(entry.id),
+                    title: String(entry.title),
+                    url: String(entry.url),
+                    icon: String(entry.icon || "open_in_new"),
+                    keywords: String(entry.keywords || ""),
+                    external: true
+                });
+            }
+        }
+        return items;
+    }
     readonly property var tools: [
         {id:"calculator", title:Translation.tr("Calculator"), icon:"calculate", inline:true},
         ...(translatorEnabled ? [{id:"translator", title:Translation.tr("Translator"), icon:"translate", shortcut:"Ctrl+T", inline:true}] : []),
         {id:"practice", title:Translation.tr("German practice"), icon:"school", shortcut:"Ctrl+G", keywords:"deutsch german vokabeln vocabulary flashcards", inline:true},
         {id:"kde-connect", title:Translation.tr("KDE Connect"), icon:"devices", inline:true},
+        {id:"finance", title:Translation.tr("Finance & IBKR"), icon:"currency_exchange", shortcut:"Ctrl+Shift+M", keywords:"ibkr fx currency converter options wheel crypto portfolio", inline:true},
+        {id:"recall", title:Translation.tr("Screen recall"), icon:"history_edu", shortcut:"Ctrl+Shift+F", keywords:"ocr memory recall screenpipe search history manual", inline:true},
         {id:"clipboard", title:Translation.tr("Clipboard"), icon:"content_paste"},
         {id:"audio-scenes", title:Translation.tr("Audio scenes"), icon:"speaker_group"},
+        {id:"equalizer", title:Translation.tr("Equalizer"), icon:"equalizer", keywords:"eq audio bass sound pipewire", page:"audio", sub:3},
         {id:"processes", title:Translation.tr("Processes"), icon:"monitoring", page:"system-tools", sub:0},
         {id:"vpn", title:Translation.tr("VPN"), icon:"vpn_key", page:"system-tools", sub:1},
         {id:"drives", title:Translation.tr("Drives"), icon:"hard_drive", page:"system-tools", sub:2},
@@ -42,8 +64,10 @@ Item {
         {id:"file-search", title:Translation.tr("File search"), icon:"folder_open"},
         {id:"focus-tools", title:Translation.tr("Focus tools"), icon:"timer"},
         {id:"bar-layout", title:Translation.tr("Bar layout"), icon:"view_quilt"},
+        {id:"usage", title:Translation.tr("Usage & insights"), icon:"insights", keywords:"usage graphs telemetry analytics unused prune shortcuts"},
         {id:"settings", title:Translation.tr("Settings"), icon:"settings", page:"home"}
     ].filter(tool => tool.inline || tool.id === "settings" || SettingsCatalog.pages.some(page => page.id === (tool.page || tool.id)))
+        .concat(customLinks)
     readonly property var sections: [
         {id:"agent", title:Translation.tr("Agent"), icon:"auto_awesome"},
         {id:"today", title:Translation.tr("Today"), icon:"today"},
@@ -141,6 +165,7 @@ Item {
         if (id === "tasks") { openTaskView("board"); return; }
         const tool = tools.find(item => item.id === id);
         if (!tool) return;
+        if (tool.url) { Qt.openUrlExternally(tool.url); return; }
         if (currentSubpage === id) focusActiveItem();
         else if (tool.inline) navigation.open("tools", id);
         else GlobalStates.openSettingsPage(tool.page || id, tool.sub ?? -1);
@@ -176,6 +201,16 @@ Item {
         enabled: root.panelActive
         onActivated: root.selectSurface("practice")
     }
+    Shortcut {
+        sequence: "Ctrl+Shift+M"
+        enabled: root.panelActive
+        onActivated: root.openTool("finance")
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+F"
+        enabled: root.panelActive
+        onActivated: root.openTool("recall")
+    }
     Keys.onShortcutOverride: event => {
         if (event.key === Qt.Key_Escape && (root.quickToolsOpen || root.currentSubpage !== ""))
             event.accepted = true;
@@ -207,7 +242,7 @@ Item {
     property int railFocusIndex: -1
     Rectangle {
         anchors.fill: parent
-        color: Appearance.colors.colLayer0
+        color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
         radius: Appearance.rounding.normal
     }
     GridLayout {
@@ -249,9 +284,9 @@ Item {
                         : false
                     readonly property string shortcutLabel: "Ctrl+" + (index + 1)
                     Accessible.description: shortcutLabel
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 450
-                    ToolTip.text: buttonText + "  ·  " + shortcutLabel
+                    StyledToolTip {
+                        text: buttonText + "  ·  " + shortcutLabel
+                    }
                     Shortcut {
                         sequence: "Ctrl+" + (index + 1)
                         enabled: root.panelActive
@@ -515,6 +550,8 @@ Item {
                             if (root.currentSubpage === "calculator") return calculatorPage;
                             if (root.currentSubpage === "translator" && root.translatorEnabled) return translatorPage;
                             if (root.currentSubpage === "kde-connect") return kdePage;
+                            if (root.currentSubpage === "finance") return financePage;
+                            if (root.currentSubpage === "recall") return recallPage;
                             if (root.currentSurface === "agent") return agentPage;
                             if (root.currentSurface === "today") return todayPage;
                             if (root.currentSurface === "tasks") return tasksPage;
@@ -604,6 +641,21 @@ Item {
         StudyPage { onOpenTranslator: root.selectSurface("translator") }
     }
     Component { id: kdePage; KdeConnect {} }
+    Component {
+        id: financePage
+        Loader {
+            anchors.fill: parent
+            source: Qt.resolvedUrl("FinanceDesk.qml")
+        }
+    }
+    Component {
+        id: recallPage
+        Loader {
+            anchors.fill: parent
+            source: Qt.resolvedUrl("ScreenRecallPage.qml")
+            onLoaded: if (item && item.scopeRoot !== undefined) item.scopeRoot = root.scopeRoot
+        }
+    }
 
     Component {
         id: toolsPage

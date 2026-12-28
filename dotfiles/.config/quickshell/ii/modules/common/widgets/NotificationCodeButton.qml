@@ -15,6 +15,7 @@ RippleButton {
     visible: !!notification?.verificationCode
     implicitWidth: label.implicitWidth + 20
     implicitHeight: 28
+    cancelClickOnDrag: true
     buttonRadius: height / 2
     colBackground: Appearance.colors.colPrimaryContainer
     colBackgroundHover: Appearance.colors.colPrimaryContainerHover

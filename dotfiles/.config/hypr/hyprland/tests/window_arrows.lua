@@ -32,7 +32,7 @@ hl = {
     get_monitors=function() return monitors end,
     get_active_workspace=function(m) return m.active_workspace end,
     get_workspace_windows=function(ws) return ws.members end,
-    dsp={ focus=record('focus'), cursor={move=record('cursor')},
+    dsp={ focus=record('focus'), cursor={move=record('cursor')}, layout=record('layout'),
           window={swap=record('swap'), move=record('move'), resize=record('resize')} },
     dispatch=function(action)
         table.insert(actions, action)
@@ -219,5 +219,25 @@ check('vertical monitor transfer works with negative coordinates', function()
     local above = monitor(2,1920,-1080,1920,1080)
     move('u')
     assert(tonumber(sent('move').workspace) == above.active_workspace.id)
+end)
+check('toggle_split_orientation adapts to active workspace layout', function()
+    h.toggle_split_orientation()()
+    assert(sent('layout') == 'togglesplit')
+    actions = {}
+    main.active_workspace.tiled_layout = 'master'
+    h.toggle_split_orientation()()
+    assert(sent('layout') == 'orientationcycle left top')
+    actions = {}
+    main.active_workspace.tiled_layout = 'scrolling'
+    h.toggle_split_orientation()()
+    assert(sent('layout') == 'colresize +conf')
+end)
+check('swap_split_siblings adapts to active workspace layout', function()
+    h.swap_split_siblings()()
+    assert(sent('layout') == 'swapsplit')
+    actions = {}
+    main.active_workspace.tiled_layout = 'master'
+    h.swap_split_siblings()()
+    assert(sent('layout') == 'swapwithmaster')
 end)
 print(checks .. ' arrow checks passed')

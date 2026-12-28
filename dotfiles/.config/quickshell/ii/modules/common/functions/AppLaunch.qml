@@ -6,6 +6,7 @@ import qs.modules.common
 
 Singleton {
     id: root
+    signal desktopAppLaunched(string appId)
 
     readonly property string launcherScriptPath: Quickshell.shellPath("scripts/launch_detached.sh")
     readonly property var desktopLaunchCounts: {
@@ -137,6 +138,7 @@ Singleton {
             counts[id] = count;
         counts[appId] = (counts[appId] ?? 0) + 1;
         Persistent.states.drawer.appLaunchCountsJson = JSON.stringify(counts);
+        root.desktopAppLaunched(appId);
     }
 
     function launchDesktopEntry(entry) {

@@ -210,7 +210,7 @@ window_rule({
     match = {
         class = [[^(kitty)$]],
     },
-    opacity = [[0.90 0.90]],
+    opacity = [[0.92 0.86]],
 })
 window_rule({
     match = {
@@ -903,7 +903,20 @@ layer_rule({
     match = {
         namespace = [[quickshell:.*]],
     },
-    ignore_alpha = [[0.79]],
+    ignore_alpha = [[0.35]],
+})
+-- # Full-screen wallpaper/desktop canvases, reservation strips, and scrims never need blur.
+layer_rule({
+    match = {
+        namespace = [[quickshell:(background|desktop|bar-reservation|verticalBar-reservation|overviewDismiss|layoutSwitcherDim|softwareDimming|screenCorners|regionSelector|screenshot|lockWindowPusher)]],
+    },
+    blur = false,
+})
+layer_rule({
+    match = {
+        namespace = [[quickshell:(background|desktop|bar-reservation|verticalBar-reservation|overviewDismiss|softwareDimming|onScreenDisplay|drawer)]],
+    },
+    no_anim = true,
 })
 layer_rule({
     match = {
@@ -1049,7 +1062,8 @@ layer_rule({
     match = {
         namespace = [[quickshell:sidebarRight]],
     },
-    animation = [[slide right]],
+    -- Quickshell animates the right sidebar itself (PanelTransition in SidebarRight.qml).
+    no_anim = true,
 })
 layer_rule({
     match = {

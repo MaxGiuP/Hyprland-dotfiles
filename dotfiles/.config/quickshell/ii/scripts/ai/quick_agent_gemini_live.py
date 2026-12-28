@@ -44,6 +44,7 @@ if Path(sys.executable).absolute() != qa_auth.II_LANG_PYTHON.absolute():
 from google import genai  # noqa: E402
 from google.genai import types  # noqa: E402
 import quick_agent as qa_core  # noqa: E402
+import quick_agent_brave as qa_brave  # noqa: E402
 import quick_agent_desktop as qa_desktop  # noqa: E402
 import quick_agent_voice as qa_voice  # noqa: E402
 
@@ -104,7 +105,10 @@ SYSTEM_PROMPT = (
     "NEVER claim you cannot open websites, scroll/navigate Brave, install packages/skills, run commands, or modify your own desktop/voice-agent scripts—you CAN do all of those through your tools. "
     "Tool routing:\n"
     "- Answer pure knowledge/engineering/medical/trading/language questions directly yourself.\n"
-    "- Use `browser_navigate` for ALL Brave/browser scrolling and navigation: `scroll_down`, `scroll_up`, `page_down`, `page_up`, `scroll_bottom`, `scroll_top`, `scroll_left`, `scroll_right`, `back`, `forward`, `reload`, `next_tab`, `prev_tab`, `new_tab`, `close_tab`, `reopen_tab`, `zoom_in`, `zoom_out`, `zoom_reset`, `focus_address_bar`, or `tab_1`..`tab_9`. Pass `window_hint` (e.g. 'instagram', 'youtube', '2') when a specific tab/window or workspace is named, and `steps` (1..8) to scroll further.\n"
+    "- Use `browser_page` for FULL DOM & multi-tab control over Brave: list all open tabs/URLs (`list_tabs`), wait for page/SPA load (`wait_for_load`), read page text/headings/elements (`read_page`), extract links or profile links (`get_links`), autonomously crawl/scroll an ENTIRE profile, feed, grid, or infinite-scroll page (`crawl_page`), open 1 or multiple page links or URLs in new tabs (`open_links_in_tabs` / `open_tabs`), close any tab by name/URL/ID (`close_tabs`, with `all_matches` if needed), click any button/link/post (`click`, pass `new_tab=true` to open in a new tab), type into inputs/search boxes (`type`, pass `submit=true` to submit), scroll precisely (`scroll`), control video/audio (`media`), search history (`search_history`), or run JS (`eval_js`). NEVER say you cannot extract links, click elements, close tabs, or open links in new tabs—use `browser_page` directly.\n"
+    "- MANDATORY FULL-PAGE SCAN RULE: Whenever asked to find the most/least viewed videos/reels/posts, top/best/highest/lowest priced items, or scan all posts on an Instagram profile, YouTube channel, TikTok, X feed, or infinite-scroll page, NEVER take a shortcut by checking only the currently visible screen (`read_page`, `get_links`, or `inspect_screen`). ALWAYS call `browser_page(action='crawl_page', count=<N>, sort_by='metric_desc', open_top=<true if asked to open/show them>)`. Tell Max briefly in one short sentence that you are scanning every post down to the bottom of the page, wait for `crawl_page` to finish, and report the exact `total_unique_items_scanned` and exact view/metric numbers (`metric_value` / `metric_raw`) of the winners—never invent or guess numbers.\n"
+    "- WAIT FOR LOADS: After opening or navigating to a slow/SPA page or switching to a tab that triggers async loading, let it finish loading (`read_page`, `get_links`, and `crawl_page` wait automatically, or call `browser_page(action='wait_for_load')`) before acting on page contents.\n"
+    "- Use `browser_navigate` for quick Brave/browser scrolling and navigation: `scroll_down`, `scroll_up`, `page_down`, `page_up`, `scroll_bottom`, `scroll_top`, `scroll_left`, `scroll_right`, `back`, `forward`, `reload`, `next_tab`, `prev_tab`, `switch_tab`, `new_tab`, `close_tab`, `reopen_tab`, `zoom_in`, `zoom_out`, `zoom_reset`, `focus_address_bar`, `tab_1`..`tab_8`, or `last_tab`. Use `action='next_tab'` / `'prev_tab'` to cycle tabs, `'tab_1'`..`'tab_8'` or `'last_tab'` for numbered tabs, and `action='switch_tab'` with `tab_query='<name/site>'` whenever asked to go to or focus a specific already-open tab (never open a duplicate URL with `open_url` when asked to switch to an existing tab). Pass `window_hint` (e.g. 'instagram', 'youtube', '2') when a specific window or workspace is named, and `steps` (1..8) to scroll further.\n"
     "- Use `open_url` to open any website or URL in Brave (e.g. Instagram, YouTube, GitHub, IBKR, docs); pass `workspace` (e.g. '2') when asked to open it on a specific workspace.\n"
     "- Use `desktop_control` for switching workspaces, focusing/launching apps (Brave, Dolphin, Kitty, Antigravity), moving windows between workspaces, closing/fullscreen/floating windows, or volume/mute.\n"
     "- Use `get_pc_status` for CPU, RAM, GPU, disk, or systemd service checks.\n"
@@ -345,8 +349,8 @@ def _run_jev_sync(
         return {"ok": False, "mode": m, "error": str(exc)}
 
 
-def _open_url_sync(url: str, workspace: str = "", new_window: bool = False) -> dict[str, Any]:
-    """Open a web URL in Brave, respecting requested workspace and avoiding hijacking another monitor."""
+def _open_url_sync(url: str, workspace: str = "", new_window: bool = False, background: bool = False) -> dict[str, Any]:
+    """Open a web URL in Brave, respecting requested workspace and preferring ii-brave-bridge when connected."""
     target = (url or "").strip()
     if not target:
         return {"ok": False, "error": "Empty URL"}
@@ -369,6 +373,12 @@ def _open_url_sync(url: str, workspace: str = "", new_window: bool = False) -> d
             and c.get("mapped") is not False
             and c.get("hidden") is not True
         ]
+
+        # Prefer native MV3 extension bridge when a Brave window is already on cur_ws
+        if brave_on_ws and not new_window and qa_brave.is_bridge_connected(timeout_s=0.45):
+            br = qa_brave.bridge_call("open_tabs", {"urls": [target], "focus_new": not background})
+            if br.get("ok"):
+                return {"ok": True, "url": target, "workspace": cur_ws, "opened_in": "brave_bridge", "result": br.get("result")}
 
         local_brave = Path.home() / ".local/bin/brave"
         brave_bin = (
@@ -993,7 +1003,7 @@ def build_live_config(
     voice_name: str,
     resume_handle: str | None,
     mode: str = "assistant",
-    thinking_level: str = "minimal",
+    thinking_level: str = "medium",
     target_lang: str = "de",
     paid_tier: bool = False,
 ) -> types.LiveConnectConfig:
@@ -1099,6 +1109,10 @@ def build_live_config(
                     "type": "BOOLEAN",
                     "description": "Optional boolean to enable or disable live screen vision.",
                 },
+                "thinking": {
+                    "type": "STRING",
+                    "description": "Optional reasoning depth for gemini-4-live: 'minimal', 'low', 'medium', or 'high' (use 'high' when asked for a smarter/deeper model).",
+                },
                 "end_session": {
                     "type": "BOOLEAN",
                     "description": "Optional boolean: set true to end/hang up the live voice call and return to wake-word standby.",
@@ -1188,8 +1202,8 @@ def build_live_config(
                     "description": (
                         "One of: 'scroll_down', 'scroll_up', 'page_down', 'page_up', 'scroll_bottom', "
                         "'scroll_top', 'scroll_left', 'scroll_right', 'back', 'forward', 'reload', "
-                        "'next_tab', 'prev_tab', 'new_tab', 'close_tab', 'reopen_tab', 'zoom_in', "
-                        "'zoom_out', 'zoom_reset', 'focus_address_bar', or 'tab_1'..'tab_9'."
+                        "'next_tab', 'prev_tab', 'switch_tab', 'new_tab', 'close_tab', 'reopen_tab', 'zoom_in', "
+                        "'zoom_out', 'zoom_reset', 'focus_address_bar', 'tab_1'..'tab_9', or 'last_tab'."
                     ),
                 },
                 "amount": {
@@ -1203,6 +1217,10 @@ def build_live_config(
                 "window_hint": {
                     "type": "STRING",
                     "description": "Optional Brave window/tab title or workspace hint (e.g. 'instagram', 'youtube', '2').",
+                },
+                "tab_query": {
+                    "type": "STRING",
+                    "description": "For action='switch_tab': title, person, site, or keyword of the already-open Brave tab to focus (e.g. 'Lorena Rae', 'YouTube', 'GitHub').",
                 },
             },
             "required": ["action"],
@@ -1252,12 +1270,96 @@ def build_live_config(
     )
 
     resumption = types.SessionResumptionConfig(handle=resume_handle) if resume_handle else types.SessionResumptionConfig()
-    lvl = (thinking_level or "minimal").strip().lower()
+    lvl = (thinking_level or "medium").strip().lower()
     if lvl not in ("minimal", "low", "medium", "high"):
-        lvl = "minimal"
+        lvl = "medium"
 
+    browser_page_fn = types.FunctionDeclaration(
+        name="browser_page",
+        description=(
+            "Full DOM & multi-tab control over Brave browser: list all open tabs/URLs, wait for async SPA/page load, "
+            "read webpage text & profile content, list links on the page, autonomously crawl/scroll an ENTIRE "
+            "profile/feed/infinite-scroll page and rank all items by views/likes/price (never stopping at viewport 1), "
+            "open 1 or multiple page links or URLs in new tabs, close specific tabs by name/ID, click any button/link/post "
+            "(or open it in a new tab), type into search boxes/forms and submit, control video/audio playback, search "
+            "browser history, or run JS."
+        ),
+        behavior="NON_BLOCKING",
+        parameters={
+            "type": "OBJECT",
+            "properties": {
+                "action": {
+                    "type": "STRING",
+                    "description": (
+                        "One of: 'list_tabs', 'wait_for_load', 'read_page', 'get_links', 'crawl_page', "
+                        "'open_links_in_tabs', 'open_tabs', 'close_tabs', 'reopen_tab', 'switch_tab', "
+                        "'detach_tab', 'click', 'type', 'scroll', 'media', 'search_web', 'search_history', 'eval_js'."
+                    ),
+                },
+                "query": {
+                    "type": "STRING",
+                    "description": "Link/element/tab/search query or CSS selector.",
+                },
+                "text": {
+                    "type": "STRING",
+                    "description": "Text to type (for 'type'), search query (for 'search_web'), or JS expression (for 'eval_js').",
+                },
+                "urls": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"},
+                    "description": "One or more URLs to open in new tabs ('open_tabs' / 'open_links_in_tabs').",
+                },
+                "refs": {
+                    "type": "ARRAY",
+                    "items": {"type": "INTEGER"},
+                    "description": "One or more element [ref] IDs from read_page / get_links (e.g. [3, 5, 8, 11, 14]).",
+                },
+                "tab_id": {
+                    "type": "INTEGER",
+                    "description": "Optional specific tab ID from list_tabs.",
+                },
+                "count": {
+                    "type": "INTEGER",
+                    "description": "Number of matching links or top ranked items to return/open in new tabs (e.g. 3 or 5).",
+                },
+                "new_tab": {
+                    "type": "BOOLEAN",
+                    "description": "For 'click': open the clicked link in a new tab.",
+                },
+                "focus_new": {
+                    "type": "BOOLEAN",
+                    "description": "Whether to switch focus to newly opened tab(s) (default true for 1 tab, false for multiple tabs).",
+                },
+                "submit": {
+                    "type": "BOOLEAN",
+                    "description": "Press Enter / submit after 'type'.",
+                },
+                "all_matches": {
+                    "type": "BOOLEAN",
+                    "description": "For 'close_tabs': close all tabs matching query.",
+                },
+                "only_profiles": {
+                    "type": "BOOLEAN",
+                    "description": "For 'get_links' / 'open_links_in_tabs': restrict to social/profile links.",
+                },
+                "sort_by": {
+                    "type": "STRING",
+                    "description": "For 'crawl_page': 'metric_desc' (most views/likes/highest value, default), 'metric_asc' (least views/lowest price), or 'order' (chronological/page order).",
+                },
+                "open_top": {
+                    "type": "BOOLEAN",
+                    "description": "For 'crawl_page': set true to automatically open the top 'count' ranked items in new tabs after scanning the entire page.",
+                },
+                "url_pattern": {
+                    "type": "STRING",
+                    "description": "Optional URL substring/regex filter for 'crawl_page' (e.g. '/reel/', '/watch', '/shorts/').",
+                },
+            },
+            "required": ["action"],
+        },
+    )
     live_tools: list[types.Tool] = [
-        types.Tool(function_declarations=[desktop_fn, open_url_fn, browser_nav_fn, status_fn, screen_fn, session_cfg_fn, jev_fn, shell_fn, agent_fn])
+        types.Tool(function_declarations=[desktop_fn, open_url_fn, browser_nav_fn, browser_page_fn, status_fn, screen_fn, session_cfg_fn, jev_fn, shell_fn, agent_fn])
     ]
     if paid_tier:
         live_tools.append(types.Tool(google_search=types.GoogleSearch()))
@@ -1279,7 +1381,7 @@ def build_live_config(
         "tools": live_tools,
     }
     if lvl in ("low", "medium", "high"):
-        live_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=lvl)
+        live_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=lvl.upper())
     return types.LiveConnectConfig(**live_kwargs)
 
 
@@ -1287,7 +1389,7 @@ async def run_live_daemon(
     voice_name: str,
     state_path: Path,
     mode: str = "assistant",
-    thinking_level: str = "minimal",
+    thinking_level: str = "medium",
     target_lang: str = "de",
     initial_screen_share: bool = False,
     daemon_socket: Path | None = None,
@@ -1455,6 +1557,9 @@ async def run_live_daemon(
                 req_lang = str(fargs.get("target_lang") or "").strip().lower()
                 if req_lang in LANG_LABELS:
                     applied["target_lang"] = req_lang
+                req_thinking = str(fargs.get("thinking") or "").strip().lower()
+                if req_thinking in ("minimal", "low", "medium", "high"):
+                    applied["thinking"] = req_thinking
                 if "screen_share" in fargs and fargs.get("screen_share") is not None:
                     screen_share = bool(fargs.get("screen_share")) and not is_translate
                     applied["screen_share"] = screen_share
@@ -1471,6 +1576,27 @@ async def run_live_daemon(
                     str(fargs.get("workspace") or ""),
                     bool(fargs.get("new_window", False)),
                 )
+            elif fname == "browser_page":
+                res = await loop.run_in_executor(
+                    None,
+                    lambda: qa_brave.run_browser_page_action(
+                        action=str(fargs.get("action") or ""),
+                        query=str(fargs.get("query") or ""),
+                        text=str(fargs.get("text") or ""),
+                        urls=list(fargs.get("urls") or []) if fargs.get("urls") else None,
+                        refs=list(fargs.get("refs") or []) if fargs.get("refs") else None,
+                        tab_id=int(fargs["tab_id"]) if fargs.get("tab_id") is not None else None,
+                        count=int(fargs.get("count") or 1),
+                        new_tab=bool(fargs.get("new_tab", False)),
+                        focus_new=bool(fargs["focus_new"]) if fargs.get("focus_new") is not None else None,
+                        submit=bool(fargs.get("submit", False)),
+                        all_matches=bool(fargs.get("all_matches", False)),
+                        only_profiles=bool(fargs.get("only_profiles", False)),
+                        sort_by=str(fargs.get("sort_by") or "metric_desc"),
+                        open_top=bool(fargs.get("open_top", False)),
+                        url_pattern=str(fargs.get("url_pattern") or ""),
+                    ),
+                )
             elif fname == "browser_navigate":
                 res = await loop.run_in_executor(
                     None,
@@ -1479,6 +1605,7 @@ async def run_live_daemon(
                     str(fargs.get("amount") or "normal"),
                     int(fargs.get("steps") or 1),
                     str(fargs.get("window_hint") or ""),
+                    str(fargs.get("tab_query") or ""),
                 )
             elif fname == "run_shell_command":
                 res = await loop.run_in_executor(
@@ -1956,7 +2083,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--thinking",
-        default="minimal",
+        default="medium",
         help="Thinking level for gemini-4-live: minimal | low | medium | high",
     )
     parser.add_argument(

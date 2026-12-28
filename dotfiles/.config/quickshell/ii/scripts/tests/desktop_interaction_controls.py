@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Executable JS popup positioning plus source accessibility/motion contracts."""
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtQml import QJSEngine
@@ -81,6 +85,120 @@ class DesktopInteraction(unittest.TestCase):
         sidebar = read('modules/ii/sidebarLeft/SidebarLeft.qml')
         self.assertIn('WlrLayershell.layer: WlrLayer.Top', sidebar)
         self.assertIn('exclusionMode: ExclusionMode.Normal', sidebar)
+
+    def test_left_sidebar_unpin_clears_permanent_pin_and_uses_themed_tooltips(self):
+        sidebar = read('modules/ii/sidebarLeft/SidebarLeft.qml')
+        self.assertIn('function unpinSidebar(', sidebar)
+        self.assertIn('Config.options.sidebar.keepLeftSidebarPinned = false', sidebar)
+        toggle_pin = sidebar[sidebar.index('function togglePin()'):sidebar.index('function pinToScreen(')]
+        self.assertIn('root.unpinSidebar(true)', toggle_pin)
+        self.assertNotIn('root.syncPermanentPin()', toggle_pin)
+        for path in [
+            'modules/ii/sidebarLeft/SidebarActionButton.qml',
+            'modules/ii/sidebarLeft/SidebarLeftContent.qml',
+            'modules/ii/sidebarLeft/TaskBoardPage.qml',
+            'modules/ii/sidebarLeft/SidebarMarketsCard.qml',
+            'modules/ii/sidebarLeft/calculator/CalcKey.qml',
+            'modules/ii/sidebarRight/BottomWidgetGroup.qml',
+        ]:
+            self.assertNotIn('ToolTip.visible:', read(path), path)
+
+    def test_floating_menus_and_sidebars_use_opaque_base_surface(self):
+        opaque_expr = 'color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)'
+        for path in [
+            'modules/ii/sidebarLeft/SidebarLeft.qml',
+            'modules/ii/sidebarLeft/SidebarLeftContent.qml',
+            'modules/ii/sidebarRight/SidebarRightContent.qml',
+            'modules/ii/bar/UtilitiesPopup.qml',
+            'modules/ii/bar/SysTrayMenu.qml',
+            'modules/ii/mediaControls/MediaControls.qml',
+        ]:
+            source = read(path)
+            self.assertIn(opaque_expr, source, path)
+            self.assertNotRegex(source, r'color:\s*Appearance\.colors\.colLayer0\s*$', path)
+
+        for path in [
+            'modules/ii/sidebarLeft/SidebarActionButton.qml',
+            'modules/ii/sidebarLeft/calculator/CalcKey.qml',
+        ]:
+            self.assertNotIn('T.ToolTip', read(path), path)
+
+    def test_sidebar_action_button_tooltip_renders_opaque_nonzero_background(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'modules/ii/sidebarLeft').mkdir(parents=True)
+            (root / 'modules/common/widgets').mkdir(parents=True)
+            shutil.copy2(ROOT / 'modules/ii/sidebarLeft/SidebarActionButton.qml', root / 'modules/ii/sidebarLeft/')
+            (root / 'modules/common/qmldir').write_text('module qs.modules.common\nsingleton Appearance 1.0 Appearance.qml\n')
+            (root / 'modules/common/Appearance.qml').write_text('''pragma Singleton
+import QtQuick
+QtObject {
+    property bool reduceMotion: true
+    property var rounding: ({ verysmall: 8 })
+    property var font: ({ pixelSize: ({ smaller: 12 }) })
+    property var m3colors: ({ m3onSurface: "#e2e2e9", m3onSurfaceVariant: "#c4c6d0", m3outline: "#8e9099" })
+    property var colors: ({
+        colPrimary: "#acc7ff", colOnPrimary: "#0e2f60", colPrimaryHover: "#bfc2ff", colPrimaryActive: "#9abcf8",
+        colSecondaryContainer: "#3f4759", colSecondaryContainerHover: "#4d5568", colOnSecondaryContainer: "#dae2f9",
+        colLayer2Hover: "#282a2f", colTooltip: "#e2e2e9", colOnTooltip: "#2e3036"
+    })
+}''')
+            (root / 'modules/common/widgets/qmldir').write_text(
+                'module qs.modules.common.widgets\nStyledText 1.0 StyledText.qml\nMaterialSymbol 1.0 MaterialSymbol.qml\n')
+            (root / 'modules/common/widgets/StyledText.qml').write_text('import QtQuick\nText { font.pixelSize: 12 }\n')
+            (root / 'modules/common/widgets/MaterialSymbol.qml').write_text('import QtQuick\nText { property int iconSize: 20 }\n')
+            (root / 'shell.qml').write_text('''import QtQuick
+import Quickshell
+import "modules/ii/sidebarLeft"
+ShellRoot {
+    function find(o, name) {
+        if (!o) return null
+        if (o.objectName === name) return o
+        const lists = [o.children ?? [], o.data ?? []]
+        for (const list of lists) {
+            for (let i = 0; i < list.length; ++i) {
+                const hit = find(list[i], name)
+                if (hit) return hit
+            }
+        }
+        return null
+    }
+    Window {
+        visible: true
+        width: 240; height: 160
+        SidebarActionButton {
+            id: btn
+            iconOnly: true
+            iconName: "push_pin"
+            buttonText: "Pin (Ctrl+P)"
+        }
+    }
+    Timer {
+        interval: 150; running: true
+        onTriggered: {
+            const tip = find(btn, "actionToolTip")
+            if (!tip) throw Error("actionToolTip missing")
+            tip.open()
+            if (tip.width < 60 || tip.height < 20)
+                throw Error("tip too small: " + tip.width + "x" + tip.height)
+            if (!tip.background)
+                throw Error("tip.background is null")
+            if (tip.background.width < 60 || tip.background.height < 20)
+                throw Error("tip.background too small: " + tip.background.width + "x" + tip.background.height)
+            if (tip.background.color.a < 0.99)
+                throw Error("tip.background not opaque: alpha=" + tip.background.color.a)
+            console.log("ACTION_TOOLTIP_OK", tip.width, tip.height, tip.background.width, tip.background.height, tip.background.color)
+            Qt.quit()
+        }
+    }
+}''')
+            env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_CONTROLS_STYLE='Basic', QML_IMPORT_PATH=str(root))
+            env.pop('WAYLAND_DISPLAY', None)
+            result = subprocess.run(['qs', '-p', str(root / 'shell.qml'), '--no-color'],
+                                    env=env, capture_output=True, text=True, timeout=8)
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            self.assertIn('ACTION_TOOLTIP_OK', output, output)
 
 if __name__ == '__main__':
     unittest.main()

@@ -15,6 +15,6 @@ QuickToggleModel {
         Idle.toggleInhibit()
     }
     tooltipText: toggled
-        ? Translation.tr("Automatic lock, display off and sleep paused")
-        : Translation.tr("Pause automatic lock, display off and sleep")
+        ? Translation.tr("Coffee mode active: automatic locking is paused and system stays on")
+        : Translation.tr("Stop automatic locking and keep system on")
 }

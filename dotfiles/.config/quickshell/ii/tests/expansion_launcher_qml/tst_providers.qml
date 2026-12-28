@@ -29,4 +29,19 @@ TestCase {
   compare(Providers.expression("=foo; other", "="), "");
   compare(Providers.expression("=$(command)", "="), "");
  }
+ function test_currency_input() {
+  const r = Providers.currency("150 gbp to eur");
+  verify(!!r);
+  compare(r.amount, 150);
+  compare(r.from, "GBP");
+  compare(r.to, "EUR");
+  const r2 = Providers.currency("0.5 BTC USD");
+  verify(!!r2);
+  compare(r2.amount, 0.5);
+  compare(r2.from, "BTC");
+  compare(r2.to, "USD");
+  compare(Providers.currency("100 gbp to gbp"), null);
+  compare(Providers.currency("100 foo to bar"), null);
+  compare(Providers.currency("13+7"), null);
+ }
 }

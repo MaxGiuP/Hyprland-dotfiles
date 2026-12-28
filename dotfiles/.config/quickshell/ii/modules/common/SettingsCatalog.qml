@@ -29,7 +29,8 @@ QtObject {
         { id: "system-tools", displayName: Translation.tr("Processes, VPN & drives"), description: Translation.tr("Search processes and manage connections or removable media"), icon: "monitoring", component: "modules/settings/SystemToolsConfig.qml" },
         { id: "focus-tools", displayName: Translation.tr("Timed quiet & presentation"), description: Translation.tr("Temporary quiet and opt-in sharing privacy"), icon: "notifications_paused", component: "modules/settings/FocusToolsConfig.qml" },
         { id: "file-search", displayName: Translation.tr("Indexed file search"), description: Translation.tr("Opt-in scoped filename and content search"), icon: "manage_search", component: "modules/settings/FileSearchConfig.qml" },
-        { id: "sidebar-widgets", displayName: Translation.tr("Sidebar dashboard"), description: Translation.tr("Weather, headlines, watchlist and card order"), icon: "dashboard_customize", component: "modules/settings/SidebarWidgetsConfig.qml" }
+        { id: "sidebar-widgets", displayName: Translation.tr("Sidebar dashboard"), description: Translation.tr("Weather, headlines, watchlist and card order"), icon: "dashboard_customize", component: "modules/settings/SidebarWidgetsConfig.qml" },
+        { id: "usage", displayName: Translation.tr("Usage & insights"), description: Translation.tr("Activity graphs, workflow map and unused features"), icon: "insights", component: "modules/settings/UsageInsightsConfig.qml" }
     ]
 
     function indexOf(pageId) {

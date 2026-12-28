@@ -12,6 +12,8 @@ Button {
     property bool toggled
     property string buttonText
     property bool pointingHandCursor: true
+    property bool cancelClickOnDrag: false
+    property real clickDragThreshold: Qt.styleHints.startDragDistance
     property real buttonRadius: Appearance?.rounding?.small ?? 4
     property real buttonRadiusPressed: buttonRadius
     property real buttonEffectiveRadius: root.down ? root.buttonRadiusPressed : root.buttonRadius
@@ -71,6 +73,9 @@ Button {
         anchors.fill: parent
         cursorShape: root.pointingHandCursor ? Qt.PointingHandCursor : Qt.ArrowCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        property real pressX: 0
+        property real pressY: 0
+        property bool dragged: false
         onPressed: (event) => { 
             if(event.button === Qt.RightButton) {
                 if (root.altAction) root.altAction(event);
@@ -80,6 +85,9 @@ Button {
                 if (root.middleClickAction) root.middleClickAction();
                 return;
             }
+            pressX = event.x
+            pressY = event.y
+            dragged = false
             root.forceActiveFocus(Qt.MouseFocusReason);
             root.down = true
             if (root.downAction) root.downAction();
@@ -87,11 +95,17 @@ Button {
             const {x,y} = event
             startRipple(x, y)
         }
+        onPositionChanged: (event) => {
+            if (root.cancelClickOnDrag && pressed && (event.buttons & Qt.LeftButton)
+                && Math.hypot(event.x - pressX, event.y - pressY) >= root.clickDragThreshold) {
+                dragged = true
+            }
+        }
         onReleased: (event) => {
             root.down = false
             if (event.button != Qt.LeftButton) return;
             if (root.releaseAction) root.releaseAction();
-            if (event.x < 0 || event.y < 0 || event.x >= width || event.y >= height) {
+            if ((root.cancelClickOnDrag && dragged) || event.x < 0 || event.y < 0 || event.x >= width || event.y >= height) {
                 if (root.inkEnabled) rippleFadeAnim.restart();
                 return;
             }

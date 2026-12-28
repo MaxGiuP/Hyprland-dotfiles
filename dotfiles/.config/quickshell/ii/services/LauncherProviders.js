@@ -42,3 +42,16 @@ function expression(query, prefix) {
     if (!explicit && !/[0-9π]/.test(text)) return "";
     return text;
 }
+
+var SUPPORTED_CURRENCIES = ["GBP", "EUR", "USD", "CHF", "JPY", "CAD", "AUD", "BTC", "ETH", "SOL"];
+
+function currency(query) {
+    var match = /^\s*([0-9]+(?:[.,][0-9]+)?)\s*([a-zA-Z]{3})\s+(?:(?:to|in|->|=)\s+)?([a-zA-Z]{3})\s*$/i.exec(String(query || ""));
+    if (!match) return null;
+    var amount = parseFloat(match[1].replace(",", "."));
+    var from = match[2].toUpperCase();
+    var to = match[3].toUpperCase();
+    if (!isFinite(amount) || amount < 0 || from === to) return null;
+    if (SUPPORTED_CURRENCIES.indexOf(from) < 0 || SUPPORTED_CURRENCIES.indexOf(to) < 0) return null;
+    return { amount: amount, from: from, to: to, raw: String(query || "").trim() };
+}

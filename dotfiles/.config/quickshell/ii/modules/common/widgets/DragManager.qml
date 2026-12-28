@@ -12,6 +12,8 @@ MouseArea {
 
     property bool interactive: true
     property bool automaticallyReset: true
+    property real dragThreshold: Qt.styleHints.startDragDistance
+    readonly property bool wasDragged: _wasDragged
     readonly property real dragDiffX: _dragDiffX
     readonly property real dragDiffY: _dragDiffY
     property real startX: 0
@@ -25,6 +27,7 @@ MouseArea {
     signal dragReleased(diffX: real, diffY: real)
     
     property bool dragging: false
+    property bool _wasDragged: false
     property real _dragDiffX: 0
     property real _dragDiffY: 0
 
@@ -43,10 +46,13 @@ MouseArea {
         if (mouse.button === Qt.LeftButton) {
             startX = mouse.x
             startY = mouse.y
+            _wasDragged = false
+            _dragDiffX = 0
+            _dragDiffY = 0
         }
     }
     onReleased: (mouse) => {
-        if (!root.interactive) {
+        if (!root.interactive || mouse.button !== Qt.LeftButton) {
             return;
         }
         dragging = false
@@ -59,18 +65,28 @@ MouseArea {
         if (!root.interactive) {
             return;
         }
-        if (mouse.buttons & Qt.LeftButton) {
-            root._dragDiffX = mouse.x - startX
-            root._dragDiffY = mouse.y - startY
-            const dist = Math.sqrt(root._dragDiffX * root._dragDiffX + root._dragDiffY * root._dragDiffY);
+        if (root.pressed && (mouse.buttons & Qt.LeftButton)) {
+            const dx = mouse.x - startX
+            const dy = mouse.y - startY
+            const dist = Math.hypot(dx, dy)
+            if (!root._wasDragged) {
+                if (root.dragThreshold > 0 ? dist < root.dragThreshold : dist === 0) {
+                    return;
+                }
+                root._wasDragged = true
+            }
+            root._dragDiffX = dx
+            root._dragDiffY = dy
             root.dragPressed(_dragDiffX, _dragDiffY);
             root.dragging = true;
         }
     }
-    onCanceled: (mouse) => {
+    onCanceled: () => {
         if (!root.interactive) {
             return;
         }
-        released(mouse);
+        root._wasDragged = true;
+        dragging = false;
+        root.resetDrag();
     }
 }

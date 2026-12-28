@@ -9,6 +9,7 @@ RippleButton {
     property string urgency
 
     implicitHeight: 34
+    cancelClickOnDrag: true
     leftPadding: 15
     rightPadding: 15
     buttonRadius: Appearance.rounding.small

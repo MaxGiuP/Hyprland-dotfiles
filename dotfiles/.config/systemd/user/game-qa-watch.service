@@ -1,0 +1,13 @@
+[Unit]
+Description=Yield background game/app QA runs to interactive games and low memory
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/libexec/game_qa_watch.py
+Restart=on-failure
+RestartSec=5
+Nice=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

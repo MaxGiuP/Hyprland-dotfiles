@@ -13,6 +13,7 @@ Scope {
     signal shouldReFocus()
     signal unlocked(targetAction: var)
     signal failed()
+    signal userActivity()
 
     // These properties are in the context and not individual lock surfaces
     // so all surfaces can share the same state.
@@ -22,12 +23,22 @@ Scope {
     property bool fingerprintsConfigured: false
     property var targetAction: LockContext.ActionEnum.Unlock
     property bool alsoInhibitIdle: false
+    property int remainingSleepMinutes: 15
+    property double lastActivityNoteMs: 0
     property int failedAttempts: 0
     property int attemptLimit: 25
     property bool lockoutActive: false
     property int lockoutDurationMs: 60000
     property int lockoutRemainingMs: 0
     property double lockoutDeadline: 0
+
+    function noteActivity() {
+        const now = Date.now();
+        if (now - root.lastActivityNoteMs >= 1000) {
+            root.lastActivityNoteMs = now;
+            root.userActivity();
+        }
+    }
 
     function resetTargetAction() {
         root.targetAction = LockContext.ActionEnum.Unlock;
@@ -57,6 +68,7 @@ Scope {
     }
 
     onCurrentTextChanged: {
+        root.noteActivity();
         if (currentText.length > 0) {
             showFailure = false;
             GlobalStates.screenUnlockFailed = false;

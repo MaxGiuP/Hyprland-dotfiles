@@ -82,6 +82,14 @@ Rectangle {
                 onClicked: SidebarMarkets.refresh()
             }
             SidebarActionButton {
+                objectName: "marketFinanceDesk"
+                actionStyle: "text"
+                iconOnly: true
+                iconName: "currency_exchange"
+                buttonText: Translation.tr("FX converter & IBKR desk")
+                onClicked: Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "sidebarLeft", "openTool", "finance"])
+            }
+            SidebarActionButton {
                 objectName: "marketPreferences"
                 actionStyle: "text"
                 iconOnly: true
@@ -153,9 +161,35 @@ Rectangle {
                 spacing: root.narrow ? 6 : 12
                 Accessible.name: details + " " + price.text + " " + change.text
                 HoverHandler { id: hover }
-                ToolTip.visible: hover.hovered
-                ToolTip.delay: 400
-                ToolTip.text: row.details
+                ToolTip {
+                    id: marketToolTip
+                    visible: hover.hovered
+                    delay: 400
+                    padding: 0
+                    margins: 6
+                    implicitWidth: marketTipBg.implicitWidth
+                    implicitHeight: marketTipBg.implicitHeight
+                    background: Rectangle {
+                        id: marketTipBg
+                        implicitWidth: Math.min(root.width - 16, marketTipLabel.implicitWidth + 20)
+                        implicitHeight: marketTipLabel.implicitHeight + 10
+                        radius: Appearance.rounding?.verysmall ?? 8
+                        color: {
+                            const c = Qt.color(Appearance.colors?.colTooltip ?? "#e2e2e9");
+                            return Qt.rgba(c.r, c.g, c.b, 1);
+                        }
+                    }
+                    contentItem: StyledText {
+                        id: marketTipLabel
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        width: Math.min(root.width - 36, implicitWidth)
+                        text: row.details
+                        wrapMode: Text.Wrap
+                        font.pixelSize: Appearance.font?.pixelSize?.smaller ?? 12
+                        color: Appearance.colors?.colOnTooltip ?? "#2e3036"
+                    }
+                }
 
                 ColumnLayout {
                     Layout.fillWidth: true

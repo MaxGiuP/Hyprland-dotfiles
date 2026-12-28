@@ -34,6 +34,7 @@ Singleton {
     Connections {
         target: Appearance.m3colors
         function onM3primaryChanged() { if (root.loaded) applyDelay.restart() }
+        function onM3tertiaryChanged() { if (root.loaded) applyDelay.restart() }
     }
     Timer {
         id: applyDelay
@@ -50,7 +51,8 @@ Singleton {
             "--preset", Config.options.appearance.effects.preset === "fullGlass" ? "fullGlass" : "balanced",
             // Only update the saved desktop policy, even during a game.
             "--reduce-motion", Config.options.accessibility.reduceMotion ? "true" : "false",
-            "--accent", Appearance.m3colors.m3primary.toString()]
+            "--accent", Appearance.m3colors.m3primary.toString(),
+            "--accent-secondary", Appearance.m3colors.m3tertiary.toString()]
         stderr: StdioCollector { onStreamFinished: root.lastError = text.trim() }
         onExited: (exitCode, exitStatus) => {
             if (exitCode !== 0) console.warn(`[DesktopEffects] ${root.lastError || 'Could not apply compositor effects'}`)

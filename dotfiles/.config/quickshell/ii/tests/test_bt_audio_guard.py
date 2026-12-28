@@ -84,3 +84,30 @@ def test_preferred_bearer_switches_to_bredr_when_le_connect_fails(monkeypatch):
     assert any("org.bluez.Bearer.BREDR1" in c and c[-1] == "Connect" for c in calls)
     assert any(c[-3:] == ["PreferredBearer", "s", "bredr"] for c in calls)
 
+
+def test_idle_tick_skips_redundant_pactl_queries_and_uses_slow_poll(monkeypatch):
+    pactl_calls = []
+
+    def fake_pactl_json(kind):
+        pactl_calls.append(kind)
+        return []
+
+    monkeypatch.setattr(g, "pactl_json", fake_pactl_json)
+    monkeypatch.setattr(g, "list_adapters", lambda: [("/org/bluez/hci0", "AA:BB:CC:DD:EE:FF", True)])
+    monkeypatch.setattr(g, "disabled_adapters", lambda: set())
+    monkeypatch.setattr(g, "bluetoothd_pid", lambda: "1234")
+    monkeypatch.setattr(g, "run", lambda cmd, timeout=5.0: __import__("subprocess").CompletedProcess(cmd, 0, stdout="b true\n", stderr=""))
+
+    guard = g.Guard()
+    assert not guard.needs_fast_poll()
+    guard.tick()
+    assert pactl_calls == ["cards"]
+    assert not guard.needs_fast_poll()
+
+    # Grace/reconnect state switches back to fast poll.
+    guard.recent_disconnects["bluez_card.TEST"] = (1.0, "/org/bluez/hci0/dev_TEST")
+    assert guard.needs_fast_poll()
+    guard.recent_disconnects.clear()
+    guard.cards["bluez_card.TEST"] = g.CardState(announced=True, off_since=1.0)
+    assert guard.needs_fast_poll()
+

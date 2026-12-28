@@ -29,6 +29,7 @@ Item {
         if (buttons.showWallpaperPicker) actions.push({label: root.wallpaperLabel, icon: "wallpaper", run: () => root.openWallpaperPicker()})
         if (buttons.showKeyboardToggle) actions.push({label: Translation.tr("On-screen keyboard"), icon: "keyboard", run: () => GlobalStates.oskOpen = !GlobalStates.oskOpen})
         if (buttons.showLiveCaptions) actions.push({label: Translation.tr("Live captions"), icon: "closed_caption", run: () => Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "liveCaptionsWindow", "toggle"])})
+        actions.push({label: Translation.tr("Window layout"), icon: "view_quilt", run: () => Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "layoutSwitcher", "toggle"])})
         actions.push({label: Translation.tr("Settings"), icon: "settings", run: () => GlobalStates.openSettings()})
         return actions
     }

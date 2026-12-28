@@ -1611,11 +1611,32 @@ Item {
                                                     hoverEnabled: true
                                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                                     cursorShape: Qt.PointingHandCursor
+                                                    property real _pressX: 0
+                                                    property real _pressY: 0
+                                                    property bool _wasDragged: false
+                                                    onPressed: mouse => {
+                                                        if (mouse.button === Qt.LeftButton) {
+                                                            _pressX = mouse.x;
+                                                            _pressY = mouse.y;
+                                                            _wasDragged = false;
+                                                        }
+                                                    }
+                                                    onPositionChanged: mouse => {
+                                                        if (pressed && (mouse.buttons & Qt.LeftButton)
+                                                            && Math.hypot(mouse.x - _pressX, mouse.y - _pressY) >= Qt.styleHints.startDragDistance) {
+                                                            _wasDragged = true;
+                                                        }
+                                                    }
+                                                    onCanceled: () => {
+                                                        _wasDragged = true;
+                                                    }
                                                     onClicked: mouse => {
                                                         if (mouse.button === Qt.RightButton) {
                                                             phoneNotifCard.expanded = !phoneNotifCard.expanded;
                                                             return;
                                                         }
+                                                        if (_wasDragged)
+                                                            return;
                                                         if (!Notifications.activatePhoneNotificationPayload(phoneNotifCard.notif, phoneNotifCard))
                                                             phoneNotifCard.expanded = !phoneNotifCard.expanded;
                                                     }

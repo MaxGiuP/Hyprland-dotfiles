@@ -56,6 +56,9 @@ ShellRoot {
         Cliphist.refresh()
         Wallpapers.load()
         Updates.load()
+        PipewireEqualizer.load()
+        ScreenRecall.load()
+        UsageTracker.load()
     }
 
 

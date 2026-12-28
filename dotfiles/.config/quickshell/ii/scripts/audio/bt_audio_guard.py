@@ -24,19 +24,39 @@ from dataclasses import dataclass, field
 from typing import Any
 
 POLL_S = 2.0
+IDLE_POLL_S = 15.0
 OFF_GRACE_S = 4.0          # headset connected with profile "off" this long -> repair
 HFP_IDLE_GRACE_S = 2.5     # Return bap-duplex / HFP to 48kHz Hi-Fi stereo once mic is idle
 CONNECT_RETRY_S = 15.0
 STACK_EVENT_WINDOW_S = 20.0   # disconnect this close to a bluetoothd/adapter reset -> auto-reconnect
 RECONNECT_FOR_S = 90.0
 CONFIG_PATH = __import__("pathlib").Path.home() / ".config/bt-audio-guard.json"
+_CONFIG_CACHE: tuple[str, int, int, dict[str, Any]] | None = None
 
 
 def load_config() -> dict[str, Any]:
+    global _CONFIG_CACHE
+    path_str = str(CONFIG_PATH)
     try:
-        return json.loads(CONFIG_PATH.read_text())
-    except Exception:
+        st = CONFIG_PATH.stat()
+    except OSError:
+        _CONFIG_CACHE = None
         return {}
+    if (
+        _CONFIG_CACHE is not None
+        and _CONFIG_CACHE[0] == path_str
+        and _CONFIG_CACHE[1] == st.st_mtime_ns
+        and _CONFIG_CACHE[2] == st.st_size
+    ):
+        return _CONFIG_CACHE[3]
+    try:
+        data = json.loads(CONFIG_PATH.read_text())
+        if not isinstance(data, dict):
+            data = {}
+    except Exception:
+        data = {}
+    _CONFIG_CACHE = (path_str, st.st_mtime_ns, st.st_size, data)
+    return data
 
 
 def disabled_adapters() -> set[str]:
@@ -53,13 +73,14 @@ def device_supports_le_audio(path: str) -> bool:
     return bool(res and res.returncode == 0 and BAP_ASCS_UUID in res.stdout.lower())
 
 
-def set_preferred_bearer(path: str, bearer: str) -> None:
+def set_preferred_bearer(path: str, bearer: str) -> bool:
     if not path or bearer not in ("le", "bredr", "last-seen"):
-        return
+        return False
     res = run(["busctl", "get-property", "org.bluez", path, "org.bluez.Device1", "PreferredBearer"], timeout=2)
     if res and res.returncode == 0 and f'"{bearer}"' in res.stdout:
-        return
-    run(["busctl", "set-property", "org.bluez", path, "org.bluez.Device1", "PreferredBearer", "s", bearer], timeout=2)
+        return True
+    res_set = run(["busctl", "set-property", "org.bluez", path, "org.bluez.Device1", "PreferredBearer", "s", bearer], timeout=2)
+    return bool(res_set and res_set.returncode == 0)
 
 
 def is_bearer_connected(path: str, bearer_iface: str) -> bool:
@@ -234,32 +255,49 @@ def list_adapters() -> list[tuple[str, str, bool]]:
     return out
 
 
-def adapters_powered() -> bool:
+def adapters_powered(adapters: list[tuple[str, str, bool]] | None = None) -> bool:
     """True when every adapter that should be on is powered (disabled adapters ignored)."""
     off = disabled_adapters()
-    wanted = [x for x in list_adapters() if x[1] not in off]
+    items = list_adapters() if adapters is None else adapters
+    wanted = [x for x in items if x[1] not in off]
     return bool(wanted) and all(p for _, _, p in wanted)
 
 
-def enforce_disabled_adapters() -> None:
+def enforce_disabled_adapters(adapters: list[tuple[str, str, bool]] | None = None) -> set[str]:
     off = disabled_adapters()
-    for path, addr, powered in list_adapters():
+    items = list_adapters() if adapters is None else adapters
+    for path, addr, powered in items:
         if addr in off and powered:
             log(f"powering off disabled adapter {addr} ({path})")
             run(["busctl", "set-property", "org.bluez", path, "org.bluez.Adapter1", "Powered", "b", "false"])
+    return off
 
 
-def ensure_adapters_pairable() -> None:
+def ensure_adapters_pairable(
+    adapters: list[tuple[str, str, bool]] | None = None,
+    verified_pairable: set[str] | None = None,
+) -> None:
     """Keep powered, enabled adapters pairable so BlueZ never rejects UI pairing requests."""
     off = disabled_adapters()
-    for path, addr, powered in list_adapters():
+    items = list_adapters() if adapters is None else adapters
+    active_paths = {path for path, addr, powered in items if addr not in off and powered}
+    if verified_pairable is not None:
+        verified_pairable.intersection_update(active_paths)
+    for path, addr, powered in items:
         if addr in off or not powered:
             continue
+        if verified_pairable is not None and path in verified_pairable:
+            continue
         p = run(["busctl", "get-property", "org.bluez", path, "org.bluez.Adapter1", "Pairable"], timeout=2)
-        if p and p.returncode == 0 and "false" in p.stdout.lower():
-            log(f"enabling Pairable on adapter {addr} ({path})")
-            run(["busctl", "set-property", "org.bluez", path, "org.bluez.Adapter1", "PairableTimeout", "u", "0"], timeout=2)
-            run(["busctl", "set-property", "org.bluez", path, "org.bluez.Adapter1", "Pairable", "b", "true"], timeout=2)
+        if p and p.returncode == 0:
+            if "false" in p.stdout.lower():
+                log(f"enabling Pairable on adapter {addr} ({path})")
+                run(["busctl", "set-property", "org.bluez", path, "org.bluez.Adapter1", "PairableTimeout", "u", "0"], timeout=2)
+                res_set = run(["busctl", "set-property", "org.bluez", path, "org.bluez.Adapter1", "Pairable", "b", "true"], timeout=2)
+                if verified_pairable is not None and res_set and res_set.returncode == 0:
+                    verified_pairable.add(path)
+            elif verified_pairable is not None and "true" in p.stdout.lower():
+                verified_pairable.add(path)
 
 
 def _trust_device_async(dev_path: str) -> None:
@@ -268,7 +306,7 @@ def _trust_device_async(dev_path: str) -> None:
     threading.Thread(target=_worker, daemon=True).start()
 
 
-def start_bluez_agent() -> None:
+def start_bluez_agent(wake: threading.Event | None = None) -> None:
     """Register a persistent auto-accept org.bluez.Agent1 default pairing agent on system D-Bus."""
     AGENT_PATH = "/org/quickshell/bt_agent"
     AGENT_IFACE = "org.bluez.Agent1"
@@ -359,6 +397,13 @@ def start_bluez_agent() -> None:
             path="/org/freedesktop/DBus",
             arg0="org.bluez",
         )
+        if wake is not None:
+            for sig in ("PropertiesChanged", "InterfacesAdded", "InterfacesRemoved"):
+                bus.add_signal_receiver(
+                    lambda *a, **kw: wake.set(),
+                    signal_name=sig,
+                    bus_name="org.bluez",
+                )
         register_agent()
         _ = agent
         GLib.MainLoop().run()
@@ -380,17 +425,31 @@ class Guard:
         self.recent_disconnects: dict[str, tuple[float, str]] = {}  # card -> (time, bluez path)
         self.reconnect: dict[str, dict[str, float | str]] = {}
         self.paths: dict[str, str] = {}
+        self.verified_pairable: set[str] = set()
+        self.verified_bearers: dict[str, str] = {}
+
+    def needs_fast_poll(self) -> bool:
+        if self.recent_disconnects or self.reconnect:
+            return True
+        return any(
+            st.off_since is not None or st.hfp_idle_since is not None or not st.announced
+            for st in self.cards.values()
+        )
 
     def watch_stack(self, now: float) -> None:
-        enforce_disabled_adapters()
-        ensure_adapters_pairable()
+        adapters = list_adapters()
+        enforce_disabled_adapters(adapters)
+        ensure_adapters_pairable(adapters, self.verified_pairable)
         pid = bluetoothd_pid()
-        powered = adapters_powered()
+        powered = adapters_powered(adapters)
         if pid != self.bt_pid or powered != self.powered:
             if pid != self.bt_pid:
                 log(f"bluetoothd restarted ({self.bt_pid or '-'} -> {pid or '-'})")
+                self.verified_pairable.clear()
+                self.verified_bearers.clear()
             else:
                 log(f"adapter power changed (all powered: {powered})")
+                self.verified_pairable.clear()
             self.last_stack_event = now
             self.bt_pid = pid
             self.powered = powered
@@ -451,10 +510,27 @@ class Guard:
     def tick(self) -> None:
         now = time.monotonic()
         cards = [c for c in pactl_json("cards") if str(c.get("name", "")).startswith("bluez_card.")]
-        sinks = pactl_json("sinks")
-        sources = pactl_json("sources")
-        outputs = pactl_json("source-outputs")
-        src_by_index = {s.get("index"): str(s.get("name", "")) for s in sources}
+        active_paths = {
+            str((c.get("properties") or {}).get("api.bluez5.path") or "")
+            for c in cards
+        }
+        for p in list(self.verified_bearers):
+            if p not in active_paths:
+                del self.verified_bearers[p]
+        if cards:
+            sinks = pactl_json("sinks")
+            sources = pactl_json("sources")
+            if any(is_hfp(str(c.get("active_profile") or "")) for c in cards):
+                outputs = pactl_json("source-outputs")
+                src_by_index = {s.get("index"): str(s.get("name", "")) for s in sources}
+            else:
+                outputs = []
+                src_by_index = {}
+        else:
+            sinks = []
+            sources = []
+            outputs = []
+            src_by_index = {}
 
         self.watch_stack(now)
         seen = set()
@@ -472,10 +548,10 @@ class Guard:
             if path:
                 # Keep PreferredBearer aligned with the live bearer so Bluetooth UI reconnects never get
                 # trapped on LE1 when the headset is currently operating in Classic BR/EDR mode.
-                if profile.startswith("bap"):
-                    set_preferred_bearer(path, "le")
-                elif profile.startswith("a2dp"):
-                    set_preferred_bearer(path, "bredr")
+                desired_bearer = "le" if profile.startswith("bap") else ("bredr" if profile.startswith("a2dp") else "")
+                if desired_bearer and self.verified_bearers.get(path) != desired_bearer:
+                    if set_preferred_bearer(path, desired_bearer):
+                        self.verified_bearers[path] = desired_bearer
             if st is None:
                 # Cards present at startup are left alone (respect existing routing).
                 st = CardState(announced=not self.started)
@@ -548,10 +624,10 @@ class Guard:
 
 
 def main() -> int:
-    start_bluez_agent()
+    wake = threading.Event()
+    start_bluez_agent(wake)
     guard = Guard()
     log("started")
-    wake = threading.Event()
 
     def subscribe() -> None:
         # React to card/sink changes immediately instead of waiting for the next poll.
@@ -571,7 +647,7 @@ def main() -> int:
             guard.tick()
         except Exception as exc:  # keep the service alive no matter what
             log(f"tick error: {exc}")
-        if wake.wait(POLL_S):
+        if wake.wait(POLL_S if guard.needs_fast_poll() else IDLE_POLL_S):
             time.sleep(0.15)  # let PipeWire finish creating the new node
             wake.clear()
 

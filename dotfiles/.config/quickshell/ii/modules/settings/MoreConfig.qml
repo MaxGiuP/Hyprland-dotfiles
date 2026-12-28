@@ -363,11 +363,21 @@ ContentPage {
         ConfigRow {
             uniform: true
             ConfigSwitch {
+                buttonIcon: "push_pin"
+                text: Translation.tr("Keep left sidebar pinned")
+                checked: Config.options.sidebar.keepLeftSidebarPinned
+                onCheckedChanged: Config.options.sidebar.keepLeftSidebarPinned = checked
+            }
+            ConfigSwitch {
                 buttonIcon: "dock_to_right"
                 text: Translation.tr("Keep right sidebar loaded")
                 checked: Config.options.sidebar.keepRightSidebarLoaded
                 onCheckedChanged: Config.options.sidebar.keepRightSidebarLoaded = checked
             }
+        }
+
+        ConfigRow {
+            uniform: true
             ConfigSwitch {
                 buttonIcon: "animation"
                 text: Translation.tr("AI text fade-in")

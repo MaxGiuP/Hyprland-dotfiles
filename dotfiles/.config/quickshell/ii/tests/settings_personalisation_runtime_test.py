@@ -32,8 +32,21 @@ property var availableLanguages: []''',
         "DesktopEffects": 'property string lastError: ""',
         "Wallpapers": 'property var wallpapers: []; property string directory: ""; function refresh() {} function load() {}',
         "AppSearch": 'property var list: []; function guessIcon(id) {return "application-x-executable"}',
-        "IdleLockConfig": '''function lockTimeoutMinutes() {return 10}
-function setLockTimeout(value) {} function setSuspendTimeout(value) {}''',
+        "Idle": 'property bool inhibit: false; property bool lockSleepInhibit: false; function toggleInhibit() {} function toggleLockSleepInhibit() {}',
+        "IdleLockConfig": '''function autoLockEnabled() {return true}
+function setAutoLockEnabled(value) {}
+function lockTimeoutMinutes() {return 10}
+function setLockTimeout(value) {}
+function sleepWhenLockedEnabled() {return true}
+function setSleepWhenLockedEnabled(value) {}
+function sleepAfterLockedMinutes() {return 15}
+function setSleepAfterLockedTimeout(value) {}
+function displayOffWhenLockedEnabled() {return true}
+function setDisplayOffWhenLockedEnabled(value) {}
+function displayOffLockedMinutes() {return 1}
+function setDisplayOffLockedTimeout(value) {}
+function suspendTimeoutMinutes() {return 25}
+function setSuspendTimeout(value) {}''',
     }
     # Preserve the external theme service API and pure font parsing helpers,
     # without its FileViews, subprocess scanners, writes or system commands.

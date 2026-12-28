@@ -507,8 +507,13 @@ Singleton {
             property JsonObject lock: JsonObject {
                 property bool useHyprlock: false
                 property bool launchOnStartup: false
+                property bool autoLock: true
                 property int timeout: 10
-                property int suspendTimeout: 45
+                property bool sleepWhenLocked: true
+                property int sleepAfterLockedTimeout: 15
+                property bool displayOffWhenLocked: true
+                property int displayOffTimeout: 1
+                property int suspendTimeout: 25
                 property JsonObject blur: JsonObject {
                     property bool enable: true
                     property real radius: 100
@@ -631,6 +636,7 @@ Singleton {
             }
 
             property JsonObject sidebar: JsonObject {
+                property bool keepLeftSidebarPinned: false
                 property bool keepRightSidebarLoaded: false
                 property bool showAudioStream: true
                 property JsonObject translator: JsonObject {

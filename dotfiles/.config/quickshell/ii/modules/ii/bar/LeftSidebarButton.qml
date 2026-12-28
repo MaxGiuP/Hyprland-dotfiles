@@ -233,24 +233,24 @@ RippleButton {
     altAction: () => QuickAgent.triggerVoiceCommand()
 
     property real pulseOpacity: 1.0
-    SequentialAnimation on pulseOpacity {
+    Timer {
+        id: pulseTimer
+        property real phase: 0.0
+        interval: 125
+        repeat: true
         running: !Appearance.reduceMotion && (
             (root.statusMode === "live" && !QuickAgent.liveMicMuted)
             || (root.statusMode === "voice" && QuickAgent.voiceListening)
             || root.statusMode === "working"
         )
-        loops: Animation.Infinite
-        NumberAnimation {
-            from: 1.0
-            to: 0.38
-            duration: root.isLiveOrMicState ? 680 : 900
-            easing.type: Easing.InOutSine
+        onRunningChanged: {
+            phase = 0.0
+            if (!running) root.pulseOpacity = 1.0
         }
-        NumberAnimation {
-            from: 0.38
-            to: 1.0
-            duration: root.isLiveOrMicState ? 680 : 900
-            easing.type: Easing.InOutSine
+        onTriggered: {
+            const periodMs = root.isLiveOrMicState ? 1360.0 : 1800.0
+            phase = (phase + (2.0 * Math.PI * interval / periodMs)) % (2.0 * Math.PI)
+            root.pulseOpacity = 0.69 + 0.31 * Math.cos(phase)
         }
     }
 

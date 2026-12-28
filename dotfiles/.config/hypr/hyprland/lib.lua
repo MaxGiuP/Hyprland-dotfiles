@@ -280,6 +280,34 @@ function M.resize_in_direction(direction)
     end
 end
 
+function M.toggle_split_orientation()
+    return function()
+        local monitor = hl.get_active_monitor()
+        local workspace = visible_workspace(monitor) or hl.get_active_workspace()
+        local layout = workspace and workspace.tiled_layout or "dwindle"
+        if layout == "master" then
+            hl.dispatch(hl.dsp.layout("orientationcycle left top"))
+        elseif layout == "scrolling" then
+            hl.dispatch(hl.dsp.layout("colresize +conf"))
+        else
+            hl.dispatch(hl.dsp.layout("togglesplit"))
+        end
+    end
+end
+
+function M.swap_split_siblings()
+    return function()
+        local monitor = hl.get_active_monitor()
+        local workspace = visible_workspace(monitor) or hl.get_active_workspace()
+        local layout = workspace and workspace.tiled_layout or "dwindle"
+        if layout == "master" then
+            hl.dispatch(hl.dsp.layout("swapwithmaster"))
+        else
+            hl.dispatch(hl.dsp.layout("swapsplit"))
+        end
+    end
+end
+
 function M.capture_workspace_chord()
     return function()
         local workspace_id, monitor = current_workspace_context()
@@ -451,6 +479,9 @@ function M.dispatcher(name, params, opts)
     if name == "togglegroup" then
         return hl.dsp.group.toggle()
     end
+    if name == "changegroupactive" then
+        return params == "b" and hl.dsp.group.prev() or hl.dsp.group.next()
+    end
     if name == "swapwindow" then
         return hl.dsp.window.swap({ direction = params })
     end
@@ -490,13 +521,170 @@ local function bind_opts(opts)
     return opts or {}
 end
 
+local USAGE_MOD_ORDER = { "SUPER", "CTRL", "ALT", "SHIFT" }
+local USAGE_MOD_ALIASES = {
+    SUPER = "SUPER",
+    META = "SUPER",
+    WIN = "SUPER",
+    CTRL = "CTRL",
+    CONTROL = "CTRL",
+    ALT = "ALT",
+    SHIFT = "SHIFT",
+}
+local USAGE_SKIP_KEYS = {
+    super_l = true,
+    super_r = true,
+    shift_l = true,
+    shift_r = true,
+    control_l = true,
+    control_r = true,
+    alt_l = true,
+    alt_r = true,
+    catchall = true,
+    mouse_up = true,
+    mouse_down = true,
+}
+local USAGE_MAX_SPOOL_BYTES = 262144
+local usage_last_logged_at = {}
+
+local function usage_spool_path()
+    if type(os) ~= "table" or type(os.getenv) ~= "function" then
+        return nil
+    end
+    local override = os.getenv("II_USAGE_STATE_DIR")
+    if override and override ~= "" then
+        return override .. "/keybinds.jsonl"
+    end
+    local xdg_state = os.getenv("XDG_STATE_HOME")
+    if xdg_state and xdg_state ~= "" then
+        return xdg_state .. "/ii-usage/keybinds.jsonl"
+    end
+    return HOME .. "/.local/state/ii-usage/keybinds.jsonl"
+end
+
+local function usage_canonical_spec(mods, key)
+    local key_str = tostring(M.expand(key or "")):gsub("^%s+", ""):gsub("%s+$", "")
+    if key_str == "" then
+        return nil
+    end
+    local key_low = key_str:lower()
+    if USAGE_SKIP_KEYS[key_low] or key_low:sub(1, 6) == "mouse:" then
+        return nil
+    end
+    local mods_str = tostring(M.expand(mods or "")):gsub("%+", " + ")
+    local seen = {}
+    local extra = {}
+    for token in mods_str:gmatch("[^+%s]+") do
+        local up = token:upper()
+        local mapped = USAGE_MOD_ALIASES[up]
+        if mapped then
+            seen[mapped] = true
+        elseif up ~= "" and not seen[up] then
+            seen[up] = true
+            table.insert(extra, up)
+        end
+    end
+    table.sort(extra)
+    local ordered = {}
+    for _, m in ipairs(USAGE_MOD_ORDER) do
+        if seen[m] then
+            table.insert(ordered, m)
+        end
+    end
+    for _, m in ipairs(extra) do
+        table.insert(ordered, m)
+    end
+    table.insert(ordered, key_str:upper())
+    return table.concat(ordered, " + ")
+end
+
+local function usage_should_track(opts)
+    if rawget(_G, "II_USAGE_DISABLE_KEYBIND_LOG") == true then
+        return false
+    end
+    if type(opts) ~= "table" then
+        return true
+    end
+    if opts.release or opts.non_consuming or opts.ignore_mods or opts.mouse then
+        return false
+    end
+    return true
+end
+
+local function usage_json_escape(value)
+    return tostring(value or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("[\r\n\t]", " ")
+end
+
+local function usage_record_keybind(canonical_spec, is_repeating)
+    if not canonical_spec or rawget(_G, "II_USAGE_DISABLE_KEYBIND_LOG") == true then
+        return
+    end
+    if type(os) ~= "table" or type(os.time) ~= "function" then
+        return
+    end
+    if type(io) ~= "table" or type(io.open) ~= "function" then
+        return
+    end
+    local now = os.time()
+    if is_repeating then
+        local prev = usage_last_logged_at[canonical_spec]
+        if prev and (now - prev) < 2 then
+            return
+        end
+    end
+    usage_last_logged_at[canonical_spec] = now
+    local path = usage_spool_path()
+    if not path then
+        return
+    end
+    pcall(function()
+        local f = io.open(path, "a")
+        if not f then
+            return
+        end
+        local pos = f:seek("end")
+        if pos and pos > USAGE_MAX_SPOOL_BYTES then
+            f:close()
+            os.rename(path, path .. ".1")
+            f = io.open(path, "a")
+            if not f then
+                return
+            end
+        end
+        f:write(string.format('{"ts":%d,"spec":"%s"}\n', now, usage_json_escape(canonical_spec)))
+        f:close()
+    end)
+end
+
 function M.bind(mods, key, dispatcher, params, opts)
     opts = opts or {}
     local options = bind_opts(opts)
+    local spec = M.keyspec(mods, key)
+    local track = usage_should_track(options)
+    local canonical_spec = track and usage_canonical_spec(mods, key) or nil
+    local is_repeating = options.repeating == true
+
     if type(dispatcher) == "function" then
-        return hl.bind(M.keyspec(mods, key), dispatcher, options)
+        if canonical_spec then
+            local orig = dispatcher
+            return hl.bind(spec, function(...)
+                usage_record_keybind(canonical_spec, is_repeating)
+                return orig(...)
+            end, options)
+        end
+        return hl.bind(spec, dispatcher, options)
     end
-    return hl.bind(M.keyspec(mods, key), M.dispatcher(dispatcher, params, opts), options)
+
+    if canonical_spec and type(io) == "table" and type(io.open) == "function" and hl and hl.bind then
+        pcall(hl.bind, spec, function()
+            usage_record_keybind(canonical_spec, is_repeating)
+        end, {
+            non_consuming = true,
+            transparent = true,
+            locked = options.locked,
+        })
+    end
+    return hl.bind(spec, M.dispatcher(dispatcher, params, opts), options)
 end
 
 function M.exec_on_start(cmd)

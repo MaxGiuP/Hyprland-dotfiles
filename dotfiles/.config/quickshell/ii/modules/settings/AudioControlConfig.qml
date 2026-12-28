@@ -17,7 +17,8 @@ ContentPage {
     readonly property var tabs: [
         { name: Translation.tr("Output"), icon: "volume_up" },
         { name: Translation.tr("Input"), icon: "mic" },
-        { name: Translation.tr("Sound & safety"), icon: "hearing" }
+        { name: Translation.tr("Sound & safety"), icon: "hearing" },
+        { name: Translation.tr("Equalizer"), icon: "equalizer" }
     ]
 
     function applySubTab(subTab, sectionId = "") {
@@ -686,5 +687,13 @@ ContentPage {
                 "command -v helvum >/dev/null 2>&1 && exec helvum"
             ])
         }
+    }
+
+    // ── Equalizer ────────────────────────────────────────────────────────────
+    Loader {
+        Layout.fillWidth: true
+        active: root.currentSubTab === 3
+        visible: active
+        source: Qt.resolvedUrl("PipewireEqualizerSection.qml")
     }
 }

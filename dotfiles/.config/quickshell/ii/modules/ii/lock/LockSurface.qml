@@ -52,9 +52,10 @@ MouseArea {
     }
     hoverEnabled: true
     acceptedButtons: Qt.LeftButton
-    onPressed: mouse => { forceFieldFocus(); }
-    onPositionChanged: mouse => { forceFieldFocus(); }
+    onPressed: mouse => { root.context.noteActivity(); forceFieldFocus(); }
+    onPositionChanged: mouse => { root.context.noteActivity(); forceFieldFocus(); }
     Keys.onPressed: event => {
+        root.context.noteActivity();
         root.context.resetClearTimer();
         if (event.key === Qt.Key_Escape) root.context.currentText = "";
         forceFieldFocus();
@@ -217,7 +218,9 @@ MouseArea {
                 enabled: timeoutStepper.minutes > timeoutStepper.minimumMinutes
                 onClicked: timeoutStepper.valueRequested(Math.max(
                     timeoutStepper.minimumMinutes,
-                    timeoutStepper.minutes - timeoutStepper.stepMinutes
+                    timeoutStepper.minutes <= 5
+                        ? timeoutStepper.minutes - 1
+                        : Math.max(5, timeoutStepper.minutes - timeoutStepper.stepMinutes)
                 ))
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
@@ -232,7 +235,9 @@ MouseArea {
                 enabled: timeoutStepper.minutes < timeoutStepper.maximumMinutes
                 onClicked: timeoutStepper.valueRequested(Math.min(
                     timeoutStepper.maximumMinutes,
-                    timeoutStepper.minutes + timeoutStepper.stepMinutes
+                    timeoutStepper.minutes < 5
+                        ? timeoutStepper.minutes + 1
+                        : timeoutStepper.minutes + timeoutStepper.stepMinutes
                 ))
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
@@ -1231,16 +1236,22 @@ MouseArea {
                     Layout.fillWidth: true
                     spacing: 6
                     MaterialSymbol {
-                        text: "schedule"
+                        text: Idle.lockSleepInhibit || !IdleLockConfig.sleepWhenLockedEnabled() ? "bedtime_off" : "schedule"
                         iconSize: 16
                         color: Appearance.colors.colPrimary
                     }
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("Idle schedule")
+                        text: Idle.lockSleepInhibit
+                            ? Translation.tr("Sleep paused while locked")
+                            : (!IdleLockConfig.sleepWhenLockedEnabled()
+                                ? Translation.tr("Automatic sleep while locked is off")
+                                : Translation.tr("Sleeps after %1 min locked · ~%2 min left")
+                                    .arg(IdleLockConfig.sleepAfterLockedMinutes())
+                                    .arg(root.context.remainingSleepMinutes))
                         font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
+                        color: Idle.lockSleepInhibit ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
                         elide: Text.ElideRight
                     }
                 }
@@ -1256,14 +1267,17 @@ MouseArea {
                         Layout.preferredWidth: 500
                         Layout.minimumWidth: idleControls.columns === 2 ? 390 : 0
                         iconName: "bedtime"
-                        label: Translation.tr("Sleep after inactivity")
-                        minutes: IdleLockConfig.suspendTimeoutMinutes()
-                        minimumMinutes: IdleLockConfig.lockTimeoutMinutes() + 5
-                        maximumMinutes: 480
+                        label: Translation.tr("Sleep after locked")
+                        minutes: IdleLockConfig.sleepAfterLockedMinutes()
+                        minimumMinutes: 1
+                        maximumMinutes: 240
                         stepMinutes: 5
-                        enabled: !Idle.inhibit
+                        enabled: IdleLockConfig.sleepWhenLockedEnabled() && !Idle.lockSleepInhibit
                         opacity: enabled ? 1 : 0.55
-                        onValueRequested: value => IdleLockConfig.setSuspendTimeout(value)
+                        onValueRequested: value => {
+                            IdleLockConfig.setSleepAfterLockedTimeout(value);
+                            root.context.noteActivity();
+                        }
 
                         Behavior on opacity {
                             NumberAnimation {
@@ -1281,12 +1295,16 @@ MouseArea {
                         Layout.minimumWidth: idleControls.columns === 2 ? 170 : 0
                         implicitHeight: 52
                         buttonRadius: Appearance.rounding.normal
-                        toggled: Idle.inhibit
+                        toggled: Idle.lockSleepInhibit
+                        enabled: IdleLockConfig.sleepWhenLockedEnabled() || Idle.lockSleepInhibit
                         colBackground: Appearance.colors.colLayer2
                         colBackgroundHover: Appearance.colors.colLayer2Hover
                         colBackgroundToggled: Appearance.colors.colPrimary
                         colBackgroundToggledHover: Appearance.colors.colPrimaryHover
-                        onClicked: Idle.toggleInhibit()
+                        onClicked: {
+                            Idle.toggleLockSleepInhibit();
+                            root.context.noteActivity();
+                        }
 
                         contentItem: RowLayout {
                             anchors.fill: parent
@@ -1295,7 +1313,7 @@ MouseArea {
                             spacing: 8
 
                             MaterialSymbol {
-                                text: "coffee"
+                                text: keepAwakeButton.toggled ? "bedtime_off" : "bedtime"
                                 iconSize: 18
                                 color: keepAwakeButton.toggled
                                     ? keepAwakeButton.colForegroundToggled
@@ -1304,7 +1322,9 @@ MouseArea {
                             StyledText {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                text: Translation.tr("Keep awake")
+                                text: keepAwakeButton.toggled
+                                    ? Translation.tr("Don't sleep: On")
+                                    : Translation.tr("Don't sleep")
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 font.weight: Font.Medium
                                 elide: Text.ElideRight

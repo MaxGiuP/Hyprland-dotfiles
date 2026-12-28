@@ -56,7 +56,7 @@ Loader {
             anchors.fill: parent
             anchors.margins: 4
             radius: Appearance.rounding.windowRounding
-            color: Appearance.colors.colLayer0
+            color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
             border.width: 1
             border.color: Appearance.colors.colLayer0Border
             opacity: 0

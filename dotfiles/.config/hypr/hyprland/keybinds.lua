@@ -32,6 +32,7 @@ local superSearchMenu = [[~/.config/hypr/hyprland/scripts/super_search_menu.sh]]
 for _, direction_key in ipairs({ "Left", "Right", "Up", "Down" }) do
     hl.unbind("SUPER + " .. direction_key)
 end
+hl.unbind("SUPER + code:62")
 
 -- # Lines ending with `# [hidden]` won't be shown on cheatsheet
 -- # Lines starting with #! are section headings
@@ -54,9 +55,9 @@ for _, key in ipairs({
     [[Tab]], [[V]], [[A]], [[B]], [[O]], [[N]], [[S]], [[Slash]], [[K]], [[M]], [[G]], [[J]],
     [[Print]], [[Period]], [[F1]], [[Left]], [[Right]], [[Up]], [[Down]], [[BracketLeft]], [[BracketRight]],
     [[Q]], [[Space]], [[D]], [[F]], [[P]], [[R]], [[1]], [[2]], [[3]], [[4]], [[5]], [[6]],
-    [[7]], [[8]], [[9]], [[0]], [[Page_Down]], [[Page_Up]], [[L]], [[Minus]], [[Equal]],
-    [[Return]], [[T]], [[E]], [[W]], [[C]], [[X]], [[I]], [[Backslash]], [[BackSpace]],
-    [[Semicolon]], [[Apostrophe]], [[code:62]], [[code:119]]
+    [[7]], [[8]], [[9]], [[0]], [[Page_Down]], [[Page_Up]], [[L]], [[Minus]], [[Equal]], [[plus]],
+    [[Return]], [[T]], [[E]], [[W]], [[C]], [[X]], [[I]], [[U]], [[Backslash]], [[BackSpace]],
+    [[Semicolon]], [[Apostrophe]], [[code:47]], [[code:48]], [[code:51]], [[code:62]], [[code:119]]
 }) do
     bind([[Super]], key, [[exec]], superSearchMenu .. [[ cancel]], { non_consuming = true, transparent = true })
 end
@@ -144,6 +145,7 @@ bind([[Super]], [[Period]], [[exec]], [[qs -c $qsConfig ipc call TEST_ALIVE || p
 bind([[Super+Shift]], [[S]], [[exec]], [[qs -p ~/.config/quickshell/$qsConfig/screenshot.qml || pidof slurp || hyprshot --freeze --clipboard-only --mode region --silent]], { description = [[Screen snip]] }) -- Screen snip
 -- # OCR
 bind([[Super+Shift]], [[T]], [[exec]], [[~/.config/hypr/hyprland/scripts/copy_region_text.sh]], { description = [[Copy text from screen]] }) -- Copy text from screen
+bind([[Super+Shift]], [[Y]], [[exec]], [[~/.config/hypr/hyprland/scripts/capture_recall_window.sh]], { description = [[Index window in Screen Recall]] }) -- Index window in Screen Recall
 -- # Color picker
 bind([[Super+Shift]], [[C]], [[exec]], [[hyprpicker -a]], { description = [[Color picker]] }) -- Pick color (Hex) >> clipboard
 -- # Fullscreen screenshot
@@ -194,17 +196,23 @@ bind([[Super]], [[BackSpace]], [[exec]], [[python3 ~/.config/hypr/hyprland/scrip
 
 
 -- # Window split ratio
--- #/# binde = Super, ;/',, # Adjust split ratio
+-- #/# binde = Super, ò/à (;/'),, # Adjust split ratio
 bind([[Super]], [[Semicolon]], [[layoutmsg]], [[splitratio -0.1]], { repeating = true }) -- [hidden]
 bind([[Super]], [[Apostrophe]], [[layoutmsg]], [[splitratio +0.1]], { repeating = true }) -- [hidden]
+bind([[Super]], [[code:47]], [[layoutmsg]], [[splitratio -0.1]], { repeating = true }) -- [hidden]
+bind([[Super]], [[code:48]], [[layoutmsg]], [[splitratio +0.1]], { repeating = true }) -- [hidden]
 -- # Positioning mode
 bind([[Super]], [[Space]], [[togglefloating]], [[]], nil) -- Float/Tile
 bind([[Super]], [[D]], [[fullscreenstate]], [[1 1 toggle]], nil) -- Maximize
 bind([[Super]], [[F]], [[fullscreen]], [[0]], nil) -- Fullscreen
 bind([[Super+Alt]], [[F]], [[fullscreenstate]], [[0 3]], nil) -- Fullscreen spoof
 bind([[Super]], [[P]], [[exec]], [[mailspring]], { description = [[Open Mailspring]] })
-bind([[Super]], [[code:62]], [[layoutmsg]], [[togglesplit]], nil) -- [hidden] Toggle split
+-- #/# bind = Super, Right Shift,, # Flip horizontal/vertical split
+bind([[Super]], [[Shift_R]], h.toggle_split_orientation(), nil, { non_consuming = true }) -- [hidden] Flip horizontal/vertical split
+-- #/# bind = Super, ù (DE Hash),, # Swap split panes
+bind([[Super]], [[code:51]], h.swap_split_siblings(), nil, nil) -- [hidden] Swap split panes
 bind([[Super]], [[R]], [[global]], [[quickshell:layoutSwitcherToggle]], nil) -- Choose window layout
+bind([[Super+Shift]], [[R]], [[exec]], [[~/.config/hypr/hyprland/scripts/cycle_layout.sh]], { description = [[Cycle workspace layout]] }) -- Cycle workspace layout
 
 -- #/# bind = Super+Shift, Hash,, # Send to workspace # (1, 2, 3,...)
 for _, workspace in ipairs({
@@ -239,7 +247,9 @@ bind([[Ctrl+Super+Shift]], [[Left]], [[movetoworkspace]], [[r-1]], nil) -- [hidd
 
 bind([[Super+Alt]], [[S]], [[movetoworkspacesilent]], [[special]], nil) -- Send to scratchpad
 
-bind([[Ctrl+Super]], [[S]], [[togglespecialworkspace]], [[]], nil) -- [hidden]
+bind([[Ctrl+Super]], [[S]], [[togglespecialworkspace]], [[]], nil) -- Toggle scratchpad
+bind([[Super]], [[U]], [[togglegroup]], [[]], { description = [[Toggle window group]] }) -- Toggle window group
+bind([[Super+Shift]], [[U]], [[changegroupactive]], [[f]], { description = [[Next window in group]] }) -- Next window in group
 bind([[Alt]], [[Tab]], [[cyclenext]], [[]], nil) -- [hidden] sus keybind
 bind([[Alt]], [[Tab]], [[bringactivetotop]], [[]], nil) -- [hidden] bring it to the top
 
@@ -320,6 +330,8 @@ bind([[Super]], [[Minus]], [[exec]], [[qs -c $qsConfig ipc call zoom zoomOut]], 
 bind([[Super]], [[Equal]], [[exec]], [[qs -c $qsConfig ipc call zoom zoomIn]], { repeating = true }) -- Zoom in
 bind([[Super]], [[Minus]], [[exec]], [[qs -c $qsConfig ipc call TEST_ALIVE || ~/.config/hypr/hyprland/scripts/zoom.sh decrease 0.1]], { repeating = true }) -- [hidden] Zoom out
 bind([[Super]], [[Equal]], [[exec]], [[qs -c $qsConfig ipc call TEST_ALIVE || ~/.config/hypr/hyprland/scripts/zoom.sh increase 0.1]], { repeating = true }) -- [hidden] Zoom in
+bind([[Super]], [[plus]], [[exec]], [[qs -c $qsConfig ipc call zoom zoomIn]], { repeating = true }) -- [hidden] Zoom in (IT/DE +)
+bind([[Super]], [[plus]], [[exec]], [[qs -c $qsConfig ipc call TEST_ALIVE || ~/.config/hypr/hyprland/scripts/zoom.sh increase 0.1]], { repeating = true }) -- [hidden] Zoom in (IT/DE +)
 
 -- ##! Media
 bind([[Super+Shift]], [[N]], [[exec]], [[playerctl next || playerctl position `bc <<< "100 * $(playerctl metadata mpris:length) / 1000000 / 100"`]], { locked = true }) -- Next track

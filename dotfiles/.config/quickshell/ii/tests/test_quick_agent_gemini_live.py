@@ -48,18 +48,19 @@ loud = struct.pack("<320h", *([16000] * 320))
 assert gl.pcm16_rms(silence) == 0.0
 assert 0.45 <= gl.pcm16_rms(loud) <= 0.52
 
-# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + 9 NON_BLOCKING tools + thinking
+# 2. Verify LiveConnectConfig uses gemini-4-live audio + transcriptions + 10 NON_BLOCKING tools + thinking
 cfg = gl.build_live_config("Aoede", "resume-tok-123", mode="assistant", thinking_level="low")
 assert cfg.input_audio_transcription is not None
 assert cfg.output_audio_transcription is not None
 assert cfg.session_resumption.handle == "resume-tok-123"
 assert str(cfg.thinking_config.thinking_level).upper().endswith("LOW")
 decls = cfg.tools[0].function_declarations
-assert len(decls) == 9
+assert len(decls) == 10
 assert {{d.name for d in decls}} == {{
     "desktop_control",
     "open_url",
     "browser_navigate",
+    "browser_page",
     "get_pc_status",
     "inspect_screen",
     "configure_live_session",
@@ -71,10 +72,21 @@ assert all(str(d.behavior).endswith("NON_BLOCKING") for d in decls)
 open_url_decl = next(d for d in decls if d.name == "open_url")
 assert "workspace" in open_url_decl.parameters.properties
 assert "new_window" in open_url_decl.parameters.properties
+browser_nav_decl = next(d for d in decls if d.name == "browser_navigate")
+assert "tab_query" in browser_nav_decl.parameters.properties
+browser_page_decl = next(d for d in decls if d.name == "browser_page")
+assert "urls" in browser_page_decl.parameters.properties
+assert "refs" in browser_page_decl.parameters.properties
+assert "sort_by" in browser_page_decl.parameters.properties
+assert "open_top" in browser_page_decl.parameters.properties
+assert "url_pattern" in browser_page_decl.parameters.properties
+cfg_sess_decl = next(d for d in decls if d.name == "configure_live_session")
+assert "thinking" in cfg_sess_decl.parameters.properties
 assert len(cfg.tools) == 1
 
-# 2a. Verify Paid/Ultra tier automatically unlocks GoogleSearch live grounding alongside NON_BLOCKING tools
+# 2a. Verify default assistant config uses MEDIUM thinking & Paid/Ultra tier unlocks GoogleSearch live grounding
 paid_cfg = gl.build_live_config("Aoede", None, mode="assistant", paid_tier=True)
+assert str(paid_cfg.thinking_config.thinking_level).upper().endswith("MEDIUM")
 assert len(paid_cfg.tools) == 2
 assert paid_cfg.tools[1].google_search is not None
 
