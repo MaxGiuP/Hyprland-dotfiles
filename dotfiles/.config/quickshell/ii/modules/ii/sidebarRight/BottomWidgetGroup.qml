@@ -161,14 +161,48 @@ Rectangle {
             }
         }
 
-        PageLoadingSkeleton {
+        Item {
+            id: tabBusyBar
+            visible: Boolean(UnifiedAgenda.loading || UnifiedAgenda.mutationBusy)
             anchors.left: rail.right
             anchors.leftMargin: 8
             anchors.top: parent.top
-            anchors.bottom: parent.bottom
             anchors.right: parent.right
-            compact: true
-            visible: tabStack.status === Loader.Loading
+            height: 3
+            z: 2
+            clip: true
+            property real phase: 0
+            readonly property bool animating: visible && !Appearance.reduceMotion
+
+            onAnimatingChanged: if (!animating) phase = 0
+
+            NumberAnimation on phase {
+                from: 0
+                to: 1
+                duration: Appearance.reduceMotion ? 0 : 1150
+                loops: Animation.Infinite
+                running: tabBusyBar.animating
+                easing.type: Easing.InOutCubic
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: Qt.alpha(Appearance.colors.colPrimary, 0.18)
+            }
+
+            Rectangle {
+                height: parent.height
+                radius: height / 2
+                color: Appearance.colors.colPrimary
+                opacity: Appearance.reduceMotion ? 0.75 : 1.0
+                width: Appearance.reduceMotion
+                    ? parent.width * 0.45
+                    : parent.width * (0.24 + 0.22 * Math.sin(tabBusyBar.phase * Math.PI))
+                x: Appearance.reduceMotion
+                    ? (parent.width - width) / 2
+                    : -width + tabBusyBar.phase * (parent.width + width)
+            }
         }
 
         Loader {
@@ -180,7 +214,6 @@ Rectangle {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.right: parent.right
-            asynchronous: true
             source: root.tabs[root.selectedTab].widget
             onLoaded: if (animatePage) pageFade.restart()
             NumberAnimation {

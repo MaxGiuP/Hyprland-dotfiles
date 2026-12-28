@@ -40,21 +40,41 @@ Scope {
         Scope {
             id: screenScope
             required property ShellScreen modelData
-            property bool warmLoaded: false
+            property bool hydrateContent: false
             readonly property bool sidebarOpen: GlobalStates.sidebarRightOpen && modelData.name === GlobalStates.sidebarRightScreen
-            onSidebarOpenChanged: if (sidebarOpen) warmLoaded = true
-            Timer {
-                id: rightSidebarPrewarmTimer
-                interval: 1200
-                repeat: false
-                running: !screenScope.warmLoaded
-                    && (Quickshell.screens.length <= 1
-                        || screenScope.modelData.name === (Hyprland.focusedMonitor?.name ?? Quickshell.screens[0]?.name ?? ""))
-                onTriggered: screenScope.warmLoaded = true
+
+            onSidebarOpenChanged: {
+                if (sidebarOpen) {
+                    if (Appearance.reduceMotion
+                        || sidebarContentLoader.status === Loader.Ready
+                        || Config.options.sidebar.keepRightSidebarLoaded) {
+                        rightHydrateDelayTimer.stop();
+                        screenScope.hydrateContent = true;
+                    } else {
+                        rightHydrateDelayTimer.restart();
+                    }
+                } else {
+                    rightHydrateDelayTimer.stop();
+                }
             }
+
+            Timer {
+                id: rightHydrateDelayTimer
+                interval: 165
+                repeat: false
+                onTriggered: {
+                    if (screenScope.sidebarOpen)
+                        screenScope.hydrateContent = true;
+                }
+            }
+
             PanelTransition {
                 id: reveal
                 open: screenScope.sidebarOpen
+                onMappedChanged: {
+                    if (!mapped && !screenScope.sidebarOpen)
+                        screenScope.hydrateContent = false;
+                }
             }
 
             PanelWindow {
@@ -72,7 +92,7 @@ Scope {
                 WlrLayershell.namespace: "quickshell:sidebarRight"
                 WlrLayershell.keyboardFocus: reveal.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
                 color: "transparent"
-                mask: Region { item: reveal.open ? sidebarContentLoader : null }
+                mask: Region { item: reveal.open ? slideContainer : null }
 
                 anchors {
                     top: true
@@ -88,8 +108,10 @@ Scope {
                                 if (!screenScope.sidebarOpen)
                                     return;
                                 GlobalFocusGrab.addDismissable(panelWindow);
-                                sidebarContentLoader.forceActiveFocus();
-                                sidebarContentLoader.item?.forceActiveFocus();
+                                if (sidebarContentLoader.status === Loader.Ready) {
+                                    sidebarContentLoader.forceActiveFocus();
+                                    sidebarContentLoader.item?.forceActiveFocus();
+                                }
                             });
                         } else {
                             GlobalFocusGrab.removeDismissable(panelWindow);
@@ -103,39 +125,86 @@ Scope {
                     }
                 }
 
-                Loader {
-                    id: sidebarContentLoader
-                    // Keep the active/pre-warmed monitor tree warm across closes
-                    // so every open slides in at full refresh rate without a
-                    // synchronous QML compile stall.
-                    active: reveal.mapped || screenScope.warmLoaded || Config.options.sidebar.keepRightSidebarLoaded
-                    asynchronous: !screenScope.sidebarOpen && !reveal.mapped
+                Item {
+                    id: slideContainer
                     x: root.sidebarWidth - (root.sidebarWidth - Appearance.sizes.elevationMargin) * reveal.progress
                     y: Appearance.sizes.hyprlandGapsOut
                     width: root.sidebarWidth - Appearance.sizes.hyprlandGapsOut - Appearance.sizes.elevationMargin
                     height: Math.max(0, parent.height - 2 * Appearance.sizes.hyprlandGapsOut)
 
-                    focus: screenScope.sidebarOpen
-                    activeFocusOnTab: true
-                    TapHandler {
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                        onPressedChanged: {
-                            if (pressed) {
-                                sidebarContentLoader.forceActiveFocus();
-                                sidebarContentLoader.item?.forceActiveFocus();
-                            }
-                        }
+                    PanelTransition {
+                        id: rightContentFade
+                        open: sidebarContentLoader.status === Loader.Ready && reveal.mapped
+                        enterDuration: 150
+                        exitDuration: 0
                     }
-                    Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Escape) {
-                            panelWindow.hide();
+
+                    StyledRectangularShadow {
+                        target: rightLoadingCard
+                        radius: rightLoadingCard.radius
+                        visible: rightContentFade.progress < 1
+                        opacity: 1 - rightContentFade.progress
+                    }
+
+                    Rectangle {
+                        id: rightLoadingCard
+                        anchors.fill: parent
+                        visible: rightContentFade.progress < 1
+                        color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
+                        border.width: 1
+                        border.color: Appearance.colors.colLayer0Border
+                        radius: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
+                        clip: true
+
+                        SidebarLoadingShell {
+                            anchors.fill: parent
+                            side: "right"
+                            bottomCollapsed: Persistent.states?.sidebar?.bottomGroup?.collapsed ?? false
                         }
                     }
 
-                    sourceComponent: SidebarRightContent {}
-                    onLoaded: root.registerContent(screenScope.modelData.name, item)
-                    onActiveChanged: if (!active) root.registerContent(screenScope.modelData.name, null)
-                    Component.onDestruction: root.registerContent(screenScope.modelData.name, null)
+                    Loader {
+                        id: sidebarContentLoader
+                        anchors.fill: parent
+                        // Hydrate asynchronously only after the slide settles, and
+                        // unload from RAM once closed unless explicitly kept loaded.
+                        active: (reveal.mapped && screenScope.hydrateContent) || Config.options.sidebar.keepRightSidebarLoaded
+                        asynchronous: true
+                        opacity: rightContentFade.progress
+                        visible: opacity > 0
+
+                        focus: screenScope.sidebarOpen
+                        activeFocusOnTab: true
+                        TapHandler {
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                            onPressedChanged: {
+                                if (pressed) {
+                                    sidebarContentLoader.forceActiveFocus();
+                                    sidebarContentLoader.item?.forceActiveFocus();
+                                }
+                            }
+                        }
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Escape) {
+                                panelWindow.hide();
+                            }
+                        }
+
+                        sourceComponent: SidebarRightContent {}
+                        onLoaded: {
+                            root.registerContent(screenScope.modelData.name, item);
+                            if (screenScope.sidebarOpen) {
+                                Qt.callLater(() => {
+                                    if (!screenScope.sidebarOpen)
+                                        return;
+                                    sidebarContentLoader.forceActiveFocus();
+                                    item?.forceActiveFocus();
+                                });
+                            }
+                        }
+                        onActiveChanged: if (!active) root.registerContent(screenScope.modelData.name, null)
+                        Component.onDestruction: root.registerContent(screenScope.modelData.name, null)
+                    }
                 }
             }
         }

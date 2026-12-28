@@ -19,7 +19,15 @@ Scope {
     property bool releasingKeyboardFocus: false
     property real sidebarWidth: root.extend ? Appearance.sizes.sidebarWidthExtended : Appearance.sizes.sidebarWidth
     property Item sidebarContent: null
+    property var sidebarIncubator: null
+    property string pendingSurfaceRequest: ""
     property var calculatorState: null
+    PanelTransition {
+        id: leftContentFade
+        open: root.sidebarContent !== null && root.sidebarContentRequired
+        enterDuration: 150
+        exitDuration: 0
+    }
     // Keep unsent drafts in memory across idle content releases.
     property var sidebarDrafts: ({})
     // Read the window/screen scope of the reparented content, not the global
@@ -115,19 +123,86 @@ Scope {
             root.sidebarContent.parent = targetParent;
     }
 
-    function ensureSidebarContent() {
-        if (root.sidebarContent)
+    function finishSidebarIncubation(inc) {
+        if (root.sidebarIncubator !== inc) {
+            if (inc && inc.object)
+                inc.object.destroy();
             return;
-
-        root.sidebarContent = sidebarContentComponent.createObject(null, {
-            "scopeRoot": root,
-        });
+        }
+        root.sidebarIncubator = null;
+        if (inc.status !== Component.Ready || !inc.object)
+            return;
+        if (!root.sidebarContentRequired && !(typeof QuickAgent !== "undefined" && QuickAgent && QuickAgent.liveVoiceActive)) {
+            inc.object.destroy();
+            return;
+        }
+        const item = inc.object;
+        item.opacity = Qt.binding(() => root.sidebarContentRequired ? leftContentFade.progress : 1);
+        root.sidebarContent = item;
         root.relocateSidebarContent();
+        if (root.pendingSurfaceRequest.length > 0) {
+            const req = root.pendingSurfaceRequest;
+            root.pendingSurfaceRequest = "";
+            if (item.selectSurface)
+                item.selectSurface(req);
+        } else if (GlobalStates.sidebarLeftTabRequest === "events" || GlobalStates.sidebarLeftTabRequest === "activity") {
+            if (item.selectSurface)
+                item.selectSurface(GlobalStates.sidebarLeftTabRequest);
+        }
+        if (GlobalStates.sidebarLeftOpen)
+            Qt.callLater(root.focusSidebarContent);
+    }
+
+    function ensureSidebarContent(immediate = false) {
+        if (root.sidebarContent) {
+            root.relocateSidebarContent();
+            return;
+        }
+        if (immediate) {
+            if (root.sidebarIncubator) {
+                root.sidebarIncubator.forceCompletion();
+                return;
+            }
+            const item = sidebarContentComponent.createObject(null, {
+                "scopeRoot": root,
+            });
+            if (!item)
+                return;
+            item.opacity = Qt.binding(() => root.sidebarContentRequired ? leftContentFade.progress : 1);
+            root.sidebarContent = item;
+            root.relocateSidebarContent();
+            return;
+        }
+        if (root.sidebarIncubator)
+            return;
+        const inc = sidebarContentComponent.incubateObject(null, {
+            "scopeRoot": root,
+        }, Qt.Asynchronous);
+        if (!inc)
+            return;
+        root.sidebarIncubator = inc;
+        if (inc.status === Component.Ready) {
+            root.finishSidebarIncubation(inc);
+        } else if (inc.status === Component.Error) {
+            root.sidebarIncubator = null;
+        } else {
+            inc.onStatusChanged = function(status) {
+                if (status === Component.Ready || status === Component.Error)
+                    root.finishSidebarIncubation(inc);
+            };
+        }
     }
 
     function releaseSidebarContent() {
         if (root.sidebarContentRequired || !root.sidebarContent)
             return;
+        if (typeof QuickAgent !== "undefined" && QuickAgent && QuickAgent.liveVoiceActive)
+            return;
+        const windows = Object.values(root.panelWindowsByScreen || {});
+        if (windows.some(w => w && w.visible) || detachedSidebarWindow.visible) {
+            sidebarContentReleaseTimer.restart();
+            return;
+        }
 
         const oldContent = root.sidebarContent;
         root.sidebarContent = null;
@@ -137,10 +212,22 @@ Scope {
     function syncSidebarContent() {
         if (root.sidebarContentRequired) {
             sidebarContentReleaseTimer.stop();
-            root.ensureSidebarContent();
+            if (root.sidebarContent) {
+                root.relocateSidebarContent();
+            } else if (Appearance.reduceMotion || root.detach || root.permanentlyPinned) {
+                leftHydrateDelayTimer.stop();
+                root.ensureSidebarContent(false);
+            } else if (!leftHydrateDelayTimer.running && !root.sidebarIncubator) {
+                leftHydrateDelayTimer.restart();
+            }
+        } else {
+            leftHydrateDelayTimer.stop();
+            root.pendingSurfaceRequest = "";
+            if (root.sidebarIncubator) {
+                root.sidebarIncubator = null;
+            }
+            sidebarContentReleaseTimer.restart();
         }
-        // Keep the sidebar content warm once created so repeated opens never
-        // stall frame 1 of the slide-in animation.
     }
 
     function focusSidebarContent() {
@@ -326,19 +413,30 @@ Scope {
     }
 
     Timer {
-        id: sidebarContentPrewarmTimer
-        interval: 1700
+        id: leftHydrateDelayTimer
+        interval: 165
         repeat: false
-        running: root.sidebarContent === null && Quickshell.screens.length > 0
-        onTriggered: root.ensureSidebarContent()
+        onTriggered: {
+            if (root.sidebarContentRequired)
+                root.ensureSidebarContent(false);
+        }
     }
 
     Timer {
         id: sidebarContentReleaseTimer
-        // Retained for lifecycle symmetry; normal closes keep content warm.
-        interval: 300000
+        // Unload cleanly shortly after the close slide finishes unmapping so
+        // idle RAM stays low while avoiding mid-exit destruction.
+        interval: Appearance.reduceMotion ? 50 : 320
         repeat: false
         onTriggered: root.releaseSidebarContent()
+    }
+
+    Connections {
+        target: QuickAgent
+        function onLiveVoiceActiveChanged() {
+            if (!QuickAgent.liveVoiceActive && !root.sidebarContentRequired)
+                sidebarContentReleaseTimer.restart();
+        }
     }
 
     Component.onCompleted: {
@@ -633,6 +731,12 @@ Scope {
                                 panelWindow.hide();
                         }
                     }
+
+                    SidebarLoadingShell {
+                        anchors.fill: parent
+                        side: "left"
+                        visible: root.sidebarContent === null || (root.sidebarContentRequired && leftContentFade.progress < 1)
+                    }
                 }
             }
 
@@ -702,6 +806,12 @@ Scope {
                 target: detachedSidebarBackground
                 radius: detachedSidebarBackground.radius
             }
+
+            SidebarLoadingShell {
+                anchors.fill: parent
+                side: "left"
+                visible: root.sidebarContent === null || (root.sidebarContentRequired && leftContentFade.progress < 1)
+            }
         }
     }
 
@@ -761,16 +871,23 @@ Scope {
         function openTool(id: string): bool {
             if (!["practice", "translator"].includes(id)) return false;
             if (id === "translator" && !Config.options?.sidebar?.translator?.enable) return false;
-            root.ensureSidebarContent();
-            if (!root.sidebarContent.selectSurface(id)) return false;
+            if (root.sidebarContent?.selectSurface) {
+                if (!root.sidebarContent.selectSurface(id)) return false;
+            } else {
+                root.pendingSurfaceRequest = id;
+                if (Persistent.ready)
+                    Persistent.states.sidebar.leftTab = id;
+            }
             GlobalStates.openSidebarLeft();
             return true;
         }
 
         function surface(name: string): bool {
             if (!["agent", "today", "tasks", "activity", "events", "tools", "assist", "practice", "translator"].includes(name)) return false;
-            root.ensureSidebarContent();
-            return root.sidebarContent.selectSurface(name);
+            if (root.sidebarContent?.selectSurface)
+                return root.sidebarContent.selectSurface(name);
+            root.pendingSurfaceRequest = name;
+            return true;
         }
 
         function state(): string {
