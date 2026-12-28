@@ -200,7 +200,7 @@ Singleton {
             isDdc = !!match;
             busNum = match?.busNum ?? "";
             if (isDdc) {
-                initProc.command = ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"];
+                initProc.command = ["ddcutil", "--skip-ddc-checks", "--sleep-multiplier", ".2", "-b", busNum, "getvcp", "10", "--brief"];
             } else if (monitor.isInternalPanel) {
                 // Support dual-eDP laptops (e.g. ASUS ZenBook Duo eDP-2 asus_screenpad).
                 const probe = screen.name === "eDP-2"
@@ -282,7 +282,7 @@ Singleton {
             const brightnessValue = Math.max(monitor.multipliedBrightness, 0);
             if (isDdc) {
                 const rawValueRounded = Math.max(Math.floor(brightnessValue * monitor.rawMaxBrightness), 1);
-                setProc.exec(["ddcutil", "--noverify", "-b", busNum, "setvcp", "10", rawValueRounded]);
+                setProc.exec(["ddcutil", "--noverify", "--skip-ddc-checks", "--sleep-multiplier", ".2", "-b", busNum, "setvcp", "10", String(rawValueRounded)]);
             } else {
                 const valuePercentNumber = Math.floor(brightnessValue * 100);
                 let valuePercent = `${valuePercentNumber}%`;

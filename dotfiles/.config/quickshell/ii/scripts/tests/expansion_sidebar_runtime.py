@@ -108,7 +108,7 @@ if __name__=='__main__':
  Timer {interval:100;running:true;onTriggered: {
   nav.restore();if(nav.surface!=="tools"||nav.subpage!=="calculator"||saved.leftTab!=="calculator")throw Error("selected tool restoration");
   nav.back();if(nav.subpage!=="")throw Error("back");nav.select("tasks");nav.restore();if(nav.surface!=="tasks")throw Error("reopen reset");
-  saved.leftTab="unknown";nav.restore();if(nav.surface!=="today")throw Error("unknown default");
+  saved.leftTab="unknown";nav.restore();if(nav.surface!=="agent")throw Error("unknown default");
   saved.leftTab="practice";nav.restore();if(nav.surface!=="tools"||nav.subpage!=="practice")throw Error("practice restoration");
   nav.select("today");nav.step(1);if(saved.leftTab!=="tasks")throw Error("keyboard persistence");nav.step(-1);if(saved.leftTab!=="today")throw Error("keyboard back");
   console.log("EXPANSION_PASS navigation");Qt.quit();

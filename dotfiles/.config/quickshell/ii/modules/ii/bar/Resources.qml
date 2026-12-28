@@ -16,6 +16,19 @@ MouseArea {
     hoverEnabled: !Config.options.bar.tooltips.clickToShow
     acceptedButtons: Qt.NoButton
 
+    readonly property bool effectiveVisible: root.visible && (root.QsWindow.window?.visible ?? true)
+    function _syncDemand() {
+        Services.ResourceUsage.setConsumerDemand(root, root.effectiveVisible, ["resources"])
+        Services.SystemMetrics.setConsumerDemand(root, root.effectiveVisible, root.compact ? ["gpu"] : ["gpu", "network"])
+    }
+    onEffectiveVisibleChanged: root._syncDemand()
+    onCompactChanged: root._syncDemand()
+    Component.onCompleted: root._syncDemand()
+    Component.onDestruction: {
+        Services.ResourceUsage.releaseConsumer(root)
+        Services.SystemMetrics.releaseConsumer(root)
+    }
+
     function openTaskManager() {
         Quickshell.execDetached(["bash", "-lc", Config.options.apps.taskManager])
     }
@@ -83,8 +96,8 @@ MouseArea {
         // 5) Network sparkline
         Item {
             id: netSlot
-            visible: !root.compact
             Layout.leftMargin: 0
+            visible: !root.compact
             Layout.alignment: Qt.AlignVCenter
             width: 50
             height: parent.height
@@ -100,6 +113,7 @@ MouseArea {
                 property var upHist: []
                 property bool autoscale: true
                 property real graphMax: 1
+                property bool paintedIdleFlatline: false
 
                 function recomputeGraphMax() {
                     if (!autoscale) { graphMax = 1; return }
@@ -118,17 +132,33 @@ MouseArea {
                 }
 
                 function pushSample() {
-                    downHist.push(root.downMbps || 0)
-                    upHist.push(root.upMbps || 0)
+                    const down = root.downMbps || 0
+                    const up = root.upMbps || 0
+                    downHist.push(down)
+                    upHist.push(up)
                     if (downHist.length > maxPoints) downHist.shift()
                     if (upHist.length > maxPoints) upHist.shift()
+                    let allIdle = down <= 0.0005 && up <= 0.0005
+                    if (allIdle) {
+                        for (let i = 0; i < downHist.length; ++i) {
+                            if (downHist[i] > 0.0005 || upHist[i] > 0.0005) {
+                                allIdle = false
+                                break
+                            }
+                        }
+                    }
+                    if (allIdle && paintedIdleFlatline)
+                        return
                     recomputeGraphMax()
+                    paintedIdleFlatline = allIdle
                     canvas.requestPaint()
                 }
 
                 Canvas {
                     id: canvas
                     anchors.fill: parent
+                    onWidthChanged: netSpark.paintedIdleFlatline = false
+                    onHeightChanged: netSpark.paintedIdleFlatline = false
                     onPaint: {
                         const paintWidth = Number(width)
                         const paintHeight = Number(height)

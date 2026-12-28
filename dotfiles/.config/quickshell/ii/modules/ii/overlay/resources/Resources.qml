@@ -99,7 +99,7 @@ StyledOverlayWidget {
     Timer {
         id: sampleTimer
         interval: root.sampleIntervalMs
-        running: true
+        running: root.visible
         repeat: true
         onTriggered: {
             // Match what the bar uses
@@ -253,10 +253,20 @@ StyledOverlayWidget {
         }
     }
 
+    function _syncDemand() {
+        ResourceUsage.setConsumerDemand(root, root.visible, ["resources"])
+        SystemMetrics.setConsumerDemand(root, root.visible, ["gpu", "network"])
+    }
+    onVisibleChanged: root._syncDemand()
     Component.onCompleted: {
+        root._syncDemand()
         // Refresh shared data once so the overlay opens with a current sample.
         tryUpdateLinkSpeed()
         SystemMetrics.requestGpuRefresh()
         sampleTimer.triggered()
+    }
+    Component.onDestruction: {
+        ResourceUsage.releaseConsumer(root)
+        SystemMetrics.releaseConsumer(root)
     }
 }

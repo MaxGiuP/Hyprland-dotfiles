@@ -12,7 +12,7 @@ Singleton {
 
     // Enable only after ALL consumers register their effective visibility.
     // Until then retain legacy sampling, so an unmigrated bar never freezes.
-    property bool demandTrackingEnabled: false
+    property bool demandTrackingEnabled: true
     property var consumers: []
     function setConsumerDemand(owner, visible, channels) {
         if (!owner) return;
@@ -29,9 +29,14 @@ Singleton {
     }
 
     readonly property bool resourceDemand: hasDemand("resources")
+    readonly property bool perCoreDemand: hasDemand("perCore")
     onResourceDemandChanged: {
         previousCpuStats = undefined;
         perCorePrev = [];
+    }
+    onPerCoreDemandChanged: {
+        if (!perCoreDemand)
+            perCorePrev = [];
     }
 
     // Memory and swap (kB)
@@ -176,57 +181,68 @@ Singleton {
                 previousCpuStats = { total, idle }
             }
 
-            const re = /^cpu(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/gm
-            let m
-            const nextPrev = perCorePrev.slice()
-            const totalDiffs = []
-            const idleDiffs  = []
-            let maxCore = -1
+            if (root.perCoreDemand || !root.groupsReady) {
+                const re = /^cpu(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/gm
+                let m
+                const nextPrev = perCorePrev.slice()
+                const totalDiffs = []
+                const idleDiffs  = []
+                let maxCore = -1
 
-            while ((m = re.exec(textStat)) !== null) {
-                const core  = Number(m[1])
-                if (core > maxCore) maxCore = core
+                while ((m = re.exec(textStat)) !== null) {
+                    const core  = Number(m[1])
+                    if (core > maxCore) maxCore = core
 
-                const arr = m.slice(2).map(Number)
-                const total = arr.reduce((x, y) => x + y, 0)
-                const idle  = arr[3]
+                    const arr = m.slice(2).map(Number)
+                    const total = arr.reduce((x, y) => x + y, 0)
+                    const idle  = arr[3]
 
-                const prev = perCorePrev[core]
-                let td = 0
-                let id = 0
-                if (prev) {
-                    td = total - prev.total
-                    id = idle  - prev.idle
+                    const prev = perCorePrev[core]
+                    let td = 0
+                    let id = 0
+                    if (prev) {
+                        td = total - prev.total
+                        id = idle  - prev.idle
+                    }
+
+                    totalDiffs[core] = td
+                    idleDiffs[core]  = id
+                    nextPrev[core] = { total, idle }
                 }
 
-                totalDiffs[core] = td
-                idleDiffs[core]  = id
-                nextPrev[core] = { total, idle }
-            }
+                logicalCpuCount = maxCore + 1
+                if (!groupsReady && logicalCpuCount > 0) {
+                    buildGroups(logicalCpuCount)
+                }
 
-            logicalCpuCount = maxCore + 1
-            if (!groupsReady && logicalCpuCount > 0) {
-                buildGroups(logicalCpuCount)
-            }
+                let pTD = 0, pID = 0, eTD = 0, eID = 0
+                for (let i = 0; i < perfCores.length; i++) {
+                    const c = perfCores[i]
+                    pTD += totalDiffs[c] || 0
+                    pID += idleDiffs[c]  || 0
+                }
+                for (let i = 0; i < effCores.length; i++) {
+                    const c = effCores[i]
+                    eTD += totalDiffs[c] || 0
+                    eID += idleDiffs[c]  || 0
+                }
 
-            let pTD = 0, pID = 0, eTD = 0, eID = 0
-            for (let i = 0; i < perfCores.length; i++) {
-                const c = perfCores[i]
-                pTD += totalDiffs[c] || 0
-                pID += idleDiffs[c]  || 0
-            }
-            for (let i = 0; i < effCores.length; i++) {
-                const c = effCores[i]
-                eTD += totalDiffs[c] || 0
-                eID += idleDiffs[c]  || 0
-            }
+                perfUsage = pTD > 0 ? (1 - pID / pTD) : 0
+                effUsage  = eTD > 0 ? (1 - eID / eTD) : 0
+                perfUsagePercent = Math.round(perfUsage * 100)
+                effUsagePercent  = Math.round(effUsage * 100)
 
-            perfUsage = pTD > 0 ? (1 - pID / pTD) : 0
-            effUsage  = eTD > 0 ? (1 - eID / eTD) : 0
-            perfUsagePercent = Math.round(perfUsage * 100)
-            effUsagePercent  = Math.round(effUsage * 100)
+                perCorePrev = nextPrev
+            }
+        }
+    }
 
-            perCorePrev = nextPrev
+    Component.onCompleted: {
+        const khz = readCoreMaxFreq(0)
+        if (khz > 0) {
+            root.maxAvailableCpuString = (khz / 1000000).toFixed(0) + " GHz"
+        } else {
+            findCpuMaxFreqProc.running = true
         }
     }
 
@@ -234,7 +250,7 @@ Singleton {
         id: findCpuMaxFreqProc
         environment: ({ LANG: "C", LC_ALL: "C" })
         command: ["bash", "-c", "lscpu | grep 'CPU max MHz' | awk '{print $4}'"]
-        running: true
+        running: false
         stdout: StdioCollector {
             id: outputCollector
             onStreamFinished: {

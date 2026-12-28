@@ -302,6 +302,7 @@ ContentPage {
                             id: deviceSystemIcon
                             anchors.fill: parent
                             source: modelData.icon ? Quickshell.iconPath(modelData.icon, "") : ""
+                            sourceSize: Qt.size(64, 64)
                             visible: status === Image.Ready
                             fillMode: Image.PreserveAspectFit
                         }

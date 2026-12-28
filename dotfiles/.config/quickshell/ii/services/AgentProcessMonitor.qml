@@ -536,8 +536,12 @@ Singleton {
     }
 
     function refresh() {
-        if (!root.active || probeProc.running)
+        if (!root.active)
             return;
+        if (probeProc.running) {
+            probeProc.write("refresh\n");
+            return;
+        }
         root.busy = true;
         probeProc.running = true;
     }
@@ -577,37 +581,58 @@ Singleton {
     }
 
     Timer {
-        interval: root.pollIntervalMs
-        repeat: true
-        running: root.active
-        onTriggered: root.refresh()
+        id: probeRestartTimer
+        interval: 3000
+        repeat: false
+        onTriggered: {
+            if (root.active && !probeProc.running) {
+                root.busy = true;
+                probeProc.running = true;
+            }
+        }
     }
 
     Timer {
         interval: 1000
         repeat: true
-        running: root.active && (root.effectiveWorkingAgents > 0 || root.drawerOpen || root._hasAutoExpiringFinished)
+        running: root.active && (
+            root.drawerOpen
+            || root._hasAutoExpiringFinished
+            || ((typeof GlobalStates !== "undefined" && GlobalStates) && GlobalStates.sidebarLeftOpen)
+            || ((typeof QuickAgent !== "undefined" && QuickAgent) && (QuickAgent.running || QuickAgent.activeDelegatedCount > 0))
+        )
         onTriggered: root.nowEpoch = Math.floor(Date.now() / 1000)
     }
 
     Process {
         id: probeProc
-        command: ["python3", root.scriptPath]
-        stdout: StdioCollector { id: stdoutBuf }
+        command: ["python3", "-u", root.scriptPath, "--watch"]
+        running: root.active
+        stdinEnabled: true
+        stdout: SplitParser {
+            onRead: line => {
+                root.busy = false;
+                if (!root.active)
+                    return;
+                const trimmed = (line || "").trim();
+                if (!trimmed)
+                    return;
+                try {
+                    const payload = JSON.parse(trimmed);
+                    root.ingestSnapshot(payload);
+                    root.lastError = "";
+                } catch (err) {
+                    root.lastError = String(err);
+                }
+            }
+        }
         onExited: (exitCode, exitStatus) => {
             root.busy = false;
             if (!root.active)
                 return;
-            if (exitCode !== 0) {
-                root.lastError = "Telemetry probe exited with code " + exitCode;
-                return;
-            }
-            try {
-                const payload = JSON.parse(stdoutBuf.text);
-                root.ingestSnapshot(payload);
-            } catch (err) {
-                root.lastError = String(err);
-            }
+            if (exitCode !== 0)
+                root.lastError = "Telemetry stream exited with code " + exitCode;
+            probeRestartTimer.restart();
         }
     }
 }

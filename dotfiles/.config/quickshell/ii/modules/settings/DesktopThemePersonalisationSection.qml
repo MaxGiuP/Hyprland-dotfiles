@@ -162,6 +162,7 @@ Image {
     anchors.fill: parent
     source: Config.options.background?.wallpaperPath ?? ""
     fillMode: Image.PreserveAspectCrop
+    sourceSize: Qt.size(960, 540)
     asynchronous: true
     cache: false
     smooth: true

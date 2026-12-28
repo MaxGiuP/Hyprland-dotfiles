@@ -11,6 +11,11 @@ MouseArea {
     implicitWidth: columnLayout.implicitWidth
     hoverEnabled: !Config.options.bar.tooltips.clickToShow
 
+    readonly property bool effectiveVisible: root.visible && (root.QsWindow.window?.visible ?? true)
+    onEffectiveVisibleChanged: ResourceUsage.setConsumerDemand(root, root.effectiveVisible, ["resources"])
+    Component.onCompleted: ResourceUsage.setConsumerDemand(root, root.effectiveVisible, ["resources"])
+    Component.onDestruction: ResourceUsage.releaseConsumer(root)
+
     ColumnLayout {
         id: columnLayout
         spacing: 10

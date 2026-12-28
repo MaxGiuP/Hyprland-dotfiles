@@ -973,6 +973,8 @@ MouseArea {
                                         anchors.fill: parent
                                         source: MprisController.activeTrack?.artUrl ?? ""
                                         fillMode: Image.PreserveAspectCrop
+                                        sourceSize: Qt.size(256, 256)
+                                        asynchronous: true
                                         visible: status === Image.Ready
                                     }
                                     MaterialSymbol {

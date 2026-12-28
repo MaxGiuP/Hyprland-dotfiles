@@ -20,7 +20,7 @@ import uuid
 
 
 OUTPUT_SCHEMA = "quickshell.ddc-monitors.v1"
-CACHE_SCHEMA = 2
+CACHE_SCHEMA = 3
 DEFAULT_CACHE_MAX_AGE_SECONDS = 3600.0
 DEFAULT_LOCK_TIMEOUT_SECONDS = 2.0
 DEFAULT_DDCUTIL_TIMEOUT_SECONDS = 20.0
@@ -381,6 +381,42 @@ def concise_detail(value: str, limit: int = 240) -> str:
     return detail if len(detail) <= limit else f"{detail[:limit]}..."
 
 
+def verify_vcp_brightness(
+    executable: str, bus: str, timeout: float = 2.5
+) -> bool:
+    """Confirm a detected bus actually answers VCP 0x10 brightness reads."""
+    try:
+        res = subprocess.run(
+            [
+                executable,
+                "--skip-ddc-checks",
+                "--sleep-multiplier",
+                ".2",
+                "-b",
+                bus,
+                "getvcp",
+                "10",
+                "--brief",
+            ],
+            check=False,
+            capture_output=True,
+            env={**os.environ, "LC_ALL": "C"},
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if res.returncode != 0:
+        return False
+    for line in res.stdout.splitlines():
+        fields = line.strip().split()
+        if len(fields) >= 5 and fields[0] == "VCP" and fields[1].upper() == "10":
+            return True
+    return False
+
+
 def probe_ddcutil(
     executable: str, timeout: float
 ) -> tuple[list[dict[str, object]] | None, dict[str, str] | None, int]:
@@ -426,7 +462,12 @@ def probe_ddcutil(
             "code": "ddcutil_parse_error",
             "message": str(error),
         }, 65
-    return monitors, None, 0
+    verified = [
+        monitor
+        for monitor in monitors
+        if verify_vcp_brightness(executable, str(monitor["bus"]))
+    ]
+    return verified, None, 0
 
 
 def response(

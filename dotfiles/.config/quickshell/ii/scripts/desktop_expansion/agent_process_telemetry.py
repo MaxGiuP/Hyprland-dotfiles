@@ -21,8 +21,15 @@ import json
 import os
 from pathlib import Path
 import re
+import select
+import sys
 import time
 from typing import Any
+
+# Persistent in-memory caches for --watch streaming mode (avoiding disk I/O & re-parsing).
+_MEM_CPU_STATE: tuple[float, dict[str, int]] | None = None
+_STATIC_PROC_CACHE: dict[tuple[int, int], tuple[list[str], str, str]] = {}
+_TRANSCRIPT_RAW_CACHE: dict[str, tuple[int, int, list[dict[str, Any]], float | None]] = {}
 
 CONV_ID_RE = re.compile(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
 CLI_PROVIDERS = {
@@ -192,25 +199,33 @@ def analyze_brain_transcript(
     has_live_owner: bool,
 ) -> dict[str, Any] | None:
     try:
-        mtime = transcript_path.stat().st_mtime
+        st = transcript_path.stat()
     except Exception:
         return None
+    mtime = st.st_mtime
     mtime_age = max(0.0, now_epoch - mtime)
 
-    lines = read_tail_lines(transcript_path, max_bytes=262144)
-    if not lines:
-        return None
-
-    objs: list[dict[str, Any]] = []
-    for ln in lines:
-        try:
-            o = json.loads(ln)
-            if isinstance(o, dict):
-                objs.append(o)
-        except Exception:
-            continue
-    if not objs:
-        return None
+    tr_key = str(transcript_path)
+    cached_tr = _TRANSCRIPT_RAW_CACHE.get(tr_key)
+    if cached_tr and cached_tr[0] == st.st_mtime_ns and cached_tr[1] == st.st_size:
+        objs = cached_tr[2]
+        cached_turn_start = cached_tr[3]
+    else:
+        lines = read_tail_lines(transcript_path, max_bytes=262144)
+        if not lines:
+            return None
+        objs = []
+        for ln in lines:
+            try:
+                o = json.loads(ln)
+                if isinstance(o, dict):
+                    objs.append(o)
+            except Exception:
+                continue
+        if not objs:
+            return None
+        cached_turn_start = None
+        _TRANSCRIPT_RAW_CACHE[tr_key] = (st.st_mtime_ns, st.st_size, objs, None)
 
     last = objs[-1]
     last_type = str(last.get("type") or "")
@@ -224,7 +239,11 @@ def analyze_brain_transcript(
             turn_start_idx = idx
             break
     turn_objs = objs[turn_start_idx:]
-    turn_started_at = find_turn_start_epoch(transcript_path, objs, mtime)
+    if cached_turn_start is not None:
+        turn_started_at = cached_turn_start
+    else:
+        turn_started_at = find_turn_start_epoch(transcript_path, objs, mtime)
+        _TRANSCRIPT_RAW_CACHE[tr_key] = (st.st_mtime_ns, st.st_size, objs, turn_started_at)
 
     # Extract latest model & user prompt snippet
     model_label = ""
@@ -528,7 +547,8 @@ def args_tokens(cmdline: str) -> list[str]:
     return cmdline.split()
 
 
-def collect() -> dict[str, Any]:
+def collect(*, use_disk_cache: bool = True) -> dict[str, Any]:
+    global _MEM_CPU_STATE
     uid = os.getuid()
     self_pid = os.getpid()
     now_mono = time.time()
@@ -542,11 +562,17 @@ def collect() -> dict[str, Any]:
 
     runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/ii-runtime-{uid}")
     cache_path = runtime_dir / "ii-agent-process-telemetry.json"
-    prev_ts, prev_cpu = load_cpu_cache(cache_path)
+    if use_disk_cache:
+        prev_ts, prev_cpu = load_cpu_cache(cache_path)
+    elif _MEM_CPU_STATE is not None:
+        prev_ts, prev_cpu = _MEM_CPU_STATE
+    else:
+        prev_ts, prev_cpu = 0.0, {}
     dt = max(0.25, now_mono - prev_ts) if prev_ts > 0 else 0.0
 
     procs: dict[int, dict[str, Any]] = {}
     new_cpu: dict[str, int] = {}
+    seen_static_keys: set[tuple[int, int]] = set()
 
     proc_root = Path("/proc")
     for entry in os.listdir(proc_root):
@@ -588,17 +614,25 @@ def collect() -> dict[str, Any]:
         started_at = int(now_mono - elapsed_sec)
         mem_mb = round((rss_pages * page_size) / (1024 * 1024), 1)
 
-        try:
-            raw_cmd = (pdir / "cmdline").read_bytes()
-            args = [a.decode("utf-8", errors="ignore") for a in raw_cmd.split(b"\0") if a]
-        except Exception:
-            args = []
-        cmdline = " ".join(args).strip()
+        static_key = (pid, start_ticks)
+        seen_static_keys.add(static_key)
+        cached_static = _STATIC_PROC_CACHE.get(static_key)
+        if cached_static is not None and not use_disk_cache:
+            args, cmdline, exe_name = cached_static
+        else:
+            try:
+                raw_cmd = (pdir / "cmdline").read_bytes()
+                args = [a.decode("utf-8", errors="ignore") for a in raw_cmd.split(b"\0") if a]
+            except Exception:
+                args = []
+            cmdline = " ".join(args).strip()
 
-        try:
-            exe_name = Path(os.readlink(pdir / "exe")).name
-        except Exception:
-            exe_name = comm
+            try:
+                exe_name = Path(os.readlink(pdir / "exe")).name
+            except Exception:
+                exe_name = comm
+            if not use_disk_cache:
+                _STATIC_PROC_CACHE[static_key] = (args, cmdline, exe_name)
 
         procs[pid] = {
             "pid": pid,
@@ -615,7 +649,16 @@ def collect() -> dict[str, Any]:
             "startedAt": started_at,
         }
 
-    save_cpu_cache(cache_path, now_mono, new_cpu)
+    if use_disk_cache:
+        save_cpu_cache(cache_path, now_mono, new_cpu)
+    else:
+        _MEM_CPU_STATE = (now_mono, new_cpu)
+        for stale_key in list(_STATIC_PROC_CACHE.keys()):
+            if stale_key not in seen_static_keys:
+                del _STATIC_PROC_CACHE[stale_key]
+        if len(_TRANSCRIPT_RAW_CACHE) > 64:
+            for tr_k in list(_TRANSCRIPT_RAW_CACHE.keys())[:-32]:
+                del _TRANSCRIPT_RAW_CACHE[tr_k]
 
     def ancestors_of(pid: int) -> list[int]:
         chain = [pid]
@@ -1030,5 +1073,52 @@ def collect() -> dict[str, Any]:
     }
 
 
+def run_watch() -> int:
+    last_canonical = ""
+    force_emit = True
+    last_working = 0
+    stdin_fd = sys.stdin.fileno()
+    buf = b""
+
+    while True:
+        snap = collect(use_disk_cache=False)
+        last_working = int(snap.get("summary", {}).get("workingAgents", 0))
+        canon_payload = {
+            "summary": snap.get("summary"),
+            "agents": snap.get("agents"),
+            "processes": snap.get("processes"),
+        }
+        canonical = json.dumps(canon_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if force_emit or canonical != last_canonical:
+            last_canonical = canonical
+            force_emit = False
+            print(json.dumps(snap, ensure_ascii=False), flush=True)
+
+        sleep_sec = 2.5 if last_working > 0 else 6.0
+        try:
+            ready, _, _ = select.select([stdin_fd], [], [], sleep_sec)
+        except Exception:
+            break
+        if ready:
+            try:
+                chunk = os.read(stdin_fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            if b"\n" in buf:
+                lines = buf.split(b"\n")
+                buf = lines[-1]
+                for ln in lines[:-1]:
+                    cmd = ln.decode("utf-8", errors="ignore").strip().lower()
+                    if cmd == "quit":
+                        return 0
+                    force_emit = True
+    return 0
+
+
 if __name__ == "__main__":
+    if "--watch" in sys.argv[1:]:
+        raise SystemExit(run_watch())
     print(json.dumps(collect(), ensure_ascii=False))

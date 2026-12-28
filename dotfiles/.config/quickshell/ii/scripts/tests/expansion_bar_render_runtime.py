@@ -61,7 +61,11 @@ Item { implicitWidth:60; implicitHeight:30; property var shellScreen; property s
         put('qs/modules/common/widgets/'+n+'.qml',text)
     module('qs/modules/common/widgets',widgets)
     bars=['LeftSidebarButton','Media','ActiveWindow','Resources','Workspaces','UtilButtons','BatteryIndicator','ClockWidget','SysTray','HyprlandXkbIndicator','BarGroup','ConnectionsPopup']
-    for n in bars: put(n+'.qml',basic)
+    for n in bars:
+        text=basic
+        if n=='Resources': text=text.replace('Item {','Item { property bool compact: false;')
+        if n=='UtilButtons': text=text.replace('Item {','Item { property bool barHideOnly: false;')
+        put(n+'.qml',text)
     put('weather/WeatherBar.qml',basic)
     put('weather/qmldir','WeatherBar 1.0 WeatherBar.qml\n')
     put('qs/modules/ii/bar/weather/WeatherBar.qml',basic)

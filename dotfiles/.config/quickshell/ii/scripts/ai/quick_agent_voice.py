@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 from collections import deque
 import ctypes
+import gc
 import json
 import os
 from pathlib import Path
@@ -1030,7 +1031,7 @@ def restore_bap_sink_if_supported(source_name: str) -> None:
         pass
 
 
-def find_active_le_audio_source(bt_sources: list[str]) -> str:
+def find_active_le_audio_source(bt_sources: list[str], cards: list[dict[str, Any]] | None = None) -> str:
     """Return an active LE Audio (bap-duplex / bap-source) bluez_input source without switching profiles.
 
     Unlike Classic Bluetooth (which drops A2DP -> 16 kHz HFP when bluez_input opens),
@@ -1039,29 +1040,31 @@ def find_active_le_audio_source(bt_sources: list[str]) -> str:
     """
     if not bt_sources:
         return ""
-    try:
-        cards_res = subprocess.run(
-            ["pactl", "-f", "json", "list", "cards"],
-            capture_output=True,
-            text=True,
-            timeout=1.5,
-            check=False,
-        )
-        if cards_res.returncode != 0 or not cards_res.stdout.strip():
+    if cards is None:
+        try:
+            cards_res = subprocess.run(
+                ["pactl", "-f", "json", "list", "cards"],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            if cards_res.returncode != 0 or not cards_res.stdout.strip():
+                return ""
+            cards = json.loads(cards_res.stdout)
+        except Exception:
             return ""
-        for card in json.loads(cards_res.stdout):
-            cname = str(card.get("name") or "")
-            if not cname.startswith("bluez_card."):
-                continue
-            active_prof = str(card.get("active_profile") or "").strip().lower()
-            if not active_prof.startswith("bap"):
-                continue
-            mac = cname[len("bluez_card."):].replace(":", "_").lower()
-            for src in bt_sources:
-                if mac in src.replace(":", "_").lower():
-                    return src
-    except Exception:
-        pass
+    for card in cards:
+        cname = str(card.get("name") or "")
+        if not cname.startswith("bluez_card."):
+            continue
+        active_prof = str(card.get("active_profile") or "").strip().lower()
+        if not active_prof.startswith("bap"):
+            continue
+        mac = cname[len("bluez_card."):].replace(":", "_").lower()
+        for src in bt_sources:
+            if mac in src.replace(":", "_").lower():
+                return src
     return ""
 
 
@@ -1111,8 +1114,10 @@ def resolve_mic_source(allow_bluetooth: bool = True) -> str:
     if default_src and not is_bluetooth_source(default_src) and default_src in non_bt_sources:
         return default_src
 
-    # Check if any physical non-Bluetooth mic port is actually plugged in (not 'not available').
-    if non_bt_sources:
+    # Fetch card metadata at most once per probe when either check needs it.
+    cards_cache: list[dict[str, Any]] | None = None
+    need_cards = bool(non_bt_sources) or (not allow_bluetooth and bool(bt_sources))
+    if need_cards:
         try:
             cards_json = subprocess.run(
                 ["pactl", "-f", "json", "list", "cards"],
@@ -1122,22 +1127,28 @@ def resolve_mic_source(allow_bluetooth: bool = True) -> str:
                 check=False,
             )
             if cards_json.returncode == 0 and cards_json.stdout.strip():
-                for card in json.loads(cards_json.stdout):
-                    for port in (card.get("ports") or {}).values():
-                        if (
-                            port.get("direction") == "Input"
-                            and port.get("availability") == "available"
-                            and not str(card.get("name") or "").startswith("bluez_")
-                        ):
-                            return non_bt_sources[0]
+                parsed = json.loads(cards_json.stdout)
+                if isinstance(parsed, list):
+                    cards_cache = parsed
         except Exception:
-            pass
+            cards_cache = None
+
+    # Check if any physical non-Bluetooth mic port is actually plugged in (not 'not available').
+    if non_bt_sources and cards_cache:
+        for card in cards_cache:
+            for port in (card.get("ports") or {}).values():
+                if (
+                    port.get("direction") == "Input"
+                    and port.get("availability") == "available"
+                    and not str(card.get("name") or "").startswith("bluez_")
+                ):
+                    return non_bt_sources[0]
 
     if not allow_bluetooth:
         # Never grab Classic Bluetooth mics during idle wake-word listening (which would force
         # A2DP -> 16 kHz mono HFP). However, if an LE Audio card is already in Hi-Fi bap-duplex,
         # its bluez_input runs simultaneously alongside 48 kHz stereo output with zero compression.
-        return find_active_le_audio_source(bt_sources)
+        return find_active_le_audio_source(bt_sources, cards=cards_cache)
 
     bap_src = activate_bap_duplex_source()
     if bap_src:
@@ -1564,14 +1575,43 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             return (True, candidate_text, candidate_lang, spk_sim)
         return (False, "", candidate_lang, spk_sim)
 
-    # Load Vosk immediately (~0.25s) so "Hey Agent" wake-word capture starts right away;
-    # warm up heavy Faster-Whisper (large-v3-turbo CUDA) asynchronously in the background.
+    # Load Vosk immediately (~0.25s) so "Hey Agent" wake-word capture starts right away.
+    # Warm up heavy Faster-Whisper (large-v3-turbo CUDA) lazily once a mic is actually available,
+    # and unload after prolonged mic absence so idle systems keep VRAM/RAM free.
+    whisper_warmup_thread: threading.Thread | None = None
+    whisper_idle_unload_s = 180.0
+    mic_idle_since = time.monotonic()
+
+    def request_whisper_warmup() -> None:
+        nonlocal whisper_warmup_thread
+        if whisper_model is not None or whisper_path_preview is None:
+            return
+        if whisper_warmup_thread is not None and whisper_warmup_thread.is_alive():
+            return
+        whisper_warmup_thread = threading.Thread(
+            target=load_whisper,
+            name="qa-whisper-warmup",
+            daemon=True,
+        )
+        whisper_warmup_thread.start()
+
+    def unload_whisper_if_idle() -> None:
+        nonlocal whisper_model
+        if whisper_model is None:
+            return
+        if whisper_lock.acquire(blocking=False):
+            try:
+                if whisper_model is not None:
+                    whisper_model = None
+                    gc.collect()
+            finally:
+                whisper_lock.release()
+
     vosk_ready = load_vosk()
     whisper_path_preview = resolve_whisper_model_path()
     whisper_ready = whisper_path_preview is not None
     if whisper_path_preview is not None:
         whisper_model_name = whisper_path_preview.name
-        threading.Thread(target=load_whisper, name="qa-whisper-warmup", daemon=True).start()
 
     profile_path = qa_memory.default_profile_path()
     voice_profile = qa_memory.load_profile(profile_path)
@@ -1660,6 +1700,49 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     next_ffmpeg_retry = 0.0
     next_idle_source_probe = 0.0
     cached_idle_source = ""
+    audio_event_dirty = threading.Event()
+    pactl_sub_alive = False
+    pactl_sub_proc: subprocess.Popen[str] | None = None
+
+    def pactl_subscribe_watcher() -> None:
+        nonlocal pactl_sub_alive, pactl_sub_proc
+        while running:
+            try:
+                proc = subprocess.Popen(
+                    ["pactl", "subscribe"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    bufsize=1,
+                )
+                pactl_sub_proc = proc
+                pactl_sub_alive = True
+                assert proc.stdout is not None
+                for raw_line in proc.stdout:
+                    if not running:
+                        break
+                    low = raw_line.lower()
+                    if "source" in low or "card" in low or "server" in low:
+                        audio_event_dirty.set()
+            except Exception:
+                pass
+            finally:
+                pactl_sub_alive = False
+                proc_cur = pactl_sub_proc
+                pactl_sub_proc = None
+                if proc_cur is not None and proc_cur.poll() is None:
+                    try:
+                        proc_cur.terminate()
+                        proc_cur.wait(timeout=0.5)
+                    except Exception:
+                        try:
+                            proc_cur.kill()
+                        except Exception:
+                            pass
+            if running:
+                time.sleep(2.0)
+
+    threading.Thread(target=pactl_subscribe_watcher, name="qa-pactl-subscribe", daemon=True).start()
     last_audio_data_at = 0.0
     last_emitted_mic_available: bool | None = None
     last_emitted_mic_source = ""
@@ -1691,11 +1774,14 @@ def run_daemon(initial_wake_enabled: bool) -> int:
 
     def ensure_audio_state() -> None:
         nonlocal ffmpeg_proc, pcm_buffer, mic_source, next_ffmpeg_retry
-        nonlocal next_idle_source_probe, cached_idle_source
+        nonlocal next_idle_source_probe, cached_idle_source, mic_idle_since
         nonlocal bt_capture_active, bt_audio_gen, last_audio_data_at
         nonlocal last_emitted_mic_available, last_emitted_mic_source
         # Keep the mic stream continuously hot during active Live Voice sessions (0ms turn-taking + barge-in)
         # and explicit recording; never grab a Bluetooth mic during background idle wake-word listening.
+        if audio_event_dirty.is_set():
+            audio_event_dirty.clear()
+            next_idle_source_probe = 0.0
         if (live_mode and not live_muted) or mode == "recording":
             if ffmpeg_proc is not None and ffmpeg_proc.poll() is None and mic_source:
                 desired_source = mic_source
@@ -1707,7 +1793,8 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             if ffmpeg_proc is not None and ffmpeg_proc.poll() is None and cached_idle_source:
                 desired_source = cached_idle_source
             elif now_mono >= next_idle_source_probe:
-                next_idle_source_probe = now_mono + 3.0
+                probe_interval = 60.0 if pactl_sub_alive else 3.0
+                next_idle_source_probe = now_mono + probe_interval
                 cached_idle_source = resolve_mic_source(allow_bluetooth=False)
                 desired_source = cached_idle_source
             else:
@@ -1727,6 +1814,8 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             need_mic = False
 
         if need_mic:
+            mic_idle_since = time.monotonic()
+            request_whisper_warmup()
             if ffmpeg_proc is None or ffmpeg_proc.poll() is not None or desired_source != mic_source:
                 if time.monotonic() < next_ffmpeg_retry:
                     return
@@ -1756,6 +1845,9 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     # Keep LE Audio in permanent 48kHz+32kHz bap-duplex (zero profile switching or connection drop).
                     bt_capture_active = False
                     bt_audio_gen += 1
+            if mode == "idle" and not live_mode and whisper_model is not None:
+                if (time.monotonic() - mic_idle_since) >= whisper_idle_unload_s:
+                    unload_whisper_if_idle()
 
     def finalize_recording() -> None:
         nonlocal mode, record_chunks, speech_detected, speech_onset_chunks, silence_chunks
@@ -2560,7 +2652,17 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                         ensure_audio_state()
                         break
     finally:
+        running = False
         stop_ffmpeg(ffmpeg_proc)
+        if pactl_sub_proc is not None and pactl_sub_proc.poll() is None:
+            try:
+                pactl_sub_proc.terminate()
+                pactl_sub_proc.wait(timeout=0.5)
+            except Exception:
+                try:
+                    pactl_sub_proc.kill()
+                except Exception:
+                    pass
     return 0
 
 

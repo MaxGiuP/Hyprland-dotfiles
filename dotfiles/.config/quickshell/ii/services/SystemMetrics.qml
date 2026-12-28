@@ -14,7 +14,7 @@ Singleton {
 
     // Enable only after ALL consumers register their effective visibility.
     // Until then retain legacy sampling, so an unmigrated bar never freezes.
-    property bool demandTrackingEnabled: false
+    property bool demandTrackingEnabled: true
     property var consumers: []
     function setConsumerDemand(owner, visible, channels) {
         if (!owner) return;
@@ -64,9 +64,9 @@ Singleton {
     readonly property int gpuPollIntervalMs: {
         if (gpuFailureCount > 0)
             return Math.min(300000, 5000 * Math.pow(2, Math.min(gpuFailureCount, 6)));
-        if (gpuIdleSampleCount >= 20)
-            return 30000;
         if (gpuIdleSampleCount >= 6)
+            return 30000;
+        if (gpuIdleSampleCount >= 2)
             return 15000;
         return 5000;
     }

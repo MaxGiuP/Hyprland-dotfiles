@@ -47,6 +47,17 @@ Pane {
     MaterialStyle.Material.foreground: Appearance.colors.colOnLayer0
 
     function applySubTab(subTab, sectionId = "") { currentSubTab = Math.max(0, Math.min(2, subTab)) }
+    function _syncResourceDemand() {
+        if (typeof ResourceUsage !== "undefined" && ResourceUsage && typeof ResourceUsage.setConsumerDemand === "function")
+            ResourceUsage.setConsumerDemand(root, root.visible && root.panelActive, ["resources"])
+    }
+    onVisibleChanged: root._syncResourceDemand()
+    onPanelActiveChanged: root._syncResourceDemand()
+    Component.onCompleted: root._syncResourceDemand()
+    Component.onDestruction: {
+        if (typeof ResourceUsage !== "undefined" && ResourceUsage && typeof ResourceUsage.releaseConsumer === "function")
+            ResourceUsage.releaseConsumer(root)
+    }
 
     Services.DesktopSystemTools {
         id: tools

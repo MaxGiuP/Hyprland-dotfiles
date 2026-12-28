@@ -25,6 +25,10 @@ StyledPopup {
     property real netDisplayUp: 0
     property string netDisplayUnit: "Mbps"
 
+    onActiveChanged: Services.ResourceUsage.setConsumerDemand(root, !!root.active, ["resources", "perCore"])
+    Component.onCompleted: Services.ResourceUsage.setConsumerDemand(root, !!root.active, ["resources", "perCore"])
+    Component.onDestruction: Services.ResourceUsage.releaseConsumer(root)
+
     Row {
         anchors.centerIn: parent
         spacing: 12

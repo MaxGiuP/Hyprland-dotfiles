@@ -100,7 +100,7 @@ FocusScope {
         id: orbAnimTimer
         interval: 45
         repeat: true
-        running: !Appearance.reduceMotion && (
+        running: root.visible && !Appearance.reduceMotion && (
             root.workingBgAgentsCount > 0
             || (QuickAgent.liveVoiceActive && (QuickAgent.speaking || QuickAgent.running || QuickAgent.voiceListening || QuickAgent.voiceTranscribing))
         )
@@ -2157,6 +2157,8 @@ FocusScope {
                                         anchors.fill: parent
                                         source: msgDelegate.imagePath.length > 0 ? ("file://" + msgDelegate.imagePath) : ""
                                         fillMode: Image.PreserveAspectCrop
+                                        sourceSize: Qt.size(480, 320)
+                                        cache: false
                                         asynchronous: true
                                     }
                                 }
@@ -2767,6 +2769,8 @@ FocusScope {
                                 anchors.fill: parent
                                 source: QuickAgent.attachedImagePath.length > 0 ? ("file://" + QuickAgent.attachedImagePath) : ""
                                 fillMode: Image.PreserveAspectCrop
+                                sourceSize: Qt.size(480, 320)
+                                cache: false
                                 asynchronous: true
                             }
                         }
