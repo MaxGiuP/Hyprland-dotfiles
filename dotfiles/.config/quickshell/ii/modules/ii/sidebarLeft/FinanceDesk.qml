@@ -204,6 +204,14 @@ ScrollView {
             }
         }
 
+        StyledIndeterminateProgressBar {
+            visible: FinanceHub.busy
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            height: 3
+        }
+
         // ── IBKR & Options Income Card ───────────────────────────────────────
         Rectangle {
             Layout.fillWidth: true

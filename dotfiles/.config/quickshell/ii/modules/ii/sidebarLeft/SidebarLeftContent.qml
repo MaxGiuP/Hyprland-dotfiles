@@ -397,6 +397,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     active: typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor !== null
+                    asynchronous: true
                     source: active ? Qt.resolvedUrl("SidebarAgentProcessBar.qml") : ""
                     onLoaded: {
                         if (item) {
@@ -536,11 +537,124 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
+                    Item {
+                        id: sidebarPageLoadingSkeleton
+                        objectName: "sidebarPageLoadingSkeleton"
+                        anchors.fill: parent
+                        z: 2
+                        visible: !root.quickToolsOpen
+                            && (pageLoader.status === Loader.Loading
+                                || (pageLoader.item !== null && pageLoader.item.status === Loader.Loading))
+                        property real pulseOpacity: 0.72
+                        readonly property bool animating: visible && !Appearance.reduceMotion
+
+                        SequentialAnimation on pulseOpacity {
+                            running: sidebarPageLoadingSkeleton.animating
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 0.45; to: 0.85; duration: 900; easing.type: Easing.InOutSine }
+                            NumberAnimation { from: 0.85; to: 0.45; duration: 900; easing.type: Easing.InOutSine }
+                        }
+
+                        Item {
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            height: 3
+                            clip: true
+                            property real phase: 0
+                            NumberAnimation on phase {
+                                from: 0; to: 1; duration: 1150; loops: Animation.Infinite
+                                running: sidebarPageLoadingSkeleton.animating
+                                easing.type: Easing.InOutCubic
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                color: Qt.alpha(Appearance.colors.colPrimary, 0.18)
+                            }
+                            Rectangle {
+                                height: parent.height
+                                radius: height / 2
+                                color: Appearance.colors.colPrimary
+                                width: Appearance.reduceMotion
+                                    ? parent.width * 0.45
+                                    : parent.width * (0.24 + 0.22 * Math.sin(parent.phase * Math.PI))
+                                x: Appearance.reduceMotion
+                                    ? (parent.width - width) / 2
+                                    : -width + parent.phase * (parent.width + width)
+                            }
+                        }
+
+                        ColumnLayout {
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.margins: 14
+                            anchors.topMargin: 18
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                visible: root.pageTitle.length > 0
+                                MaterialSymbol {
+                                    text: "hourglass_top"
+                                    iconSize: 18
+                                    color: Appearance.colors.colPrimary
+                                }
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: Translation.tr("Loading %1…").arg(root.pageTitle)
+                                    elide: Text.ElideRight
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.Medium
+                                    color: Appearance.m3colors.m3onSurfaceVariant
+                                }
+                            }
+
+                            Repeater {
+                                model: 3
+                                delegate: Rectangle {
+                                    required property int index
+                                    Layout.fillWidth: true
+                                    implicitHeight: index === 0 ? 92 : 76
+                                    radius: 16
+                                    color: Appearance.colors.colLayer1
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 14
+                                        spacing: 8
+                                        Rectangle {
+                                            Layout.preferredWidth: Math.max(72, parent.width * (index === 0 ? 0.46 : 0.36))
+                                            Layout.preferredHeight: 12
+                                            radius: 6
+                                            color: Appearance.colors.colLayer2
+                                            opacity: sidebarPageLoadingSkeleton.animating ? sidebarPageLoadingSkeleton.pulseOpacity : 0.65
+                                        }
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 9
+                                            radius: 4.5
+                                            color: Appearance.colors.colLayer2
+                                            opacity: sidebarPageLoadingSkeleton.animating ? sidebarPageLoadingSkeleton.pulseOpacity * 0.85 : 0.55
+                                        }
+                                        Rectangle {
+                                            Layout.preferredWidth: Math.max(96, parent.width * (index % 2 === 0 ? 0.72 : 0.55))
+                                            Layout.preferredHeight: 9
+                                            radius: 4.5
+                                            color: Appearance.colors.colLayer2
+                                            opacity: sidebarPageLoadingSkeleton.animating ? sidebarPageLoadingSkeleton.pulseOpacity * 0.75 : 0.5
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Loader {
                         id: pageLoader
                         readonly property bool animatePage: !Appearance.reduceMotion && root.panelActive && visible
                         onAnimatePageChanged: if (!animatePage && pageEnter.running) pageEnter.complete()
-                        transform: Translate { y: Math.round((1 - pageLoader.opacity) * 8) }
+                        transform: Translate { y: (1 - pageLoader.opacity) * 8 }
                         objectName: "sidebarPageLoader"
                         anchors.fill: parent
                         asynchronous: true
@@ -573,7 +687,7 @@ Item {
                             property: "opacity"
                             from: 0.35
                             to: 1
-                            duration: 145
+                            duration: 155
                             easing.type: Easing.OutCubic
                         }
                     }
@@ -645,6 +759,7 @@ Item {
         id: financePage
         Loader {
             anchors.fill: parent
+            asynchronous: true
             source: Qt.resolvedUrl("FinanceDesk.qml")
         }
     }
@@ -652,6 +767,7 @@ Item {
         id: recallPage
         Loader {
             anchors.fill: parent
+            asynchronous: true
             source: Qt.resolvedUrl("ScreenRecallPage.qml")
             onLoaded: if (item && item.scopeRoot !== undefined) item.scopeRoot = root.scopeRoot
         }

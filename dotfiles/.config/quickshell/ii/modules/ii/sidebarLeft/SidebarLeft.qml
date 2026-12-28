@@ -138,9 +138,9 @@ Scope {
         if (root.sidebarContentRequired) {
             sidebarContentReleaseTimer.stop();
             root.ensureSidebarContent();
-        } else {
-            sidebarContentReleaseTimer.restart();
         }
+        // Keep the sidebar content warm once created so repeated opens never
+        // stall frame 1 of the slide-in animation.
     }
 
     function focusSidebarContent() {
@@ -326,10 +326,16 @@ Scope {
     }
 
     Timer {
+        id: sidebarContentPrewarmTimer
+        interval: 1700
+        repeat: false
+        running: root.sidebarContent === null && Quickshell.screens.length > 0
+        onTriggered: root.ensureSidebarContent()
+    }
+
+    Timer {
         id: sidebarContentReleaseTimer
-        // Rebuilding the whole sidebar tree on every open stalled the first
-        // frames of the slide-in. Keep it warm for a while after closing; it
-        // stops rendering and polling as soon as the panel unmaps anyway.
+        // Retained for lifecycle symmetry; normal closes keep content warm.
         interval: 300000
         repeat: false
         onTriggered: root.releaseSidebarContent()
@@ -596,7 +602,7 @@ Scope {
                     readonly property bool panelActive: panelWindow.visible
                         && (screenScope.flyoutOpen || screenScope.pinnedWindowOpen)
                     focus: true
-                    x: Math.round((width + screenScope.outerGap) * reveal.progress - width)
+                    x: (width + screenScope.outerGap) * reveal.progress - width
                     // ExclusionMode.Normal already places us inside the bar's work area.
                     // Pinning only changes the left reservation, never the vertical inset.
                     y: screenScope.outerGap

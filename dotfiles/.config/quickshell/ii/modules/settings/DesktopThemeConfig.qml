@@ -67,6 +67,12 @@ ContentPage {
         onTriggered: root.sectionLoadingStep += 1
     }
 
+    StyledIndeterminateProgressBar {
+        Layout.fillWidth: true
+        visible: !root.sectionsReady && !root.failed
+        running: visible
+    }
+
     Loader {
         id: styleHubLoader
         Layout.fillWidth: true
@@ -131,5 +137,12 @@ ContentPage {
         active: root.sectionLoadingStep >= 7
         asynchronous: false
         source: "DesktopThemeStoreSection.qml"
+    }
+
+    PageLoadingSkeleton {
+        Layout.fillWidth: true
+        compact: true
+        cardCount: 1
+        visible: !root.sectionsReady && !root.failed
     }
 }

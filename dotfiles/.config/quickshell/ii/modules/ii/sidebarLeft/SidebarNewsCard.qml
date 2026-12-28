@@ -120,6 +120,39 @@ Rectangle {
             }
         }
 
+        Item {
+            id: newsBusyBar
+            visible: SidebarNews.busy && SidebarNews.enabled && !root.editing
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
+            implicitHeight: 3
+            clip: true
+            property real phase: 0
+            readonly property bool animating: visible && !Appearance.reduceMotion
+            NumberAnimation on phase {
+                from: 0; to: 1; duration: 1150; loops: Animation.Infinite
+                running: newsBusyBar.animating
+                easing.type: Easing.InOutCubic
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: Qt.alpha(Appearance.colors.colPrimary, 0.18)
+            }
+            Rectangle {
+                height: parent.height
+                radius: height / 2
+                color: Appearance.colors.colPrimary
+                width: Appearance.reduceMotion
+                    ? parent.width * 0.45
+                    : parent.width * (0.24 + 0.22 * Math.sin(newsBusyBar.phase * Math.PI))
+                x: Appearance.reduceMotion
+                    ? (parent.width - width) / 2
+                    : -width + newsBusyBar.phase * (parent.width + width)
+            }
+        }
+
         SidebarDetail {
             Layout.margins: 6
             visible: !root.editing && (!SidebarNews.enabled || SidebarNews.busy || !root.articles.length && !root.hasErrors)
@@ -127,6 +160,55 @@ Rectangle {
                 : !SidebarNews.feeds.length ? Translation.tr("Add a feed to see headlines.")
                 : SidebarNews.busy ? Translation.tr("Updating…")
                 : Translation.tr("No headlines available yet. Refresh or check your feeds.")
+        }
+
+        ColumnLayout {
+            id: newsSkeleton
+            visible: SidebarNews.busy && SidebarNews.enabled && !root.editing && root.articles.length === 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            spacing: 10
+            property real pulseOpacity: 0.68
+            readonly property bool animating: visible && !Appearance.reduceMotion
+            SequentialAnimation on pulseOpacity {
+                running: newsSkeleton.animating
+                loops: Animation.Infinite
+                NumberAnimation { from: 0.4; to: 0.82; duration: 900; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 0.82; to: 0.4; duration: 900; easing.type: Easing.InOutSine }
+            }
+            Repeater {
+                model: 3
+                delegate: RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 11
+                            radius: 5.5
+                            color: Appearance.colors.colLayer1
+                            opacity: newsSkeleton.animating ? newsSkeleton.pulseOpacity : 0.6
+                        }
+                        Rectangle {
+                            Layout.preferredWidth: Math.max(80, parent.width * 0.65)
+                            Layout.preferredHeight: 10
+                            radius: 5
+                            color: Appearance.colors.colLayer1
+                            opacity: newsSkeleton.animating ? newsSkeleton.pulseOpacity * 0.82 : 0.5
+                        }
+                    }
+                    Rectangle {
+                        Layout.preferredWidth: 68
+                        Layout.preferredHeight: 46
+                        radius: 10
+                        color: Appearance.colors.colLayer1
+                        opacity: newsSkeleton.animating ? newsSkeleton.pulseOpacity * 0.9 : 0.55
+                    }
+                }
+            }
         }
 
         SidebarDetail {

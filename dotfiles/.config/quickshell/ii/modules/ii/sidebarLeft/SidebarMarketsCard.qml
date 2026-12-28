@@ -137,6 +137,87 @@ Rectangle {
             }
         }
 
+        Item {
+            id: marketsBusyBar
+            visible: SidebarMarkets.busy && SidebarMarkets.enabled && !root.editing
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
+            implicitHeight: 3
+            clip: true
+            property real phase: 0
+            readonly property bool animating: visible && !Appearance.reduceMotion
+            NumberAnimation on phase {
+                from: 0; to: 1; duration: 1150; loops: Animation.Infinite
+                running: marketsBusyBar.animating
+                easing.type: Easing.InOutCubic
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: Qt.alpha(Appearance.colors.colPrimary, 0.18)
+            }
+            Rectangle {
+                height: parent.height
+                radius: height / 2
+                color: Appearance.colors.colPrimary
+                width: Appearance.reduceMotion
+                    ? parent.width * 0.45
+                    : parent.width * (0.24 + 0.22 * Math.sin(marketsBusyBar.phase * Math.PI))
+                x: Appearance.reduceMotion
+                    ? (parent.width - width) / 2
+                    : -width + marketsBusyBar.phase * (parent.width + width)
+            }
+        }
+
+        ColumnLayout {
+            id: marketsSkeleton
+            visible: SidebarMarkets.busy && SidebarMarkets.enabled && !root.editing && SidebarMarkets.quotes.length === 0
+            Layout.fillWidth: true
+            spacing: 4
+            property real pulseOpacity: 0.68
+            readonly property bool animating: visible && !Appearance.reduceMotion
+            SequentialAnimation on pulseOpacity {
+                running: marketsSkeleton.animating
+                loops: Animation.Infinite
+                NumberAnimation { from: 0.4; to: 0.82; duration: 900; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 0.82; to: 0.4; duration: 900; easing.type: Easing.InOutSine }
+            }
+            Repeater {
+                model: 3
+                delegate: RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 45
+                    spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 5
+                        Rectangle {
+                            Layout.preferredWidth: 88
+                            Layout.preferredHeight: 12
+                            radius: 6
+                            color: Appearance.colors.colLayer1
+                            opacity: marketsSkeleton.animating ? marketsSkeleton.pulseOpacity : 0.6
+                        }
+                        Rectangle {
+                            Layout.preferredWidth: 56
+                            Layout.preferredHeight: 8
+                            radius: 4
+                            color: Appearance.colors.colLayer1
+                            opacity: marketsSkeleton.animating ? marketsSkeleton.pulseOpacity * 0.8 : 0.5
+                        }
+                    }
+                    Rectangle {
+                        Layout.preferredWidth: 68
+                        Layout.preferredHeight: 14
+                        radius: 7
+                        color: Appearance.colors.colLayer1
+                        opacity: marketsSkeleton.animating ? marketsSkeleton.pulseOpacity : 0.6
+                    }
+                }
+            }
+        }
+
         Repeater {
             model: root.editing || !SidebarMarkets.enabled ? [] : SidebarMarkets.quotes.slice(0, root.expanded ? 8 : 3)
             delegate: RowLayout {

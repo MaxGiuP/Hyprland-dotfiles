@@ -161,6 +161,16 @@ Rectangle {
             }
         }
 
+        PageLoadingSkeleton {
+            anchors.left: rail.right
+            anchors.leftMargin: 8
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+            compact: true
+            visible: tabStack.status === Loader.Loading
+        }
+
         Loader {
             id: tabStack
             readonly property bool animatePage: !Appearance.reduceMotion && visible
@@ -170,6 +180,7 @@ Rectangle {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.right: parent.right
+            asynchronous: true
             source: root.tabs[root.selectedTab].widget
             onLoaded: if (animatePage) pageFade.restart()
             NumberAnimation {

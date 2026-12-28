@@ -186,8 +186,37 @@ Rectangle {
             }
         }
 
+        GridLayout {
+            id: weatherSkeleton
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
+            columns: 3
+            uniformCellWidths: true
+            columnSpacing: 8
+            visible: root.forecast.length === 0 && !root.available && root.panelActive
+            property real pulseOpacity: 0.68
+            readonly property bool animating: visible && !Appearance.reduceMotion
+            SequentialAnimation on pulseOpacity {
+                running: weatherSkeleton.animating
+                loops: Animation.Infinite
+                NumberAnimation { from: 0.4; to: 0.82; duration: 900; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 0.82; to: 0.4; duration: 900; easing.type: Easing.InOutSine }
+            }
+            Repeater {
+                model: 3
+                delegate: Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 40
+                    radius: 10
+                    color: Appearance.colors.colLayer1
+                    opacity: weatherSkeleton.animating ? weatherSkeleton.pulseOpacity : 0.6
+                }
+            }
+        }
+
         SidebarDetail {
-            visible: root.forecast.length === 0
+            visible: root.forecast.length === 0 && (root.available || !root.panelActive)
             text: Translation.tr("Forecast unavailable")
             Layout.leftMargin: 4
         }

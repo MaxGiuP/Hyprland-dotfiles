@@ -250,7 +250,7 @@ Scope {
             }
             spacing: -8
 
-            transform: Translate { y: Math.round((reveal.progress - 1) * 14) }
+            transform: Translate { y: (reveal.progress - 1) * 14 }
 
             Keys.onPressed: event => {
                 // Drawer keys are handled by the compositor shortcuts below.
@@ -283,6 +283,18 @@ Scope {
                 Synchronizer on searchingText {
                     property alias source: panelWindow.searchingText
                 }
+            }
+
+            PageLoadingSkeleton {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(panelWindow.width - 64, 720)
+                height: 240
+                compact: true
+                cardCount: 2
+                visible: overviewLoader.active
+                    && overviewLoader.status === Loader.Loading
+                    && !drawerPanel.visible
+                    && searchWidget.displayedText === ""
             }
 
             Loader {
@@ -327,7 +339,7 @@ Scope {
                 enterDuration: reveal.enterDuration
                 exitDuration: reveal.exitDuration
             }
-            transform: Translate { y: Math.round((1 - drawerReveal.progress) * 18) }
+            transform: Translate { y: (1 - drawerReveal.progress) * 18 }
 
             onDrawerActiveChanged: {
                 if (!drawerActive) return
@@ -335,6 +347,16 @@ Scope {
                 Qt.callLater(() => {
                     if (drawerPanel.drawerActive) drawerLoader.item?.activateFirstApp()
                 })
+            }
+
+            PageLoadingSkeleton {
+                anchors.top: parent.top
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width - 48, 860)
+                height: Math.min(parent.height - 24, 340)
+                compact: true
+                cardCount: 3
+                visible: drawerLoader.active && drawerLoader.status === Loader.Loading
             }
 
             Loader {

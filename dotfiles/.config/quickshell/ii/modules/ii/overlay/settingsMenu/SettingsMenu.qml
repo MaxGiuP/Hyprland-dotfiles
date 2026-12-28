@@ -202,6 +202,102 @@ StyledOverlayWidget {
                     opacity: 0.45
                 }
 
+                Item {
+                    id: overlayLoadingPage
+                    anchors {
+                        top: pageDivider.bottom
+                        left: parent.left
+                        right: parent.right
+                        bottom: parent.bottom
+                    }
+                    z: 10
+                    visible: !Config.ready || pageLoader.status === Loader.Loading
+                    property real pulseOpacity: 0.72
+                    readonly property bool animating: visible && !Appearance.reduceMotion
+
+                    SequentialAnimation on pulseOpacity {
+                        running: overlayLoadingPage.animating
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 0.5; to: 0.9; duration: 900; easing.type: Easing.InOutSine }
+                        NumberAnimation { from: 0.9; to: 0.5; duration: 900; easing.type: Easing.InOutSine }
+                    }
+
+                    Item {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 3
+                        clip: true
+                        property real phase: 0
+                        NumberAnimation on phase {
+                            from: 0; to: 1; duration: 1150; loops: Animation.Infinite
+                            running: overlayLoadingPage.animating
+                            easing.type: Easing.InOutCubic
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            color: Appearance.m3colors.m3surfaceContainerHighest
+                        }
+                        Rectangle {
+                            height: parent.height
+                            radius: height / 2
+                            color: Appearance.m3colors.m3primary
+                            width: Appearance.reduceMotion
+                                ? parent.width * 0.45
+                                : parent.width * (0.24 + 0.22 * Math.sin(parent.phase * Math.PI))
+                            x: Appearance.reduceMotion
+                                ? (parent.width - width) / 2
+                                : -width + parent.phase * (parent.width + width)
+                        }
+                    }
+
+                    ColumnLayout {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.margins: 20
+                        anchors.topMargin: 24
+                        spacing: 12
+
+                        Repeater {
+                            model: 3
+                            delegate: Rectangle {
+                                required property int index
+                                Layout.fillWidth: true
+                                implicitHeight: index === 0 ? 104 : 84
+                                radius: Appearance.rounding.small + 4
+                                color: Appearance.m3colors.m3surfaceContainer
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 16
+                                    spacing: 8
+                                    Rectangle {
+                                        Layout.preferredWidth: Math.max(84, parent.width * (index === 0 ? 0.38 : 0.28))
+                                        Layout.preferredHeight: 13
+                                        radius: 6.5
+                                        color: Appearance.m3colors.m3surfaceContainerHighest
+                                        opacity: overlayLoadingPage.animating ? overlayLoadingPage.pulseOpacity : 0.7
+                                    }
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 9
+                                        radius: 4.5
+                                        color: Appearance.m3colors.m3surfaceContainerHighest
+                                        opacity: overlayLoadingPage.animating ? overlayLoadingPage.pulseOpacity * 0.85 : 0.6
+                                    }
+                                    Rectangle {
+                                        Layout.preferredWidth: Math.max(100, parent.width * (index % 2 === 0 ? 0.66 : 0.5))
+                                        Layout.preferredHeight: 9
+                                        radius: 4.5
+                                        color: Appearance.m3colors.m3surfaceContainerHighest
+                                        opacity: overlayLoadingPage.animating ? overlayLoadingPage.pulseOpacity * 0.75 : 0.55
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 SettingsPageLoader {
                     id: pageLoader
                     host: root
@@ -212,6 +308,7 @@ StyledOverlayWidget {
                         bottom: parent.bottom
                     }
                     active: Config.ready
+                    asynchronous: true
                     source: Quickshell.shellPath(root.pageComponent(root.currentPage))
                 }
             }

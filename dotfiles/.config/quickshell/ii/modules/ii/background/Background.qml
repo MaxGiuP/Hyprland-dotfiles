@@ -426,13 +426,13 @@ Variants {
                 scale: 1
                 Behavior on x {
                     NumberAnimation {
-                        duration: 600
+                        duration: Appearance.reduceMotion ? 0 : 320
                         easing.type: Easing.OutCubic
                     }
                 }
                 Behavior on y {
                     NumberAnimation {
-                        duration: 600
+                        duration: Appearance.reduceMotion ? 0 : 320
                         easing.type: Easing.OutCubic
                     }
                 }

@@ -1195,6 +1195,92 @@ Pane {
                     }
                 }
 
+                // Indeterminate loading bar while refreshing
+                Item {
+                    id: toolsBusyBar
+                    readonly property bool themeBoundary: true
+                    visible: tools.busy
+                    Layout.fillWidth: true
+                    implicitHeight: 3
+                    clip: true
+                    property real phase: 0
+                    readonly property bool animating: visible && !Appearance.reduceMotion
+                    NumberAnimation on phase {
+                        from: 0; to: 1; duration: 1150; loops: Animation.Infinite
+                        running: toolsBusyBar.animating
+                        easing.type: Easing.InOutCubic
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Qt.alpha(Appearance.colors.colPrimary, 0.18)
+                    }
+                    Rectangle {
+                        height: parent.height
+                        radius: height / 2
+                        color: Appearance.colors.colPrimary
+                        width: Appearance.reduceMotion
+                            ? parent.width * 0.45
+                            : parent.width * (0.24 + 0.22 * Math.sin(toolsBusyBar.phase * Math.PI))
+                        x: Appearance.reduceMotion
+                            ? (parent.width - width) / 2
+                            : -width + toolsBusyBar.phase * (parent.width + width)
+                    }
+                }
+
+                // Loading skeleton rows while initial data loads
+                Item {
+                    id: toolsSkeleton
+                    readonly property bool themeBoundary: true
+                    visible: tools.busy && root.filteredItems.length === 0
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    property real pulseOpacity: 0.7
+                    readonly property bool animating: visible && !Appearance.reduceMotion
+                    SequentialAnimation on pulseOpacity {
+                        running: toolsSkeleton.animating
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 0.42; to: 0.85; duration: 900; easing.type: Easing.InOutSine }
+                        NumberAnimation { from: 0.85; to: 0.42; duration: 900; easing.type: Easing.InOutSine }
+                    }
+                    ColumnLayout {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.margins: 16
+                        spacing: 12
+                        Repeater {
+                            model: 5
+                            delegate: RowLayout {
+                                required property int index
+                                Layout.fillWidth: true
+                                spacing: 14
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 14
+                                    radius: 7
+                                    color: Appearance.colors.colLayer2
+                                    opacity: toolsSkeleton.animating ? toolsSkeleton.pulseOpacity : 0.6
+                                }
+                                Rectangle {
+                                    Layout.preferredWidth: 72
+                                    Layout.preferredHeight: 12
+                                    radius: 6
+                                    color: Appearance.colors.colLayer2
+                                    opacity: toolsSkeleton.animating ? toolsSkeleton.pulseOpacity * 0.85 : 0.5
+                                }
+                                Rectangle {
+                                    Layout.preferredWidth: 56
+                                    Layout.preferredHeight: 12
+                                    radius: 6
+                                    color: Appearance.colors.colLayer2
+                                    opacity: toolsSkeleton.animating ? toolsSkeleton.pulseOpacity * 0.75 : 0.45
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Empty state
                 Item {
                     visible: !tools.busy && root.filteredItems.length === 0

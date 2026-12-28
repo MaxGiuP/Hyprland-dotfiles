@@ -637,7 +637,7 @@ Singleton {
 
             property JsonObject sidebar: JsonObject {
                 property bool keepLeftSidebarPinned: false
-                property bool keepRightSidebarLoaded: false
+                property bool keepRightSidebarLoaded: true
                 property bool showAudioStream: true
                 property JsonObject translator: JsonObject {
                     property bool enable: false

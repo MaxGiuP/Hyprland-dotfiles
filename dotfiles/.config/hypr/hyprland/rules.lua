@@ -908,7 +908,7 @@ layer_rule({
 -- # Full-screen wallpaper/desktop canvases, reservation strips, and scrims never need blur.
 layer_rule({
     match = {
-        namespace = [[quickshell:(background|desktop|bar-reservation|verticalBar-reservation|overviewDismiss|layoutSwitcherDim|softwareDimming|screenCorners|regionSelector|screenshot|lockWindowPusher)]],
+        namespace = [[quickshell:(background|desktop|sidebarLeft|sidebarRight|bar-reservation|verticalBar-reservation|overviewDismiss|layoutSwitcherDim|softwareDimming|screenCorners|regionSelector|screenshot|lockWindowPusher)]],
     },
     blur = false,
 })

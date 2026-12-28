@@ -199,11 +199,28 @@ ScrollView {
             }
         }
 
+        StyledIndeterminateProgressBar {
+            visible: ScreenRecall.busy
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            height: 3
+        }
+
+        PageLoadingSkeleton {
+            visible: ScreenRecall.busy && ScreenRecall.results.length === 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            compact: true
+            cardCount: 2
+        }
+
         // Empty state
         SidebarDetail {
             Layout.fillWidth: true
             Layout.margins: 16
-            visible: ScreenRecall.results.length === 0
+            visible: !ScreenRecall.busy && ScreenRecall.results.length === 0
             horizontalAlignment: Text.AlignHCenter
             text: searchInput.text.trim().length > 0
                 ? Translation.tr("No matching captures")

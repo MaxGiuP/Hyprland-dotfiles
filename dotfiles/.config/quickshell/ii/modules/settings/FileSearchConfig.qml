@@ -374,6 +374,38 @@ Pane {
                 M3SpinBox { objectName: "indexTimeout"; from: 1; to: 120; value: FileSearch.preferences.timeoutSeconds ?? 20; editable: true; Accessible.name: root.tr("Index operation timeout in seconds"); onValueModified: FileSearch.setPreference("timeoutSeconds", value) }
             }
             Label { objectName: "indexStatus"; text: FileSearch.status + " · " + FileSearch.indexedCount + root.tr(" indexed files"); color: Appearance.colors.colOnLayer0; font.weight: Font.Medium; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Item {
+                id: indexProgressBar
+                readonly property bool themeBoundary: true
+                visible: root.active && FileSearch.busy
+                Layout.fillWidth: true
+                implicitHeight: 4
+                clip: true
+                property real phase: 0
+                readonly property bool reduceMotion: Config.options?.accessibility?.reduceMotion ?? false
+                readonly property bool animating: visible && !reduceMotion
+                NumberAnimation on phase {
+                    from: 0; to: 1; duration: 1150; loops: Animation.Infinite
+                    running: indexProgressBar.animating
+                    easing.type: Easing.InOutCubic
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: Qt.alpha(Appearance.colors.colPrimary, 0.18)
+                }
+                Rectangle {
+                    height: parent.height
+                    radius: height / 2
+                    color: Appearance.colors.colPrimary
+                    width: indexProgressBar.reduceMotion
+                        ? parent.width * 0.45
+                        : parent.width * (0.24 + 0.22 * Math.sin(indexProgressBar.phase * Math.PI))
+                    x: indexProgressBar.reduceMotion
+                        ? (parent.width - width) / 2
+                        : -width + indexProgressBar.phase * (parent.width + width)
+                }
+            }
             Label { text: FileSearch.lastError; visible: text.length > 0; color: Appearance.m3colors.m3error; wrapMode: Text.Wrap; Layout.fillWidth: true; Accessible.role: Accessible.AlertMessage }
             RowLayout {
                 spacing: 8

@@ -40,7 +40,18 @@ Scope {
         Scope {
             id: screenScope
             required property ShellScreen modelData
+            property bool warmLoaded: false
             readonly property bool sidebarOpen: GlobalStates.sidebarRightOpen && modelData.name === GlobalStates.sidebarRightScreen
+            onSidebarOpenChanged: if (sidebarOpen) warmLoaded = true
+            Timer {
+                id: rightSidebarPrewarmTimer
+                interval: 1200
+                repeat: false
+                running: !screenScope.warmLoaded
+                    && (Quickshell.screens.length <= 1
+                        || screenScope.modelData.name === (Hyprland.focusedMonitor?.name ?? Quickshell.screens[0]?.name ?? ""))
+                onTriggered: screenScope.warmLoaded = true
+            }
             PanelTransition {
                 id: reveal
                 open: screenScope.sidebarOpen
@@ -94,11 +105,12 @@ Scope {
 
                 Loader {
                     id: sidebarContentLoader
-                    // Keep it warm only when requested. Instantiating the full
-                    // sidebar tree for every monitor was one of the shell's
-                    // largest idle memory costs.
-                    active: reveal.mapped || Config.options.sidebar.keepRightSidebarLoaded
-                    x: Math.round(root.sidebarWidth - (root.sidebarWidth - Appearance.sizes.elevationMargin) * reveal.progress)
+                    // Keep the active/pre-warmed monitor tree warm across closes
+                    // so every open slides in at full refresh rate without a
+                    // synchronous QML compile stall.
+                    active: reveal.mapped || screenScope.warmLoaded || Config.options.sidebar.keepRightSidebarLoaded
+                    asynchronous: !screenScope.sidebarOpen && !reveal.mapped
+                    x: root.sidebarWidth - (root.sidebarWidth - Appearance.sizes.elevationMargin) * reveal.progress
                     y: Appearance.sizes.hyprlandGapsOut
                     width: root.sidebarWidth - Appearance.sizes.hyprlandGapsOut - Appearance.sizes.elevationMargin
                     height: Math.max(0, parent.height - 2 * Appearance.sizes.hyprlandGapsOut)

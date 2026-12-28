@@ -4,8 +4,8 @@ import QtQuick
 // AnimatedValue reverses in place and settles immediately on a policy change.
 AnimatedValue {
     required property bool open
-    property int enterDuration: 190
-    property int exitDuration: 140
+    property int enterDuration: 230
+    property int exitDuration: 160
     readonly property real progress: value
     readonly property bool mapped: open || progress > 0
     enabled: true
