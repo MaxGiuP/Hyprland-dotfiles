@@ -296,6 +296,14 @@ ContentPage {
                     Config.options.bar.utilButtons.showScreenRecord = checked;
                 }
             }
+            ConfigSwitch {
+                buttonIcon: "spellcheck"
+                text: Translation.tr("Autocorrect toggle")
+                checked: Config.options.bar.utilButtons.showAutocorrectToggle
+                onCheckedChanged: {
+                    Config.options.bar.utilButtons.showAutocorrectToggle = checked;
+                }
+            }
         }
         ConfigRow {
             uniform: true

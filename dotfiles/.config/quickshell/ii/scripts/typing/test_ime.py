@@ -199,3 +199,28 @@ class InputTest(unittest.TestCase):
         self.feed('teh')
         self.feed('teh ')
         self.assertEqual(len(self.sent), 1)
+
+    def test_chromium_zero_hints_writing_and_address_bar(self):
+        self.state.focus('chromium-writing')
+        self.state.activate()
+        self.state.content(0, 0)
+        for text in ('https://example.org', '', 'teh', 'teh '):
+            self.feed(text)
+        self.assertFalse(self.sent)
+        self.state.activate()
+        self.state.content(0, 0)
+        self.feed('teh')
+        self.assertIn('the', self.writer.options)
+        self.feed('teh ')
+        self.assertEqual(len(self.sent), 1)
+
+    def test_chromium_zero_hints_generic_requires_phrase(self):
+        self.state.focus('chromium')
+        self.state.activate()
+        self.state.content(0, 0)
+        self.feed('teh')
+        self.feed('teh ')
+        self.assertFalse(self.sent)
+        self.feed('I am typing teh')
+        self.feed('I am typing teh ')
+        self.assertEqual(len(self.sent), 1)

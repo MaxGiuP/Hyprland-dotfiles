@@ -352,6 +352,7 @@ Singleton {
                     property bool showWallpaperPicker: true
                     property bool showMicToggle: false
                     property bool showKeyboardToggle: true
+                    property bool showAutocorrectToggle: true
                     property bool showDarkModeToggle: true
                     property bool showPerformanceProfileToggle: false
                     property bool showScreenRecord: false

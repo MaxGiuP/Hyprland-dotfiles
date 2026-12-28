@@ -179,6 +179,7 @@ OverlayBackground {
                 textFormat: TextEdit.PlainText
                 background: null
                 padding: 24
+                WritingField { editor: textInput }
 
                 onTextChanged: {
                     if (textInput.activeFocus) {

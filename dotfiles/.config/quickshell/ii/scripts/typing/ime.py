@@ -58,10 +58,9 @@ class InputState:
         hints, purpose = self.content_type
         if purpose != 0 or hints & PRIVATE:
             return False
-        if self.kind in ('prose', *MOZILLA):
-            return True  # GTK text views often omit all hints in writing apps.
-        return (self.kind == 'native' and bool(hints & PROSE)
-                or self.kind in CHROMIUM and bool(hints & (PROSE | 4)))
+        if self.kind in ('prose', *BROWSERS):
+            return True  # Browser and GTK text views often omit all hints in writing apps.
+        return self.kind == 'native' and bool(hints & PROSE)
 
     def content(self, hints, purpose):
         if self.content_type and self.content_type != (hints, purpose):
@@ -75,7 +74,7 @@ class InputState:
     def surrounding(self, text, cursor, anchor):
         # Gecko reports the normal free-text purpose even for its URL bar.
         # Suppress that field until it physically loses input focus.
-        if self.kind in MOZILLA and re.match(r'^(?:[a-z-]+:|(?:[\w-]+\.)+[a-z]{2,}(?:/|$))', text, re.I):
+        if self.kind in BROWSERS and re.match(r'^(?:[a-z-]+:|(?:[\w-]+\.)+[a-z]{2,}(?:/|$))', text, re.I):
             self.address = True
         self.waiting = True
         self.pending = None

@@ -37,7 +37,7 @@ def run(body, files):
    overlay=r/'modules/ii/overlay';overlay.mkdir(parents=True,exist_ok=True)
    (overlay/'OverlayBackground.qml').write_text('import QtQuick\nRectangle {}')
    widgets=r/'modules/common/widgets';widgets.mkdir(exist_ok=True)
-   for name,code in {'StyledTextArea':'import QtQuick.Controls\nTextArea {}','StyledText':'import QtQuick\nText {}','RippleButton':'import QtQuick.Controls\nButton {property real buttonRadius:0}','MaterialSymbol':'import QtQuick\nText {property real iconSize:12}'}.items(): (widgets/f'{name}.qml').write_text(code)
+   for name,code in {'StyledTextArea':'import QtQuick.Controls\nTextArea {}','StyledText':'import QtQuick\nText {}','RippleButton':'import QtQuick.Controls\nButton {property real buttonRadius:0}','MaterialSymbol':'import QtQuick\nText {property real iconSize:12}','WritingField':'import QtQuick\nQtObject {property var editor}'}.items(): (widgets/f'{name}.qml').write_text(code)
    (r/'modules/common/Translation.qml').write_text('pragma Singleton\nimport QtQuick\nimport Quickshell\nSingleton {function tr(text){return text;}}')
    (r/'modules/common/Directories.qml').write_text('pragma Singleton\nimport QtQuick\nimport Quickshell\nSingleton {property string todoPath:"'+str(r/'todo.json')+'";property string notesPath:"'+str(r/'notes.txt')+'"}')
    (r/'notes.txt').write_text('First line\n- fixture bullet\nUntouched line')

@@ -16,7 +16,8 @@ Singleton {
     readonly property bool enabled: Config.ready && Config.options.peripherals.keyboard.typingSuggestions
     readonly property bool automatic: Config.options.peripherals.keyboard.autoCorrect
     readonly property var top: ToplevelManager.activeToplevel
-    readonly property bool blocked: !enabled || GlobalStates.screenLocked || GlobalStates.overlayOpen
+    readonly property bool blocked: !enabled || GlobalStates.screenLocked
+        || (GlobalStates.overlayOpen && !(root.field?.eligible ?? false))
         || GlobalStates.overviewOpen || GlobalStates.sessionOpen || GlobalStates.regionSelectorOpen
         || GlobalStates.sidebarRightOpen || top?.fullscreen === true
         || HyprlandData.monitorShouldSuppressShell(Hyprland.focusedMonitor?.name ?? Quickshell.screens[0]?.name ?? "")
@@ -26,7 +27,10 @@ Singleton {
     readonly property string destination: {
         if (blocked) return "";
         if (field?.eligible) return "shell:0";
-        if (GlobalStates.sidebarLeftOpen || GlobalStates.searchOpen || !top) return "";
+        const leftFlyoutBlocking = GlobalStates.sidebarLeftOpen
+            && !GlobalStates.sidebarLeftDetached
+            && !((GlobalStates.pinnedSidebarLeftScreen ?? "").length > 0);
+        if (leftFlyoutBlocking || GlobalStates.searchOpen || !top) return "";
         const id = top.appId;
         const win = HyprlandData.clientForToplevel(top);
         if (!id || !win?.pid || win.fullscreen >= 2 || win.xwayland) return "";
@@ -49,6 +53,14 @@ Singleton {
             if (!root.enabled) return "off";
             if (!root.ready) return "starting";
             return root.nativeReady ? "wayland" : "shell-only";
+        }
+        function toggle(): string {
+            Config.options.peripherals.keyboard.typingSuggestions = !Config.options.peripherals.keyboard.typingSuggestions;
+            return Config.options.peripherals.keyboard.typingSuggestions ? "on" : "off";
+        }
+        function setEnabled(value: bool): string {
+            Config.options.peripherals.keyboard.typingSuggestions = value;
+            return value ? "on" : "off";
         }
     }
 

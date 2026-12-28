@@ -914,7 +914,7 @@ layer_rule({
 })
 layer_rule({
     match = {
-        namespace = [[quickshell:(background|desktop|bar-reservation|verticalBar-reservation|overviewDismiss|softwareDimming|onScreenDisplay|drawer)]],
+        namespace = [[quickshell:(background|desktop|bar-reservation|verticalBar-reservation|overviewDismiss|softwareDimming|onScreenDisplay|drawer|typing)]],
     },
     no_anim = true,
 })

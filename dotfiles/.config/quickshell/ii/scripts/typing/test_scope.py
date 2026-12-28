@@ -46,3 +46,7 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(self.scope('org.chromium.Chromium','Search'), 'chromium')
         self.assertEqual(self.scope('firefox','Nachrichten'), 'firefox-writing')
         self.assertEqual(self.scope('org.mozilla.firefox','Unknown page'), 'firefox')
+        self.assertEqual(self.scope('crx_hnpfjngllnobngcgfapefoaidbinmjnm','WhatsApp'), 'chromium-writing')
+        self.assertEqual(self.scope('crx_hnpfjngllnobngcgfapefoaidbinmjnm','Search'), 'chromium')
+        self.assertEqual(self.scope('brave-hnpfjngllnobngcgfapefoaidbinmjnm-Default','DeepL Translate'), 'chromium-writing')
+        self.assertEqual(self.scope('brave-hnpfjngllnobngcgfapefoaidbinmjnm-Default','Home'), 'chromium')

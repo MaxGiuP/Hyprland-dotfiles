@@ -33,6 +33,10 @@ def test_voice_agent_page_and_process_bar_render_live_agent_progress_and_verbose
             "import QtQuick\nItem { property string text: '' }\n",
             encoding="utf-8",
         )
+        (r / "modules/common/widgets/WritingField.qml").write_text(
+            "import QtQuick\nQtObject { property var editor }\n",
+            encoding="utf-8",
+        )
 
         for fn in ["ColorUtils.qml", "StringUtils.qml", "FileUtils.qml"]:
             src = STAGE / f"modules/common/functions/{fn}"

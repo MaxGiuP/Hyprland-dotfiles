@@ -255,6 +255,14 @@ ContentSection {
                     Config.options.bar.utilButtons.showWallpaperPicker = checked;
                 }
             }
+            ConfigSwitch {
+                buttonIcon: "spellcheck"
+                text: Translation.tr("Autocorrect toggle")
+                checked: Config.options.bar.utilButtons.showAutocorrectToggle
+                onCheckedChanged: {
+                    Config.options.bar.utilButtons.showAutocorrectToggle = checked;
+                }
+            }
         }
 
         ConfigRow {

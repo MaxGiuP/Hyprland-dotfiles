@@ -2683,6 +2683,7 @@ FocusScope {
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colOnLayer1
                         placeholderText: Translation.tr("What you meant…")
+                        WritingField { editor: correctionInput }
                         onAccepted: {
                             const fixed = correctionInput.text.trim();
                             if (fixed.length > 0) {
@@ -2857,6 +2858,7 @@ FocusScope {
                             leftPadding: 4
                             rightPadding: 4
                             enabled: !QuickAgent.running
+                            WritingField { editor: promptInput }
 
                             onActiveFocusChanged: {
                                 if (!activeFocus && QuickAgent.liveVoiceActive)

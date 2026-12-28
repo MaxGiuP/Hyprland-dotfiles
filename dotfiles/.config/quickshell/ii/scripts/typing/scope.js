@@ -24,8 +24,8 @@ function classify(appId, title) {
     }
     // Web clients can reuse an auto-capitalisation hint for both forms
     // and chat. Outside writing contexts require a phrase or spellchecking.
-    const writing = /\b(?:chat|chatgpt|claude|gemini|perplexity|messenger|compose|email|inbox|gmail|mail|outlook|messages?|whatsapp|telegram|discord|slack|signal|notion|notes?|writing|docs|writer|draft|proton mail|teams|reddit|nachrichten|entwurf|verfassen|messaggi|scrivi|bozza|posta)\b/i.test(title);
-    if (/(?:^|[.-])(?:brave|chromium|google-chrome|chrome|microsoft-edge|vivaldi|thorium|opera|electron)(?:[.-]|$)/.test(id))
+    const writing = /\b(?:chat|chatgpt|claude|gemini|perplexity|messenger|compose|email|inbox|gmail|mail|outlook|messages?|whatsapp|telegram|discord|slack|signal|notion|notes?|writing|docs|writer|draft|proton mail|teams|reddit|youtube|twitter|linkedin|instagram|facebook|forum|comment|reply|post|thread|discussion|translate|deepl|notebooklm|amboss|anki|nachrichten|entwurf|verfassen|messaggi|scrivi|bozza|posta)\b/i.test(title);
+    if (/^(?:crx_|brave-[a-z0-9]+-)|(?:^|[.-])(?:brave|chromium|google-chrome|chrome|microsoft-edge|vivaldi|thorium|opera|electron)(?:[.-]|$)/.test(id))
         return writing ? "chromium-writing" : "chromium";
     if (/(?:firefox|librewolf|waterfox|zen-browser)/.test(id))
         return writing ? "firefox-writing" : "firefox";

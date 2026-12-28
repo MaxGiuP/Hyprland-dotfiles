@@ -22,12 +22,21 @@ Item {
     readonly property string wallpaperLabel: Translation.tr("Change wallpaper")
     property bool barAutoHideEnabled: Config.options.bar.autoHide.enable
     readonly property bool groupUtilities: Config.options.bar.utilButtons.groupUtilities ?? true
+    readonly property bool autocorrectEnabled: Config.options?.peripherals?.keyboard?.typingSuggestions ?? true
+    function toggleAutocorrect() {
+        Config.options.peripherals.keyboard.typingSuggestions = !root.autocorrectEnabled
+    }
     readonly property var groupedActions: {
         const buttons = Config.options.bar.utilButtons
         const actions = []
         if (buttons.showColorPicker) actions.push({label: Translation.tr("Color picker"), icon: "colorize", run: () => Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch", "--color"])})
         if (buttons.showWallpaperPicker) actions.push({label: root.wallpaperLabel, icon: "wallpaper", run: () => root.openWallpaperPicker()})
         if (buttons.showKeyboardToggle) actions.push({label: Translation.tr("On-screen keyboard"), icon: "keyboard", run: () => GlobalStates.oskOpen = !GlobalStates.oskOpen})
+        if (buttons.showAutocorrectToggle ?? true) actions.push({
+            label: root.autocorrectEnabled ? Translation.tr("Autocorrect: On") : Translation.tr("Autocorrect: Off"),
+            icon: "spellcheck",
+            run: () => root.toggleAutocorrect()
+        })
         if (buttons.showLiveCaptions) actions.push({label: Translation.tr("Live captions"), icon: "closed_caption", run: () => Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "liveCaptionsWindow", "toggle"])})
         actions.push({label: Translation.tr("Window layout"), icon: "view_quilt", run: () => Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "layoutSwitcher", "toggle"])})
         actions.push({label: Translation.tr("Settings"), icon: "settings", run: () => GlobalStates.openSettings()})
@@ -226,6 +235,50 @@ Item {
                     text: "keyboard"
                     iconSize: Appearance.font.pixelSize.large
                     color: Appearance.colors.colOnLayer2
+                }
+            }
+        }
+
+        Loader {
+            active: !root.barHideOnly && !root.groupUtilities && (Config.options.bar.utilButtons.showAutocorrectToggle ?? true)
+            visible: active
+            sourceComponent: CircleUtilButton {
+                id: autocorrectButton
+                Layout.alignment: Qt.AlignVCenter
+                Accessible.name: root.autocorrectEnabled ? Translation.tr("Autocorrect: On") : Translation.tr("Autocorrect: Off")
+                colBackground: root.autocorrectEnabled
+                    ? (Config.options?.bar.borderless
+                        ? ColorUtils.transparentize(Appearance.colors.colSecondaryContainer, 0.25)
+                        : Appearance.colors.colSecondaryContainer)
+                    : (Config.options?.bar.borderless
+                        ? "transparent"
+                        : (Appearance.m3colors.darkmode
+                            ? ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1)
+                            : ColorUtils.mix(Appearance.colors.colLayer1Base, Appearance.colors.colOnLayer1, 0.90)))
+                colBackgroundHover: root.autocorrectEnabled
+                    ? Appearance.colors.colSecondaryContainerHover
+                    : (Config.options?.bar.borderless
+                        ? "transparent"
+                        : (Appearance.m3colors.darkmode
+                            ? Appearance.colors.colLayer1Hover
+                            : ColorUtils.mix(Appearance.colors.colLayer1Base, Appearance.colors.colOnLayer1, 0.80)))
+                onClicked: root.toggleAutocorrect()
+                altAction: () => GlobalStates.openSettingsPage("peripherals", 2)
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    fill: root.autocorrectEnabled ? 1 : 0
+                    text: "spellcheck"
+                    iconSize: Appearance.font.pixelSize.large
+                    color: root.autocorrectEnabled ? Appearance.m3colors.m3onSecondaryContainer : Appearance.colors.colSubtext
+                    opacity: root.autocorrectEnabled ? 1.0 : 0.65
+
+                    StyledToolTip {
+                        parent: autocorrectButton
+                        text: (root.autocorrectEnabled
+                            ? Translation.tr("Autocorrect & suggestions: On")
+                            : Translation.tr("Autocorrect & suggestions: Off"))
+                            + " · " + Translation.tr("Right-click for settings")
+                    }
                 }
             }
         }
