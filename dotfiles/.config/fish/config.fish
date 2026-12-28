@@ -33,7 +33,7 @@ fish_add_path $HOME/.cargo/bin
 
 
 # Added by Antigravity CLI installer
-set -gx PATH "/home/linmax/.local/bin" $PATH
+set -gx PATH "$HOME/.local/bin" $PATH
 
 # Hermes Agent command
 fish_add_path "$HOME/.local/bin"

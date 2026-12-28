@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Dynamic Hyprland monitor layout, workspace-bank & dual-touchscreen mapper.
 
+Uses native Hyprland 0.55+ Lua `hyprctl eval` (`hl.monitor`, `hl.workspace_rule`,
+`hl.device`, `hl.dispatch`).
+
 Works out of the box on:
   - 1-monitor laptops / desktops (workspaces 1-10)
   - 2021+ ASUS ZenBook Duo (eDP-1 top + eDP-2 ScreenPad Plus below + dual touchscreens)
@@ -18,7 +21,6 @@ import os
 from pathlib import Path
 import socket
 import subprocess
-import sys
 import time
 
 
@@ -71,22 +73,23 @@ def compute_dual_edp_layout(monitors: list[dict], *, has_saved_layout: bool) -> 
     if int(edp1.get("x", 0)) == 0 and int(edp1.get("y", 0)) == 0 and int(edp2.get("x", 0)) == 0 and int(edp2.get("y", 0)) == y2:
         return []
     return [
-        f"keyword monitor eDP-1,preferred,0x0,{scale1:g}",
-        f"keyword monitor eDP-2,preferred,0x{y2},1",
+        f'hl.monitor({{ output = "eDP-1", mode = "preferred", position = "0x0", scale = {scale1:g} }})',
+        f'hl.monitor({{ output = "eDP-2", mode = "preferred", position = "0x{y2}", scale = 1 }})',
     ]
 
 
 def compute_workspace_commands(ordered: list[dict]) -> list[str]:
     """Assign 10-workspace persistent banks across active monitors (max 3 banks)."""
     cmds: list[str] = []
-    banks = ordered[:3]
-    for bank_idx, mon in enumerate(banks):
-        name = mon["name"]
+    for bank_idx, mon in enumerate(ordered[:3]):
+        name_q = json.dumps(mon["name"])
         start = bank_idx * 10 + 1
         end = start + 9
         for ws in range(start, end + 1):
-            extra = ", layout:scrolling" if ws == end else ""
-            cmds.append(f"keyword workspace {ws}, monitor:{name}, persistent:true{extra}")
+            extra = ', layout = "scrolling"' if ws == end else ""
+            cmds.append(
+                f'hl.workspace_rule({{ workspace = "{ws}", monitor = {name_q}, persistent = true{extra} }})'
+            )
     return cmds
 
 
@@ -108,7 +111,7 @@ def compute_touch_commands(
     dual_edp = "eDP-1" in names and "eDP-2" in names
 
     def assign(dev_name: str, target: str) -> None:
-        cmds.append(f"keyword device[{dev_name}]:output {target}")
+        cmds.append(f"hl.device({{ name = {json.dumps(dev_name)}, output = {json.dumps(target)} }})")
 
     for idx, dev in enumerate(touch_devs):
         if dev in user_map and user_map[dev] in names:
@@ -187,14 +190,19 @@ def apply_once(*, focus_initial: bool = False, dry_run: bool = False) -> int:
     if focus_initial:
         ordered = order_monitors(monitors)
         for bank_idx, mon in enumerate(ordered[:3]):
-            cmds.append(f"dispatch workspace {mon['name']},{bank_idx * 10 + 1}")
+            raw = json.dumps(f"workspace {mon['name']},{bank_idx * 10 + 1}")
+            cmds.append(f"hl.dispatch(hl.dsp.exec_raw({raw}))")
     if dry_run:
         for c in cmds:
             print(c)
         return 0
     if cmds:
-        batch = " ; ".join(cmds)
-        subprocess.run(["hyprctl", "--batch", batch], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            ["hyprctl", "eval", "\n".join(cmds)],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
     return 0
 
 
@@ -229,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--watch", action="store_true", help="Listen to Hyprland monitor hotplug events")
     parser.add_argument("--focus-initial", action="store_true", help="Focus the first workspace of each monitor bank")
-    parser.add_argument("--dry-run", action="store_true", help="Print planned hyprctl commands without running them")
+    parser.add_argument("--dry-run", action="store_true", help="Print planned Hyprland Lua statements without running them")
     args = parser.parse_args(argv)
     if args.watch:
         return watch_events()

@@ -67,14 +67,20 @@ def toggle_screenpad() -> int:
         if edp1:
             scale = float(edp1.get("scale") or 1.0)
             y_offset = int(round(int(edp1.get("height") or 1080) / scale))
-        subprocess.run(
-            ["hyprctl", "keyword", "monitor", f"eDP-2,preferred,0x{y_offset},1"],
-            check=False,
-        )
+        lua_expr = f'hl.monitor({{ output = "eDP-2", mode = "preferred", position = "0x{y_offset}", scale = 1, disabled = false }})'
+        res = subprocess.run(["hyprctl", "eval", lua_expr], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if res.returncode != 0:
+            subprocess.run(
+                ["hyprctl", "keyword", "monitor", f"eDP-2,preferred,0x{y_offset},1"],
+                check=False,
+            )
         sync()
         notify("ScreenPad Plus", "Enabled (eDP-2).")
     else:
-        subprocess.run(["hyprctl", "keyword", "monitor", "eDP-2,disable"], check=False)
+        lua_expr = 'hl.monitor({ output = "eDP-2", disabled = true })'
+        res = subprocess.run(["hyprctl", "eval", lua_expr], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if res.returncode != 0:
+            subprocess.run(["hyprctl", "keyword", "monitor", "eDP-2,disable"], check=False)
         sync()
         notify("ScreenPad Plus", "Disabled (eDP-2) to save battery.")
     return 0

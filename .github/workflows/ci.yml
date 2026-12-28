@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rsync jq
+          python -m pip install --upgrade pip pytest
+
+      - name: Check shell script syntax
+        run: |
+          bash -n install.sh update.sh
+          find dotfiles/.config/hypr/hyprland/scripts plugins -name '*.sh' ! -name 'fuzzel-emoji.sh' -type f -print0 | xargs -0 -r bash -n
+
+      - name: Run automated test suite
+        run: pytest -v tests/
+
+      - name: Clean-HOME smoke install
+        run: |
+          TMP_HOME="$(mktemp -d)"
+          trap 'rm -rf "$TMP_HOME"' EXIT
+          HOME="$TMP_HOME" XDG_STATE_HOME="$TMP_HOME/.local/state" \
+            bash install.sh -y --configs-only --no-auto-plugins
+          test -f "$TMP_HOME/.config/hypr/hyprland.lua"
+          test ! -e "$TMP_HOME/.config/hypr/hyprland/monitor_layout.lua"
+          test -x "$TMP_HOME/.local/bin/ii-plugin"
+          test -f "$TMP_HOME/.local/state/quickshell/user/generated/colors.json"

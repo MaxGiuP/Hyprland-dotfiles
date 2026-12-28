@@ -5,7 +5,9 @@ import subprocess
 import tempfile
 import unittest
 
-BIN = Path(__file__).resolve().parents[1] / 'dotfiles/.local/bin'
+REPO = Path(__file__).resolve().parents[1]
+BIN = REPO / 'dotfiles/.local/bin'
+BACKUP_BIN = REPO / 'plugins/encrypted-volume-backup/files/.local/bin/ii-volume-backup'
 
 
 class Helpers(unittest.TestCase):
@@ -22,7 +24,7 @@ class Helpers(unittest.TestCase):
             (setup / 'recovery.key').write_text('fixture')
             for value in ('../invalid', 'a' * 39):
                 (setup / 'volume-uuid').write_text(value + '\n')
-                result = subprocess.run([BIN / 'ii-volume-backup', 'init'],
+                result = subprocess.run([BACKUP_BIN, 'init'],
                                         env=dict(os.environ, HOME=tmp),
                                         capture_output=True, timeout=5)
                 self.assertNotEqual(result.returncode, 0)
