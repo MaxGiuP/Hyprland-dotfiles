@@ -15,6 +15,7 @@ import argparse
 from collections import deque
 import ctypes
 import gc
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -1343,13 +1344,8 @@ def _parse_bool(value: str) -> bool:
 
 
 def _ensure_venv_if_needed() -> None:
-    try:
-        import vosk  # noqa: F401
-        import faster_whisper  # noqa: F401
-        import numpy  # noqa: F401
+    if all(importlib.util.find_spec(mod) is not None for mod in ("vosk", "faster_whisper", "numpy")):
         return
-    except Exception:
-        pass
 
     if VENV_PYTHON.is_file() and os.access(VENV_PYTHON, os.X_OK):
         if Path(sys.executable).absolute() != VENV_PYTHON.absolute():
@@ -1359,13 +1355,22 @@ def _ensure_venv_if_needed() -> None:
 def run_daemon(initial_wake_enabled: bool) -> int:
     _ensure_venv_if_needed()
 
-    import numpy as np
+    _np_mod: Any = None
+
+    def _get_np() -> Any:
+        nonlocal _np_mod
+        if _np_mod is None:
+            import numpy as _np
+            _np_mod = _np
+        return _np_mod
 
     running = True
+    loop_wake = threading.Event()
 
     def _on_signal(_signum: int, _frame: Any) -> None:
         nonlocal running
         running = False
+        loop_wake.set()
 
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
@@ -1381,6 +1386,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     # Parent process closed stdin (e.g. Quickshell reload/exit).
                     cmd_queue.put(None)
                     running = False
+                    loop_wake.set()
                     break
                 text = line.strip()
                 if not text:
@@ -1391,9 +1397,11 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     continue
                 if isinstance(payload, dict):
                     cmd_queue.put(payload)
+                    loop_wake.set()
         except Exception:
             cmd_queue.put(None)
             running = False
+            loop_wake.set()
 
     reader_thread = threading.Thread(target=stdin_reader, name="qa-voice-stdin", daemon=True)
     reader_thread.start()
@@ -1559,6 +1567,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             raw_audio = b"".join(audio_chunks[-WAKE_VERIFY_RING_CHUNKS:])
             if len(raw_audio) >= CHUNK_BYTES * 3:
                 try:
+                    np = _get_np()
                     pcm_int16 = np.frombuffer(raw_audio, dtype=np.int16)
                     raw_f32 = pcm_int16.astype(np.float32) / 32768.0
                     clip_peak = float(np.sqrt(np.mean(raw_f32 * raw_f32)))
@@ -1775,6 +1784,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     low = raw_line.lower()
                     if "source" in low or "card" in low or "server" in low:
                         audio_event_dirty.set()
+                        loop_wake.set()
             except Exception:
                 pass
             finally:
@@ -1947,6 +1957,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         vad_retried = False
         audio_f32 = None
         if raw_audio and len(raw_audio) >= CHUNK_BYTES * 2:
+            np = _get_np()
             pcm_int16 = np.frombuffer(raw_audio, dtype=np.int16)
             audio_f32 = preprocess_audio(pcm_int16.astype(np.float32) / 32768.0)
             load_whisper()
@@ -2218,7 +2229,22 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             ensure_audio_state()
 
             if ffmpeg_proc is None or ffmpeg_proc.stdout is None:
-                time.sleep(0.08)
+                if not running:
+                    break
+                if not cmd_queue.empty() or audio_event_dirty.is_set():
+                    continue
+                now_wait = time.monotonic()
+                if next_ffmpeg_retry > now_wait:
+                    wait_timeout = max(0.05, min(5.0, next_ffmpeg_retry - now_wait))
+                elif (live_mode and not live_muted) or mode == "recording" or (wake_enabled and not wake_muted):
+                    wait_timeout = 15.0 if pactl_sub_alive else 5.0
+                else:
+                    wait_timeout = 60.0
+                if whisper_model is not None:
+                    rem_unload = whisper_idle_unload_s - (now_wait - mic_idle_since)
+                    wait_timeout = max(0.05, min(wait_timeout, rem_unload))
+                loop_wake.wait(timeout=wait_timeout)
+                loop_wake.clear()
                 continue
 
             if ffmpeg_proc.poll() is not None:
@@ -2261,6 +2287,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             last_audio_data_at = time.monotonic()
             consecutive_ffmpeg_failures = 0
             pcm_buffer.extend(data)
+            np = _get_np()
 
             while len(pcm_buffer) >= CHUNK_BYTES and running:
                 chunk = bytes(pcm_buffer[:CHUNK_BYTES])

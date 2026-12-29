@@ -103,17 +103,21 @@ Scope {
 
     // The visual-only dimming surface follows the monitor that was focused
     // when the selector opened and leaves pointer handling to the compositor.
-    PanelWindow {
-        id: dimWindow
-        visible: root.isOpen
-        screen: root.targetScreen
-        anchors { top: true; bottom: true; left: true; right: true }
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.namespace: "quickshell:layoutSwitcherDim"
-        WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        color: Qt.rgba(0, 0, 0, 0.42)
-        mask: Region {}
+    Loader {
+        id: dimWindowLoader
+        active: root.isOpen
+        sourceComponent: PanelWindow {
+            id: dimWindow
+            visible: true
+            screen: root.targetScreen
+            anchors { top: true; bottom: true; left: true; right: true }
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.namespace: "quickshell:layoutSwitcherDim"
+            WlrLayershell.layer: WlrLayer.Top
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            color: Qt.rgba(0, 0, 0, 0.42)
+            mask: Region {}
+        }
     }
 
     Loader {

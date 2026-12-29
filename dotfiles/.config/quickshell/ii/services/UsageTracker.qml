@@ -339,7 +339,7 @@ Singleton {
         const now = Date.now();
         const rawDelta = root.lastTickAt > 0 ? (now - root.lastTickAt) / 1000.0 : 0;
         root.lastTickAt = now;
-        if (GlobalStates.screenLocked || rawDelta <= 0 || rawDelta > 30)
+        if (GlobalStates.screenLocked || rawDelta <= 0 || rawDelta > 45)
             return;
 
         root.syncActiveFocus();
@@ -423,7 +423,7 @@ Singleton {
 
     Timer {
         id: heartbeatTimer
-        interval: 5000
+        interval: 15000
         repeat: true
         running: root.active && !GlobalStates.screenLocked
         onTriggered: root.heartbeat()

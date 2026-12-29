@@ -304,7 +304,7 @@ Singleton {
 
     Timer {
         id: timeoutProgressTicker
-        interval: Math.max(50, Config?.options.notifications.progressUpdateInterval ?? 125)
+        interval: Math.max(200, Config?.options.notifications.progressUpdateInterval ?? 200)
         repeat: true
         running: root.popupList.some((notif) => notif.timeoutDurationMs > 0 && !notif.timeoutPaused)
 

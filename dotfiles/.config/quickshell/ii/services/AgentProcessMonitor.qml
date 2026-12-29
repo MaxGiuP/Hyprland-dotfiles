@@ -12,6 +12,14 @@ Singleton {
     property var consumers: ({})
     readonly property bool active: Object.keys(consumers).length > 0
     property bool drawerOpen: false
+    property bool popupOpen: false
+    readonly property bool uiDetailOpen: root.drawerOpen
+        || root.popupOpen
+        || ((typeof GlobalStates !== "undefined" && GlobalStates) && GlobalStates.sidebarLeftOpen)
+    onUiDetailOpenChanged: {
+        if (probeProc.running)
+            probeProc.write(root.uiDetailOpen ? "ui_open\n" : "ui_closed\n");
+    }
 
     property int workingAgents: 0
     property int totalAgents: 0
@@ -42,12 +50,11 @@ Singleton {
     readonly property bool _hasAutoExpiringFinished: Array.isArray(root.finishedAgents)
         && root.finishedAgents.some(a => Boolean(a && Number(a.autoExpireAt) > 0))
 
-    readonly property int pollIntervalMs: (
-        root.drawerOpen
-        || root.effectiveWorkingAgents > 0
-        || ((typeof GlobalStates !== "undefined" && GlobalStates) && GlobalStates.sidebarLeftOpen)
-        || ((typeof QuickAgent !== "undefined" && QuickAgent) && (QuickAgent.liveVoiceActive || QuickAgent.running))
-    ) ? 2500 : 6000
+    readonly property int pollIntervalMs: root.uiDetailOpen
+        ? 2000
+        : ((root.effectiveWorkingAgents > 0
+            || ((typeof QuickAgent !== "undefined" && QuickAgent) && (QuickAgent.liveVoiceActive || QuickAgent.running)))
+            ? 4000 : 8000)
 
     readonly property string scriptPath: Qt.resolvedUrl("../scripts/desktop_expansion/agent_process_telemetry.py").toString().replace(/^file:\/\//, "")
 
@@ -609,6 +616,10 @@ Singleton {
         command: ["python3", "-u", root.scriptPath, "--watch"]
         running: root.active
         stdinEnabled: true
+        onStarted: {
+            if (root.uiDetailOpen)
+                probeProc.write("ui_open\n");
+        }
         stdout: SplitParser {
             onRead: line => {
                 root.busy = false;

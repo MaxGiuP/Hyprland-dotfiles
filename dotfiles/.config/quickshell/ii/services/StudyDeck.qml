@@ -92,9 +92,16 @@ Singleton {
     Timer { id: dismiss; interval: 3800; onTriggered: root.feedback = "" }
     Timer {
         interval: 60000
-        running: root.ready
+        running: root.ready && GlobalStates.sidebarLeftOpen
         repeat: true
         onTriggered: root.now = Date.now()
+    }
+    Connections {
+        target: GlobalStates
+        function onSidebarLeftOpenChanged() {
+            if (GlobalStates.sidebarLeftOpen && root.ready)
+                root.now = Date.now();
+        }
     }
     FileView {
         id: storage

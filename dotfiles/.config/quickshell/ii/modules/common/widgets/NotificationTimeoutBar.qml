@@ -1,5 +1,4 @@
 import QtQuick
-import Qt5Compat.GraphicalEffects
 
 Item {
     id: root
@@ -14,22 +13,6 @@ Item {
 
     visible: transferProgress >= 0 || ((notification?.popup ?? false) && (notification?.timeoutDurationMs ?? 0) > 0)
     implicitHeight: 3
-    layer.enabled: root.outerRadius > 0
-    layer.effect: OpacityMask {
-        maskSource: Item {
-            width: root.width
-            height: root.height
-            clip: true
-
-            Rectangle {
-                width: parent.width
-                height: parent.height + root.outerRadius
-                y: -root.outerRadius
-                radius: root.outerRadius
-                color: "#ffffff"
-            }
-        }
-    }
 
     Rectangle {
         anchors.fill: parent
@@ -45,13 +28,5 @@ Item {
         radius: height / 2
         color: root.fillColor
         opacity: (root.notification?.timeoutPaused ?? false) ? 0.7 : 1
-
-        Behavior on width {
-            enabled: !(root.notification?.timeoutPaused ?? false)
-            NumberAnimation {
-                duration: 160
-                easing.type: Easing.Linear
-            }
-        }
     }
 }

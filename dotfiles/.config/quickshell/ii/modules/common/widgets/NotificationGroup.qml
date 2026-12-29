@@ -260,15 +260,18 @@ MouseArea { // Notification group area
     }
     Rectangle { // Background of the notification
         id: background
+        objectName: "notificationGroupBackground"
         anchors.left: parent.left
         width: parent.width
         color: popup
-            ? Appearance.colors.colBackgroundSurfaceContainer
+            ? Appearance.m3colors.m3surfaceContainer
             : (root.containsMouse ? Appearance.colors.colLayer2Hover : Appearance.colors.colLayer2)
         border.width: root.activeFocus ? 2 : 1
         border.color: root.activeFocus
             ? Appearance.colors.colPrimary
-            : ColorUtils.transparentize(Appearance.colors.colOutlineVariant, popup ? 0.25 : 0.6)
+            : (popup
+                ? ColorUtils.mix(Appearance.m3colors.m3surfaceContainer, Appearance.colors.colOutlineVariant, 0.72)
+                : ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.6))
         radius: Appearance.rounding.normal
         anchors.leftMargin: root.xOffset
 

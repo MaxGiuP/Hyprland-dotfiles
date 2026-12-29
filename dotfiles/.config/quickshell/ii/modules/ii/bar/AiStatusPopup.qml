@@ -115,6 +115,11 @@ StyledPopup {
             GlobalStates.toggleSidebarLeft(root.preferredScreen);
     }
 
+    Component.onDestruction: {
+        if (typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor && AgentProcessMonitor.popupOpen)
+            AgentProcessMonitor.popupOpen = false;
+    }
+
     function livePhaseLabel(phase) {
         switch (String(phase || "idle")) {
         case "connecting": return Translation.tr("Connecting…");
@@ -136,6 +141,15 @@ StyledPopup {
         implicitHeight: mainColumn.implicitHeight
         width: implicitWidth
         height: implicitHeight
+
+        Connections {
+            target: root
+            ignoreUnknownSignals: true
+            function onActiveChanged() {
+                if (typeof AgentProcessMonitor !== "undefined" && AgentProcessMonitor)
+                    AgentProcessMonitor.popupOpen = Boolean(root.active);
+            }
+        }
 
         ColumnLayout {
             id: mainColumn

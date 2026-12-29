@@ -30,6 +30,8 @@ from typing import Any
 _MEM_CPU_STATE: tuple[float, dict[str, int]] | None = None
 _STATIC_PROC_CACHE: dict[tuple[int, int], tuple[list[str], str, str]] = {}
 _TRANSCRIPT_RAW_CACHE: dict[str, tuple[int, int, list[dict[str, Any]], float | None]] = {}
+_OTHER_UID_PIDS: set[int] = set()
+_STALE_BRAIN_CACHE: dict[str, tuple[float, float | None]] = {}
 
 CONV_ID_RE = re.compile(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
 CLI_PROVIDERS = {
@@ -573,17 +575,23 @@ def collect(*, use_disk_cache: bool = True) -> dict[str, Any]:
     procs: dict[int, dict[str, Any]] = {}
     new_cpu: dict[str, int] = {}
     seen_static_keys: set[tuple[int, int]] = set()
+    live_pids: set[int] = set()
 
     proc_root = Path("/proc")
     for entry in os.listdir(proc_root):
         if not entry.isdigit():
             continue
         pid = int(entry)
+        live_pids.add(pid)
         if pid == self_pid:
+            continue
+        if not use_disk_cache and pid in _OTHER_UID_PIDS:
             continue
         pdir = proc_root / entry
         try:
             if pdir.stat().st_uid != uid:
+                if not use_disk_cache:
+                    _OTHER_UID_PIDS.add(pid)
                 continue
             stat_raw = (pdir / "stat").read_text(encoding="utf-8", errors="ignore")
             rparen = stat_raw.rfind(")")
@@ -653,6 +661,7 @@ def collect(*, use_disk_cache: bool = True) -> dict[str, Any]:
         save_cpu_cache(cache_path, now_mono, new_cpu)
     else:
         _MEM_CPU_STATE = (now_mono, new_cpu)
+        _OTHER_UID_PIDS.intersection_update(live_pids)
         for stale_key in list(_STATIC_PROC_CACHE.keys()):
             if stale_key not in seen_static_keys:
                 del _STATIC_PROC_CACHE[stale_key]
@@ -878,10 +887,26 @@ def collect(*, use_disk_cache: bool = True) -> dict[str, Any]:
                 if not d.is_dir() or d.name in claimed_convs:
                     continue
                 tr = d / ".system_generated/logs/transcript.jsonl"
+                tr_key = str(tr)
+                if not use_disk_cache:
+                    stale_entry = _STALE_BRAIN_CACHE.get(tr_key)
+                    if stale_entry is not None:
+                        checked_at, prev_mtime = stale_entry
+                        if (now_mono - checked_at) < 30.0 and (
+                            prev_mtime is None or (now_mono - prev_mtime) > 600.0
+                        ):
+                            continue
                 try:
                     st = tr.stat()
                 except Exception:
+                    if not use_disk_cache:
+                        _STALE_BRAIN_CACHE[tr_key] = (now_mono, None)
                     continue
+                if not use_disk_cache:
+                    if (now_mono - st.st_mtime) > 600.0:
+                        _STALE_BRAIN_CACHE[tr_key] = (now_mono, st.st_mtime)
+                    else:
+                        _STALE_BRAIN_CACHE.pop(tr_key, None)
                 if (now_mono - st.st_mtime) <= 180.0:
                     candidates.append((st.st_mtime, d.name, tr))
             candidates.sort(reverse=True)
@@ -1077,6 +1102,7 @@ def run_watch() -> int:
     last_canonical = ""
     force_emit = True
     last_working = 0
+    ui_open = False
     stdin_fd = sys.stdin.fileno()
     buf = b""
 
@@ -1094,7 +1120,7 @@ def run_watch() -> int:
             force_emit = False
             print(json.dumps(snap, ensure_ascii=False), flush=True)
 
-        sleep_sec = 2.5 if last_working > 0 else 6.0
+        sleep_sec = (2.0 if ui_open else 4.0) if last_working > 0 else (5.0 if ui_open else 8.0)
         try:
             ready, _, _ = select.select([stdin_fd], [], [], sleep_sec)
         except Exception:
@@ -1114,7 +1140,14 @@ def run_watch() -> int:
                     cmd = ln.decode("utf-8", errors="ignore").strip().lower()
                     if cmd == "quit":
                         return 0
-                    force_emit = True
+                    if cmd == "ui_open":
+                        if not ui_open:
+                            ui_open = True
+                            force_emit = True
+                    elif cmd == "ui_closed":
+                        ui_open = False
+                    else:
+                        force_emit = True
     return 0
 
 

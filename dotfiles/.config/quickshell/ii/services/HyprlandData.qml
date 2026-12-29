@@ -550,7 +550,7 @@ Singleton {
     // enough to be suspicious. The independent filtered bridge must not hide
     // a dead native connection, since it updates only workspace highlighting.
     Timer {
-        interval: 5000
+        interval: 30000
         running: true
         repeat: true
         onTriggered: {

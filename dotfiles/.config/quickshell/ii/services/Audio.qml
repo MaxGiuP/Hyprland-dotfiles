@@ -529,7 +529,7 @@ Singleton {
         // native audio object is unavailable.
         interval: 30000
         repeat: true
-        running: true
+        running: !root.settingsApp && (!root.sink?.audio || !root.source?.audio)
         onTriggered: {
             if (!root.sink?.audio)
                 root.refreshSinkState();
@@ -612,7 +612,7 @@ Singleton {
         id: fallbackRefreshTimer
         interval: 30000
         repeat: true
-        running: !root.settingsApp
+        running: !root.settingsApp && (root.outputDevices.length === 0 || root.inputDevices.length === 0)
         onTriggered: {
             if (root.outputDevices.length === 0 || root.inputDevices.length === 0)
                 root.refreshFallbackDevices();

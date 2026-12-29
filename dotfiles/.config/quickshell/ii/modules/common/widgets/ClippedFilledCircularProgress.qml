@@ -54,7 +54,7 @@ Item {
         radius: implicitSize / 2
         color: root.colSecondary
         visible: false
-        layer.enabled: true
+        layer.enabled: root.visible
         layer.smooth: true
 
         Shape {
