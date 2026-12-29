@@ -1407,34 +1407,84 @@ def run_daemon(initial_wake_enabled: bool) -> int:
     whisper_model_name = ""
     whisper_lock = threading.Lock()
 
-    def load_vosk() -> bool:
-        nonlocal vosk_rec
-        if vosk_recs:
+    available_vosk_langs = sorted(
+        lang for lang in VOSK_WAKE_LANGS if (VOSK_MODELS_ROOT / lang).is_dir()
+    )
+
+    def _malloc_trim() -> None:
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except Exception:
+            pass
+
+    def ensure_vosk_wake() -> bool:
+        if vosk_wake_recs:
             return True
+        if not available_vosk_langs:
+            return False
         try:
             from vosk import KaldiRecognizer, Model, SetLogLevel
 
             SetLogLevel(-1)
-            for lang in VOSK_WAKE_LANGS:
+            for lang in available_vosk_langs:
                 lang_dir = VOSK_MODELS_ROOT / lang
                 if not lang_dir.is_dir():
                     continue
                 try:
-                    m = Model(str(lang_dir))
-                    vosk_models[lang] = m
-                    vosk_recs[lang] = KaldiRecognizer(m, SAMPLE_RATE)
-                    # Dedicated constrained phrase-grammar spotter for ~6x faster, higher-recall wake detection.
-                    w_rec = KaldiRecognizer(m, SAMPLE_RATE, build_wake_grammar(lang))
-                    w_rec.SetWords(True)
-                    w_rec.SetPartialWords(True)
-                    vosk_wake_recs[lang] = w_rec
+                    m = vosk_models.get(lang)
+                    if m is None:
+                        m = Model(str(lang_dir))
+                        vosk_models[lang] = m
+                    if lang not in vosk_wake_recs:
+                        # Dedicated constrained phrase-grammar spotter for ~6x faster, higher-recall wake detection.
+                        w_rec = KaldiRecognizer(m, SAMPLE_RATE, build_wake_grammar(lang))
+                        w_rec.SetWords(True)
+                        w_rec.SetPartialWords(True)
+                        vosk_wake_recs[lang] = w_rec
                 except Exception as exc:
                     emit({"type": "voice_error", "message": f"Failed to load Vosk {lang.upper()}: {exc}"})
-            vosk_rec = vosk_recs.get("en") or next(iter(vosk_recs.values()), None)
-            return bool(vosk_recs)
+            return bool(vosk_wake_recs)
         except Exception as exc:
             emit({"type": "voice_error", "message": f"Failed to load Vosk: {exc}"})
             return False
+
+    def ensure_vosk_full(pref_lang: str = "") -> bool:
+        nonlocal vosk_rec
+        if not vosk_models and not ensure_vosk_wake():
+            return False
+        try:
+            from vosk import KaldiRecognizer
+
+            targets: list[str]
+            if pref_lang and pref_lang in vosk_models:
+                targets = [pref_lang]
+                if "en" in vosk_models and "en" not in targets:
+                    targets.append("en")
+            else:
+                targets = list(vosk_models.keys())
+            for lang in targets:
+                if lang not in vosk_recs:
+                    vosk_recs[lang] = KaldiRecognizer(vosk_models[lang], SAMPLE_RATE)
+            vosk_rec = (
+                vosk_recs.get(pref_lang)
+                or vosk_recs.get("en")
+                or next(iter(vosk_recs.values()), None)
+            )
+            return bool(vosk_recs)
+        except Exception as exc:
+            emit({"type": "voice_error", "message": f"Failed to init Vosk recognizer: {exc}"})
+            return False
+
+    def unload_vosk_if_idle() -> None:
+        nonlocal vosk_rec
+        if not vosk_models and not vosk_recs and not vosk_wake_recs:
+            return
+        vosk_recs.clear()
+        vosk_wake_recs.clear()
+        vosk_models.clear()
+        vosk_rec = None
+        gc.collect()
+        _malloc_trim()
 
     def load_whisper() -> bool:
         nonlocal whisper_model, whisper_device, whisper_model_name
@@ -1604,10 +1654,11 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                 if whisper_model is not None:
                     whisper_model = None
                     gc.collect()
+                    _malloc_trim()
             finally:
                 whisper_lock.release()
 
-    vosk_ready = load_vosk()
+    vosk_ready = bool(available_vosk_langs)
     whisper_path_preview = resolve_whisper_model_path()
     whisper_ready = whisper_path_preview is not None
     if whisper_path_preview is not None:
@@ -1815,6 +1866,9 @@ def run_daemon(initial_wake_enabled: bool) -> int:
 
         if need_mic:
             mic_idle_since = time.monotonic()
+            ensure_vosk_wake()
+            if mode == "recording" or live_mode:
+                ensure_vosk_full()
             request_whisper_warmup()
             if ffmpeg_proc is None or ffmpeg_proc.poll() is not None or desired_source != mic_source:
                 if time.monotonic() < next_ffmpeg_retry:
@@ -1845,9 +1899,10 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                     # Keep LE Audio in permanent 48kHz+32kHz bap-duplex (zero profile switching or connection drop).
                     bt_capture_active = False
                     bt_audio_gen += 1
-            if mode == "idle" and not live_mode and whisper_model is not None:
+            if mode == "idle" and not live_mode:
                 if (time.monotonic() - mic_idle_since) >= whisper_idle_unload_s:
                     unload_whisper_if_idle()
+                    unload_vosk_if_idle()
 
     def finalize_recording() -> None:
         nonlocal mode, record_chunks, speech_detected, speech_onset_chunks, silence_chunks
@@ -2041,6 +2096,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
             if live_mode and live_muted:
                 return
             pref_lang = str(cmd_obj.get("lang") or "").strip().lower()[:2]
+            ensure_vosk_full(pref_lang)
             if pref_lang in vosk_recs:
                 vosk_rec = vosk_recs[pref_lang]
             reset_vosk()
@@ -2131,7 +2187,7 @@ def run_daemon(initial_wake_enabled: bool) -> int:
         "type": "ready",
         "wake_enabled": wake_enabled,
         "vosk_ready": vosk_ready,
-        "vosk_languages": sorted(vosk_recs.keys()),
+        "vosk_languages": available_vosk_langs,
         "whisper_ready": whisper_ready,
         "whisper_model": whisper_model_name,
         "whisper_finetuned": whisper_model_name == WHISPER_FINETUNED_DIR.name,
@@ -2388,6 +2444,8 @@ def run_daemon(initial_wake_enabled: bool) -> int:
                                         speaker_sim=verified_sim,
                                     )
                                     remainder = strip_wake_phrase(verified_txt)
+                                    if verified_lang:
+                                        ensure_vosk_full(verified_lang)
                                     if verified_lang in vosk_recs:
                                         vosk_rec = vosk_recs[verified_lang]
                                     idle_hangover = 0

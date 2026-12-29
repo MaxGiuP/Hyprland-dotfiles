@@ -6,6 +6,10 @@ with tempfile.TemporaryDirectory(prefix='desktop-efficiency-') as tmp:
     root = pathlib.Path(tmp)
     common = root / 'modules/common'
     common.mkdir(parents=True)
+    funcs = common / 'functions'
+    funcs.mkdir(parents=True)
+    (funcs / 'FileUtils.qml').write_text((BASE / 'modules/common/functions/FileUtils.qml').read_text())
+    (funcs / 'qmldir').write_text('module qs.modules.common.functions\nsingleton FileUtils 1.0 FileUtils.qml\n')
     (common / 'Config.qml').write_text('pragma Singleton\nimport QtQuick\nimport Quickshell\nSingleton { property var options: ({background: {wallpaperPath: "' + tmp + '/wall.ppm", thumbnailPath: ""}}) }')
     services = root / 'services'
     services.mkdir()

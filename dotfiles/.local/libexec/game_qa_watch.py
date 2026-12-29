@@ -14,6 +14,7 @@ from pathlib import Path
 
 RESERVE = int(float(os.environ.get("GAME_QA_RESERVE_GIB", "4")) * 1024**3)
 POLL_SECONDS = 2.0
+IDLE_POLL_SECONDS = 5.0
 TERM_GRACE = 3.0
 
 PRIVATE_SCOPE_RE = re.compile(r"/(?:[a-zA-Z0-9_.-]+-)?private-qa-([0-9]+)\.scope(?:/|$)")
@@ -286,13 +287,13 @@ class Watcher:
         self.log = log
         self.pending: dict[Workload, tuple[int, float]] = {}
 
-    def step(self) -> None:
+    def step(self) -> bool:
         if (
             self.reader.cgroup_root is not None
             and not self.pending
             and not self.reader.has_active_private_scope()
         ):
-            return
+            return False
 
         workloads = self.reader.workloads(include_idle_interactive=False)
         available = self.reader.available() if any(w.kind == "private" for w in workloads) else None
@@ -335,6 +336,7 @@ class Watcher:
                             self.log(f"Private QA PID {w.pid} ({w.label or 'env'}) exceeded shutdown grace period", flush=True)
             except ERRORS:
                 pass
+        return bool(self.pending or any(w.kind == "private" for w in workloads))
 
     def finish(self) -> None:
         for fd, _ in self.pending.values():
@@ -372,8 +374,8 @@ def main() -> int:
     watcher = Watcher(reader)
     try:
         while True:
-            watcher.step()
-            time.sleep(POLL_SECONDS)
+            active = watcher.step()
+            time.sleep(POLL_SECONDS if active else IDLE_POLL_SECONDS)
     except KeyboardInterrupt:
         return 0
     finally:

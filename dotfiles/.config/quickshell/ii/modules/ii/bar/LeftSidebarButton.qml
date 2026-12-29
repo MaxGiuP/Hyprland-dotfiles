@@ -232,29 +232,23 @@ RippleButton {
     }
     altAction: () => QuickAgent.triggerVoiceCommand()
 
-    property real pulseOpacity: 1.0
-    SequentialAnimation on pulseOpacity {
-        id: pulseAnim
-        running: !Appearance.reduceMotion && (
-            (root.statusMode === "live" && !QuickAgent.liveMicMuted)
-            || (root.statusMode === "voice" && QuickAgent.voiceListening)
-            || root.statusMode === "working"
-        )
-        loops: Animation.Infinite
+    readonly property bool shouldPulseDot: !Appearance.reduceMotion && (
+        (root.statusMode === "live" && !QuickAgent.liveMicMuted)
+        || (root.statusMode === "voice" && QuickAgent.voiceListening)
+    )
+    property int _pulseStep: 0
+    readonly property var _pulseSteps: [1.0, 0.88, 0.69, 0.49, 0.38, 0.49, 0.69, 0.88]
+    property real pulseOpacity: root.shouldPulseDot ? root._pulseSteps[root._pulseStep] : 1.0
+    Timer {
+        id: pulseTimer
+        interval: 220
+        repeat: true
+        running: root.shouldPulseDot && root.visible
         onRunningChanged: {
-            if (!running) root.pulseOpacity = 1.0
+            if (!running) root._pulseStep = 0;
         }
-        NumberAnimation {
-            from: 1.0
-            to: 0.38
-            duration: root.isLiveOrMicState ? 680 : 900
-            easing.type: Easing.InOutSine
-        }
-        NumberAnimation {
-            from: 0.38
-            to: 1.0
-            duration: root.isLiveOrMicState ? 680 : 900
-            easing.type: Easing.InOutSine
+        onTriggered: {
+            root._pulseStep = (root._pulseStep + 1) & 7;
         }
     }
 

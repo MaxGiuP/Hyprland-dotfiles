@@ -236,13 +236,60 @@ class CardState:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+_DBUS_STATE: dict[str, Any] = {"bus": None, "failed": False}
+_events_live: dict[str, bool] = {"dbus": False, "pactl": False}
+
+
+def _get_system_bus():
+    if _DBUS_STATE["bus"] is not None:
+        return _DBUS_STATE["bus"]
+    if _DBUS_STATE["failed"]:
+        return None
+    try:
+        import dbus
+
+        # Use a private connection so synchronous main-thread queries never
+        # race or interfere with the bluez-agent thread's GLib-attached bus.
+        _DBUS_STATE["bus"] = dbus.SystemBus(private=True)
+        return _DBUS_STATE["bus"]
+    except Exception:
+        _DBUS_STATE["failed"] = True
+        return None
+
+
 def bluetoothd_pid() -> str:
+    bus = _get_system_bus()
+    if bus is not None:
+        try:
+            owner = str(bus.get_name_owner("org.bluez") or "")
+            return owner
+        except Exception:
+            return ""
     res = run(["pidof", "bluetoothd"], timeout=2)
     return (res.stdout.strip() if res and res.returncode == 0 else "")
 
 
 def list_adapters() -> list[tuple[str, str, bool]]:
     """[(dbus path, address, powered)] for every BlueZ adapter."""
+    bus = _get_system_bus()
+    if bus is not None:
+        try:
+            import dbus
+
+            obj = bus.get_object("org.bluez", "/")
+            mgr = dbus.Interface(obj, "org.freedesktop.DBus.ObjectManager")
+            managed = mgr.GetManagedObjects()
+            out: list[tuple[str, str, bool]] = []
+            for path, ifaces in managed.items():
+                adapter = ifaces.get("org.bluez.Adapter1")
+                if adapter is None:
+                    continue
+                addr = str(adapter.get("Address", "")).upper()
+                powered = bool(adapter.get("Powered", False))
+                out.append((str(path), addr, powered))
+            return out
+        except Exception:
+            pass
     res = run(["busctl", "tree", "--list", "org.bluez"], timeout=3)
     if not res or res.returncode != 0:
         return []
@@ -404,6 +451,7 @@ def start_bluez_agent(wake: threading.Event | None = None) -> None:
                     signal_name=sig,
                     bus_name="org.bluez",
                 )
+            _events_live["dbus"] = True
         register_agent()
         _ = agent
         GLib.MainLoop().run()
@@ -630,15 +678,23 @@ def main() -> int:
     log("started")
 
     def subscribe() -> None:
-        # React to card/sink changes immediately instead of waiting for the next poll.
+        # React to card/sink/source-output changes immediately instead of waiting for the next poll.
         while True:
             try:
                 p = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True)
+                _events_live["pactl"] = True
                 for line in p.stdout:  # type: ignore[union-attr]
-                    if "card" in line or "'new' on sink" in line or "'remove' on sink" in line:
+                    if (
+                        "card" in line
+                        or "'new' on sink" in line
+                        or "'remove' on sink" in line
+                        or "source-output" in line
+                    ):
                         wake.set()
             except Exception:
                 pass
+            finally:
+                _events_live["pactl"] = False
             time.sleep(2)
 
     threading.Thread(target=subscribe, daemon=True).start()
@@ -647,7 +703,13 @@ def main() -> int:
             guard.tick()
         except Exception as exc:  # keep the service alive no matter what
             log(f"tick error: {exc}")
-        if wake.wait(POLL_S if guard.needs_fast_poll() else IDLE_POLL_S):
+        if guard.needs_fast_poll():
+            wait_s = POLL_S
+        elif _events_live["dbus"] and _events_live["pactl"]:
+            wait_s = 120.0
+        else:
+            wait_s = IDLE_POLL_S
+        if wake.wait(wait_s):
             time.sleep(0.15)  # let PipeWire finish creating the new node
             wake.clear()
 

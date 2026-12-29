@@ -280,15 +280,32 @@ Singleton {
         onTriggered: root.refreshAppList()
     }
     
-    readonly property var preppedSearchTexts: list.map(a => ({
-        searchText: Fuzzy.prepare(`${searchTextForApp(a)} `),
-        entry: a
-    }))
+    property string _preppedSearchSig: ""
+    property var _preppedSearchTexts: []
+    property string _preppedIconsSig: ""
+    property var _preppedIcons: []
 
-    readonly property var preppedIcons: list.map(a => ({
-        name: Fuzzy.prepare(`${a.icon} `),
-        entry: a
-    }))
+    function getPreppedSearchTexts() {
+        if (root._preppedSearchSig !== root.appListSignature) {
+            root._preppedSearchTexts = root.list.map(a => ({
+                searchText: Fuzzy.prepare(`${searchTextForApp(a)} `),
+                entry: a
+            }));
+            root._preppedSearchSig = root.appListSignature;
+        }
+        return root._preppedSearchTexts;
+    }
+
+    function getPreppedIcons() {
+        if (root._preppedIconsSig !== root.appListSignature) {
+            root._preppedIcons = root.list.map(a => ({
+                name: Fuzzy.prepare(`${a.icon} `),
+                entry: a
+            }));
+            root._preppedIconsSig = root.appListSignature;
+        }
+        return root._preppedIcons;
+    }
 
     function fuzzyQuery(search: string): var { // Idk why list<DesktopEntry> doesn't work
         if (root.sloppySearch) {
@@ -301,7 +318,7 @@ Singleton {
                 .map(item => item.entry)
         }
 
-        return Fuzzy.go(search, preppedSearchTexts, {
+        return Fuzzy.go(search, root.getPreppedSearchTexts(), {
             all: true,
             key: "searchText"
         }).map(r => {
@@ -399,7 +416,7 @@ Singleton {
         if (iconExists(undescoreToKebabGuess)) return undescoreToKebabGuess;
 
         // Search in desktop entries
-        const iconSearchResults = Fuzzy.go(str, preppedIcons, {
+        const iconSearchResults = Fuzzy.go(str, root.getPreppedIcons(), {
             all: true,
             key: "name"
         }).map(r => {

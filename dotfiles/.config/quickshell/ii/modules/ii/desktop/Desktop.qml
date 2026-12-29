@@ -994,26 +994,27 @@ Scope {
             }
 
             // ── Name/rename overlay on WlrLayer.Top (keyboard input works here) ──
-            PanelWindow {
-                id: nameInputWindow
+            Loader {
+                id: nameInputLoader
+                active: screenScope.nameInputActive
+                sourceComponent: PanelWindow {
+                    id: nameInputWindow
 
-                screen: screenScope.modelData
-                visible: screenScope.nameInputActive
-                color: "transparent"
+                    screen: screenScope.modelData
+                    visible: true
+                    color: "transparent"
 
-                WlrLayershell.layer: WlrLayer.Top
-                WlrLayershell.namespace: "quickshell:desktop-nameinput"
-                WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+                    WlrLayershell.layer: WlrLayer.Top
+                    WlrLayershell.namespace: "quickshell:desktop-nameinput"
+                    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
-                anchors { top: true; bottom: true; left: true; right: true }
+                    anchors { top: true; bottom: true; left: true; right: true }
 
-                onVisibleChanged: {
-                    if (visible) {
+                    Component.onCompleted: {
                         nameInput.text = screenScope.nameInputInitialText
                         if (screenScope.nameInputMode === "rename")
                             nameInput.selectAll()
                     }
-                }
 
                 MouseArea {
                     anchors.fill: parent
@@ -1148,6 +1149,7 @@ Scope {
                     screenScope.nameInputActive = false
                     nameInput.text = ""
                 }
+            }
             }
         }
     }

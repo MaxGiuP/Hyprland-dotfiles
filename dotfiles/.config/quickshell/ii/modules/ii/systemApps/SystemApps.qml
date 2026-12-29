@@ -22,23 +22,32 @@ Scope {
     }
 
     function showCalculator() {
-        calculatorWindow.prepareContent();
-        root.showWindow(calculatorWindow);
-        Qt.callLater(() => calculatorLoader.item?.focusContent());
+        calculatorWindowLoader.active = true;
+        const win = calculatorWindowLoader.item;
+        if (!win)
+            return;
+        win.prepareContent();
+        root.showWindow(win);
+        Qt.callLater(() => win.focusCalculator());
     }
 
     function showTimers() {
-        root.showWindow(timersWindow);
-        Qt.callLater(() => timersLoader.item?.focusContent());
+        timersWindowLoader.active = true;
+        const win = timersWindowLoader.item;
+        if (!win)
+            return;
+        root.showWindow(win);
+        Qt.callLater(() => win.focusTimers());
     }
 
     function showDashboard(tab = 0) {
-        dashboardWindow.pendingTab = Math.max(0, Math.min(4, Number(tab) || 0));
-        root.showWindow(dashboardWindow);
-        Qt.callLater(() => {
-            if (dashboardLoader.item)
-                dashboardLoader.item.currentTab = dashboardWindow.pendingTab;
-        });
+        dashboardWindowLoader.active = true;
+        const win = dashboardWindowLoader.item;
+        if (!win)
+            return;
+        win.pendingTab = Math.max(0, Math.min(4, Number(tab) || 0));
+        root.showWindow(win);
+        Qt.callLater(() => win.applyPendingTab());
     }
 
     component UtilityWindow: ApplicationWindow {
@@ -58,152 +67,177 @@ Scope {
         }
     }
 
-    UtilityWindow {
-        id: calculatorWindow
-        title: Translation.tr("Quickshell Calculator")
-        width: 520
-        height: 760
-        minimumWidth: 440
-        minimumHeight: 620
-        property bool contentReady: false
-        property var calculatorState: null
+    LazyLoader {
+        id: calculatorWindowLoader
+        active: false
+        component: UtilityWindow {
+            id: calculatorWindow
+            title: Translation.tr("Quickshell Calculator")
+            width: 520
+            height: 760
+            minimumWidth: 440
+            minimumHeight: 620
+            property bool contentReady: false
+            property var calculatorState: null
 
-        function prepareContent() {
-            calculatorReleaseTimer.stop();
-            calculatorWindow.contentReady = true;
-        }
+            function prepareContent() {
+                calculatorReleaseTimer.stop();
+                calculatorWindow.contentReady = true;
+            }
 
-        function saveContentState() {
-            const content = calculatorLoader.item;
-            if (!content)
-                return;
-            calculatorWindow.calculatorState = content.calculatorItem.snapshot();
-        }
+            function focusCalculator() {
+                calculatorLoader.item?.focusContent();
+            }
 
-        onVisibleChanged: {
-            if (visible)
-                calculatorWindow.prepareContent();
-            else if (calculatorWindow.contentReady)
-                calculatorReleaseTimer.restart();
-        }
-
-        Timer {
-            id: calculatorReleaseTimer
-            interval: 5000
-            repeat: false
-            onTriggered: {
-                if (calculatorWindow.visible)
+            function saveContentState() {
+                const content = calculatorLoader.item;
+                if (!content)
                     return;
-                calculatorWindow.saveContentState();
-                calculatorWindow.contentReady = false;
-            }
-        }
-
-        Loader {
-            id: calculatorLoader
-            anchors.fill: parent
-            active: calculatorWindow.contentReady
-            onLoaded: {
-                item.calculatorItem.restore(calculatorWindow.calculatorState);
-                if (calculatorWindow.visible)
-                    item.focusContent();
+                calculatorWindow.calculatorState = content.calculatorItem.snapshot();
             }
 
-            sourceComponent: Rectangle {
+            onVisibleChanged: {
+                if (visible)
+                    calculatorWindow.prepareContent();
+                else if (calculatorWindow.contentReady)
+                    calculatorReleaseTimer.restart();
+            }
+
+            Timer {
+                id: calculatorReleaseTimer
+                interval: 5000
+                repeat: false
+                onTriggered: {
+                    if (calculatorWindow.visible)
+                        return;
+                    calculatorWindow.saveContentState();
+                    calculatorWindow.contentReady = false;
+                }
+            }
+
+            Loader {
+                id: calculatorLoader
                 anchors.fill: parent
-                color: Appearance.colors.colLayer0
-                property alias calculatorItem: calculator
-
-                function focusContent() {
-                    calculator.forceActiveFocus();
+                active: calculatorWindow.contentReady
+                onLoaded: {
+                    item.calculatorItem.restore(calculatorWindow.calculatorState);
+                    if (calculatorWindow.visible)
+                        item.focusContent();
                 }
 
-                Calculator {
-                    id: calculator
+                sourceComponent: Rectangle {
                     anchors.fill: parent
-                }
-            }
-        }
-    }
+                    color: Appearance.colors.colLayer0
+                    property alias calculatorItem: calculator
 
-    UtilityWindow {
-        id: dashboardWindow
-        title: Translation.tr("Quickshell System Dashboard")
-        width: 980
-        height: 760
-        minimumWidth: 760
-        minimumHeight: 580
-        property int pendingTab: 0
-
-        Loader {
-            id: dashboardLoader
-            anchors.fill: parent
-            anchors.margins: 12
-            active: dashboardWindow.visible
-            onLoaded: item.currentTab = dashboardWindow.pendingTab
-
-            sourceComponent: SystemDashboard {}
-        }
-    }
-
-    UtilityWindow {
-        id: timersWindow
-        title: Translation.tr("Quickshell Timers")
-        width: 620
-        height: 560
-        minimumWidth: 500
-        minimumHeight: 440
-
-        Loader {
-            id: timersLoader
-            anchors.fill: parent
-            active: timersWindow.visible
-
-            sourceComponent: Rectangle {
-                anchors.fill: parent
-                anchors.margins: 10
-                radius: Appearance.rounding.normal
-                color: Appearance.colors.colLayer1
-
-                function focusContent() {
-                    timers.forceActiveFocus();
-                }
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 10
-
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        MaterialSymbol {
-                            text: "timer"
-                            iconSize: Appearance.font.pixelSize.huge
-                            color: Appearance.colors.colPrimary
-                        }
-
-                        StyledText {
-                            text: Translation.tr("Timers")
-                            font.pixelSize: Appearance.font.pixelSize.large
-                            font.weight: Font.DemiBold
-                            color: Appearance.colors.colOnLayer1
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        StyledText {
-                            text: Translation.tr("Space: start/pause   R: reset   L: lap")
-                            color: Appearance.colors.colSubtext
-                            font.pixelSize: Appearance.font.pixelSize.small
-                        }
+                    function focusContent() {
+                        calculator.forceActiveFocus();
                     }
 
-                    PomodoroWidget {
-                        id: timers
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        focus: true
+                    Calculator {
+                        id: calculator
+                        anchors.fill: parent
+                    }
+                }
+            }
+        }
+    }
+
+    LazyLoader {
+        id: dashboardWindowLoader
+        active: false
+        component: UtilityWindow {
+            id: dashboardWindow
+            title: Translation.tr("Quickshell System Dashboard")
+            width: 980
+            height: 760
+            minimumWidth: 760
+            minimumHeight: 580
+            property int pendingTab: 0
+
+            function applyPendingTab() {
+                if (dashboardLoader.item)
+                    dashboardLoader.item.currentTab = dashboardWindow.pendingTab;
+            }
+
+            Loader {
+                id: dashboardLoader
+                anchors.fill: parent
+                anchors.margins: 12
+                active: dashboardWindow.visible
+                onLoaded: item.currentTab = dashboardWindow.pendingTab
+
+                sourceComponent: SystemDashboard {}
+            }
+        }
+    }
+
+    LazyLoader {
+        id: timersWindowLoader
+        active: false
+        component: UtilityWindow {
+            id: timersWindow
+            title: Translation.tr("Quickshell Timers")
+            width: 620
+            height: 560
+            minimumWidth: 500
+            minimumHeight: 440
+
+            function focusTimers() {
+                timersLoader.item?.focusContent();
+            }
+
+            Loader {
+                id: timersLoader
+                anchors.fill: parent
+                active: timersWindow.visible
+
+                sourceComponent: Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    radius: Appearance.rounding.normal
+                    color: Appearance.colors.colLayer1
+
+                    function focusContent() {
+                        timers.forceActiveFocus();
+                    }
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 14
+                        spacing: 10
+
+                        RowLayout {
+                            Layout.fillWidth: true
+
+                            MaterialSymbol {
+                                text: "timer"
+                                iconSize: Appearance.font.pixelSize.huge
+                                color: Appearance.colors.colPrimary
+                            }
+
+                            StyledText {
+                                text: Translation.tr("Timers")
+                                font.pixelSize: Appearance.font.pixelSize.large
+                                font.weight: Font.DemiBold
+                                color: Appearance.colors.colOnLayer1
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            StyledText {
+                                text: Translation.tr("Space: start/pause   R: reset   L: lap")
+                                color: Appearance.colors.colSubtext
+                                font.pixelSize: Appearance.font.pixelSize.small
+                            }
+                        }
+
+                        PomodoroWidget {
+                            id: timers
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            focus: true
+                        }
                     }
                 }
             }
@@ -220,8 +254,8 @@ Scope {
         function workspaces(): void { root.showDashboard(2); }
         function privacy(): void { root.showDashboard(3); }
         function widgets(): void { root.showDashboard(4); }
-        function closeCalculator(): void { calculatorWindow.visible = false; }
-        function closeTimers(): void { timersWindow.visible = false; }
-        function closeDashboard(): void { dashboardWindow.visible = false; }
+        function closeCalculator(): void { if (calculatorWindowLoader.item) calculatorWindowLoader.item.visible = false; }
+        function closeTimers(): void { if (timersWindowLoader.item) timersWindowLoader.item.visible = false; }
+        function closeDashboard(): void { if (dashboardWindowLoader.item) dashboardWindowLoader.item.visible = false; }
     }
 }

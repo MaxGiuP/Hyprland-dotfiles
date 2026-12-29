@@ -99,6 +99,8 @@ Scope { // Scope
                     || (GlobalStates.desktopDragActive && GlobalStates.desktopDragScreen === screenScope.modelData.name)
                     || activeWorkspaceEmpty
                 )
+            readonly property bool dockVisuallyOnScreen: dockRoot.visible
+                && (dockRoot.reveal || dockBackground.anchors.bottomMargin > -dockRoot.hiddenDockVisualOffset + 0.5)
 
             anchors {
                 bottom: true
@@ -262,8 +264,8 @@ Scope { // Scope
                                 asynchronous: true
                                 smooth: true
                                 antialiasing: true
-                                sourceSize.width: Math.max(1, Math.round(width * (dockRoot.monitorData?.scale ?? 1)))
-                                sourceSize.height: Math.max(1, Math.round(height * (dockRoot.monitorData?.scale ?? 1)))
+                                sourceSize.width: Math.max(1, Math.round(width * (dockRoot.monitorData?.scale ?? 1) * 0.5))
+                                sourceSize.height: Math.max(1, Math.round(height * (dockRoot.monitorData?.scale ?? 1) * 0.5))
                                 onStatusChanged: {
                                     if (status === Image.Ready)
                                         Qt.callLater(() => dockWallpaperTexture.scheduleUpdate());
@@ -272,7 +274,8 @@ Scope { // Scope
 
                             ShaderEffectSource {
                                 id: dockWallpaperTexture
-                                visible: dockWallpaper.status === Image.Ready
+                                visible: dockRoot.dockVisuallyOnScreen && dockWallpaper.status === Image.Ready
+                                onVisibleChanged: if (visible) scheduleUpdate()
                                 // The source only changes with the wallpaper or
                                 // output geometry, so a permanently live monitor-
                                 // sized render target is unnecessary.
@@ -329,7 +332,7 @@ Scope { // Scope
 
                                 Item {
                                     anchors.fill: parent
-                                    layer.enabled: true
+                                    layer.enabled: dockRoot.dockVisuallyOnScreen
                                     layer.effect: OpacityMask {
                                         maskSource: Rectangle {
                                             width: floatingDockSurface.width
@@ -354,7 +357,7 @@ Scope { // Scope
 
                                 Item {
                                     anchors.fill: parent
-                                    layer.enabled: true
+                                    layer.enabled: dockRoot.dockVisuallyOnScreen
                                     layer.effect: OpacityMask {
                                         maskSource: Shape {
                                             width: fixedStraightDockSurface.width
@@ -419,7 +422,7 @@ Scope { // Scope
 
                                 Item {
                                     anchors.fill: parent
-                                    layer.enabled: true
+                                    layer.enabled: dockRoot.dockVisuallyOnScreen
                                     layer.effect: OpacityMask {
                                         maskSource: Shape {
                                             width: fixedDockSurface.width

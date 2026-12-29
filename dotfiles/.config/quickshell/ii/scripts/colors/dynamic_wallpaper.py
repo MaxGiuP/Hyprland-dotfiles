@@ -447,7 +447,7 @@ def wait_for_deadline(seconds: int, keep_running) -> None:
         if now >= deadline or now < previous:
             return
         previous = now
-        time.sleep(min(1, deadline - now))
+        time.sleep(min(15.0, max(0.2, deadline - now)))
 
 
 def game_defers_wallpaper() -> bool:

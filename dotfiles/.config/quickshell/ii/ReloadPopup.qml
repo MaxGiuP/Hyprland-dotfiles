@@ -16,7 +16,8 @@ Scope {
 		function onReloadCompleted() {
             Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/ii-shell-guard", "saved"])
 			root.failed = false;
-			popupLoader.loading = true;
+			if (Quickshell.env("QS_NO_RELOAD_POPUP") !== "1")
+				popupLoader.loading = true;
 		}
 
 		function onReloadFailed(error: string) {

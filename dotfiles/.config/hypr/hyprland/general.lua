@@ -143,6 +143,9 @@ hl.config({
         -- Background apps may demand attention without taking keyboard focus.
         focus_on_activate = false,
     },
+    render = {
+        direct_scanout = 1,
+    },
     binds = {
         scroll_event_delay = 0,
         hide_special_on_workspace_change = true,

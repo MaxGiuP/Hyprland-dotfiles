@@ -43,18 +43,15 @@ Scope {
 
             mask: Region {
                 // Keep popup hitboxes out of a fullscreen app's mouse input.
-                item: root.popupsVisible && !root.fullscreenOnMonitor ? listview.contentItem : null
+                item: root.popupsVisible && !root.fullscreenOnMonitor && listviewLoader.item ? listviewLoader.item.contentItem : null
             }
 
             color: "transparent"
             implicitWidth: Appearance.sizes.notificationPopupWidth
 
-            NotificationListView {
-                id: listview
-                visible: root.popupsVisible
-                // Keep dismissing notifications from bleeding into the
-                // screen-edge buffer while they animate to the right.
-                clip: true
+            Loader {
+                id: listviewLoader
+                active: root.popupsVisible || Notifications.popupList.length > 0
                 anchors {
                     top: parent.top
                     bottom: parent.bottom
@@ -62,8 +59,16 @@ Scope {
                     rightMargin: Appearance.sizes.elevationMargin
                     topMargin: 4
                 }
-                implicitWidth: parent.width - Appearance.sizes.elevationMargin * 2
-                popup: true
+                width: parent.width - Appearance.sizes.elevationMargin * 2
+                sourceComponent: NotificationListView {
+                    visible: root.popupsVisible
+                    // Keep dismissing notifications from bleeding into the
+                    // screen-edge buffer while they animate to the right.
+                    clip: true
+                    anchors.fill: parent
+                    implicitWidth: parent.width
+                    popup: true
+                }
             }
         }
     }

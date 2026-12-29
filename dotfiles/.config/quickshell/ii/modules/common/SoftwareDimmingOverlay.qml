@@ -10,8 +10,8 @@ Scope {
     Variants {
         model: Quickshell.screens
 
-        PanelWindow {
-            id: dimWindow
+        Scope {
+            id: screenScope
             required property ShellScreen modelData
             readonly property var brightnessMonitor: Brightness.getMonitorForScreen(modelData)
             readonly property real minimumVisibleBrightness: 0.25
@@ -23,30 +23,37 @@ Scope {
                 return Math.max(0, Math.min(1 - minimumVisibleBrightness, 1 - value));
             }
 
-            screen: modelData
-            visible: dimOpacity > 0.001
-            color: "transparent"
-            exclusionMode: ExclusionMode.Ignore
+            LazyLoader {
+                active: screenScope.dimOpacity > 0.001
 
-            WlrLayershell.namespace: "quickshell:softwareDimming"
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+                component: PanelWindow {
+                    id: dimWindow
+                    screen: screenScope.modelData
+                    visible: screenScope.dimOpacity > 0.001
+                    color: "transparent"
+                    exclusionMode: ExclusionMode.Ignore
 
-            anchors {
-                top: true
-                bottom: true
-                left: true
-                right: true
-            }
+                    WlrLayershell.namespace: "quickshell:softwareDimming"
+                    WlrLayershell.layer: WlrLayer.Overlay
+                    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-            mask: Region {
-                item: null
-            }
+                    anchors {
+                        top: true
+                        bottom: true
+                        left: true
+                        right: true
+                    }
 
-            Rectangle {
-                anchors.fill: parent
-                color: "black"
-                opacity: dimWindow.dimOpacity
+                    mask: Region {
+                        item: null
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "black"
+                        opacity: screenScope.dimOpacity
+                    }
+                }
             }
         }
     }
