@@ -302,17 +302,6 @@ Singleton {
         NotifTimer {}
     }
 
-    Timer {
-        id: timeoutProgressTicker
-        interval: Math.max(200, Config?.options.notifications.progressUpdateInterval ?? 200)
-        repeat: true
-        running: root.popupList.some((notif) => notif.timeoutDurationMs > 0 && !notif.timeoutPaused)
-
-        onTriggered: {
-            root.timeoutNow = Date.now();
-        }
-    }
-
     function stringifyList(list) {
         return JSON.stringify(root.persistableListFor(list).map((notif) => notifToJSON(notif)), null, 2);
     }

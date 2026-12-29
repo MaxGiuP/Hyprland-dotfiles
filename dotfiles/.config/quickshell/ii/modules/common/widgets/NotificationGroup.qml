@@ -33,9 +33,10 @@ MouseArea { // Notification group area
         if (candidate == null)
             return notif;
 
-        const candidateRemaining = Number(candidate?.timeoutProgress ?? 0) * Number(candidate?.timeoutDurationMs ?? 0);
-        const notifRemaining = Number(notif?.timeoutProgress ?? 0) * Number(notif?.timeoutDurationMs ?? 0);
-        return notifRemaining < candidateRemaining ? notif : candidate;
+        const remFor = (n) => (n?.timeoutRemainingMs !== undefined && typeof Notifications !== "undefined" && Notifications.currentRemainingTimeoutMs)
+            ? Notifications.currentRemainingTimeoutMs(n)
+            : (Number(n?.timeoutProgress ?? 0) * Number(n?.timeoutDurationMs ?? 0));
+        return remFor(notif) < remFor(candidate) ? notif : candidate;
     }, null)
     readonly property real timeoutBarReservedSpace: progressVisible || countdownNotification != null ? 8 : 0
     implicitHeight: background.implicitHeight
