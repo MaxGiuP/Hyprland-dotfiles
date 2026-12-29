@@ -22,9 +22,19 @@ Scope {
     property var sidebarIncubator: null
     property string pendingSurfaceRequest: ""
     property var calculatorState: null
+    // Match the right sidebar: keep the skeleton until the first page and the
+    // telemetry strip have finished loading, then crossfade once. The reveal
+    // stays latched for the content's lifetime so quick reopens never flash.
+    property Item sidebarContentPageLoader: null
+    property Item sidebarContentStripLoader: null
+    property bool sidebarContentRevealed: false
+    readonly property bool sidebarContentSettled: root.sidebarContent !== null
+        && root.loaderSettled(root.sidebarContentPageLoader)
+        && root.loaderSettled(root.sidebarContentStripLoader)
+    onSidebarContentSettledChanged: if (sidebarContentSettled) root.sidebarContentRevealed = true
     PanelTransition {
         id: leftContentFade
-        open: root.sidebarContent !== null && root.sidebarContentRequired
+        open: root.sidebarContent !== null && root.sidebarContentRevealed
         enterDuration: 150
         exitDuration: 0
     }
@@ -123,6 +133,39 @@ Scope {
             root.sidebarContent.parent = targetParent;
     }
 
+    function loaderSettled(loader) {
+        if (!loader)
+            return true;
+        if (loader.status === Loader.Loading)
+            return false;
+        return !(loader.item && loader.item.status === Loader.Loading);
+    }
+
+    function findChildByObjectName(item, name) {
+        const kids = item?.children ?? [];
+        for (let i = 0; i < kids.length; ++i) {
+            const kid = kids[i];
+            if (kid?.objectName === name)
+                return kid;
+            const found = root.findChildByObjectName(kid, name);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+
+    function adoptSidebarContent(item) {
+        root.sidebarContentRevealed = false;
+        root.sidebarContentPageLoader = root.findChildByObjectName(item, "sidebarPageLoader");
+        root.sidebarContentStripLoader = root.findChildByObjectName(item, "agentProcessBarLoader");
+        item.opacity = Qt.binding(() => root.sidebarContentRequired ? leftContentFade.progress : 1);
+        root.sidebarContent = item;
+        if (Appearance.reduceMotion || root.sidebarContentSettled)
+            root.sidebarContentRevealed = true;
+        else
+            sidebarRevealFallbackTimer.restart();
+    }
+
     function finishSidebarIncubation(inc) {
         if (root.sidebarIncubator !== inc) {
             if (inc && inc.object)
@@ -137,8 +180,7 @@ Scope {
             return;
         }
         const item = inc.object;
-        item.opacity = Qt.binding(() => root.sidebarContentRequired ? leftContentFade.progress : 1);
-        root.sidebarContent = item;
+        root.adoptSidebarContent(item);
         root.relocateSidebarContent();
         if (root.pendingSurfaceRequest.length > 0) {
             const req = root.pendingSurfaceRequest;
@@ -168,8 +210,7 @@ Scope {
             });
             if (!item)
                 return;
-            item.opacity = Qt.binding(() => root.sidebarContentRequired ? leftContentFade.progress : 1);
-            root.sidebarContent = item;
+            root.adoptSidebarContent(item);
             root.relocateSidebarContent();
             return;
         }
@@ -205,7 +246,11 @@ Scope {
         }
 
         const oldContent = root.sidebarContent;
+        sidebarRevealFallbackTimer.stop();
+        root.sidebarContentRevealed = false;
         root.sidebarContent = null;
+        root.sidebarContentPageLoader = null;
+        root.sidebarContentStripLoader = null;
         oldContent.destroy();
     }
 
@@ -423,6 +468,17 @@ Scope {
     }
 
     Timer {
+        id: sidebarRevealFallbackTimer
+        // Never hold the skeleton longer than this if a page stalls.
+        interval: 650
+        repeat: false
+        onTriggered: {
+            if (root.sidebarContent)
+                root.sidebarContentRevealed = true;
+        }
+    }
+
+    Timer {
         id: sidebarContentReleaseTimer
         // Unload cleanly shortly after the close slide finishes unmapping so
         // idle RAM stays low while avoiding mid-exit destruction.
@@ -568,7 +624,7 @@ Scope {
                 screen: screenScope.modelData
                 visible: reveal.mapped
 
-                property var contentParent: sidebarLeftBackground
+                property var contentParent: sidebarLeftContentHost
 
                 function hide() {
                     root.closeSidebar();
@@ -737,6 +793,15 @@ Scope {
                         side: "left"
                         visible: root.sidebarContent === null || (root.sidebarContentRequired && leftContentFade.progress < 1)
                     }
+
+                    // Inset by the border so the content's opaque surface never
+                    // paints over the outline or the outer rounded corners.
+                    Item {
+                        id: sidebarLeftContentHost
+                        readonly property bool panelActive: sidebarLeftBackground.panelActive
+                        anchors.fill: parent
+                        anchors.margins: sidebarLeftBackground.border.width
+                    }
                 }
             }
 
@@ -753,7 +818,7 @@ Scope {
         minimumWidth: Appearance.sizes.sidebarWidth
         minimumHeight: 500
         title: Translation.tr("Detached Sidebar")
-        property var contentParent: detachedSidebarBackground
+        property var contentParent: detachedSidebarContentHost
 
         x: (root.targetShellScreen?.x ?? 0) + Math.round(((root.targetShellScreen?.width ?? width) - width) / 2)
         y: (root.targetShellScreen?.y ?? 0) + Math.round(((root.targetShellScreen?.height ?? height) - height) / 2)
@@ -811,6 +876,13 @@ Scope {
                 anchors.fill: parent
                 side: "left"
                 visible: root.sidebarContent === null || (root.sidebarContentRequired && leftContentFade.progress < 1)
+            }
+
+            Item {
+                id: detachedSidebarContentHost
+                readonly property bool panelActive: detachedSidebarBackground.panelActive
+                anchors.fill: parent
+                anchors.margins: detachedSidebarBackground.border.width
             }
         }
     }

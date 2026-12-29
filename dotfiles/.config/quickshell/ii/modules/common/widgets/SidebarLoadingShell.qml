@@ -75,93 +75,203 @@ Item {
         }
     }
 
-    // Left Sidebar skeleton: 64px nav rail + header + 3 cards
-    RowLayout {
+    // Left Sidebar skeleton. Mirrors SidebarLeftContent's real geometry
+    // (header row, destination rail, bordered content card; compact below
+    // 560px) so the crossfade lands on matching shapes instead of jumping.
+    readonly property bool leftCompact: root.width < 560 || root.height < 370
+    readonly property int leftSelectedIndex: {
+        const saved = String(Persistent.states?.sidebar?.leftTab ?? "agent");
+        if (["calculator", "translator", "practice", "kde-connect", "finance", "recall", "tools"].includes(saved)) return 3;
+        if (saved === "today" || saved === "news") return 1;
+        if (saved === "tasks" || saved === "events" || saved === "activity") return 2;
+        return 0;
+    }
+
+    GridLayout {
         visible: root.side === "left"
         anchors.fill: parent
-        anchors.margins: 10
-        anchors.topMargin: 13
-        spacing: 10
+        // 1px border inset + SidebarLeftContent's 8px grid margin.
+        anchors.margins: 9
+        columns: root.leftCompact ? 1 : 2
+        columnSpacing: 8
+        rowSpacing: 6
 
-        ColumnLayout {
-            Layout.preferredWidth: 64
-            Layout.fillHeight: true
-            spacing: 8
+        // Destination rail (horizontal tabs when compact, vertical rail when wide)
+        GridLayout {
+            Layout.column: 0
+            Layout.row: root.leftCompact ? 1 : 0
+            Layout.rowSpan: root.leftCompact ? 1 : 2
+            Layout.alignment: Qt.AlignTop
+            Layout.fillWidth: root.leftCompact
+            Layout.preferredWidth: root.leftCompact ? -1 : 68
+            columns: root.leftCompact ? 4 : 1
+            uniformCellWidths: true
+            rowSpacing: 4
+            columnSpacing: 2
 
             Repeater {
                 model: 4
-                delegate: Rectangle {
+                delegate: Item {
+                    id: railCell
                     required property int index
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: 56
-                    Layout.preferredHeight: 48
-                    radius: 16
-                    color: index === 0
-                        ? Qt.alpha(Appearance.colors.colSecondaryContainer, 0.7)
-                        : Appearance.colors.colLayer1
-                    opacity: root.animating ? root.pulseOpacity : 0.65
-                }
-            }
-
-            Item { Layout.fillHeight: true }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 10
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 32
-                radius: 16
-                color: Appearance.colors.colLayer1
-                opacity: root.animating ? root.pulseOpacity * 0.92 : 0.6
-            }
-
-            Repeater {
-                model: 3
-                delegate: Rectangle {
-                    required property int index
+                    readonly property bool selected: index === root.leftSelectedIndex
                     Layout.fillWidth: true
-                    Layout.preferredHeight: index === 0 ? 132 : (index === 1 ? 116 : 96)
-                    radius: 16
-                    color: Appearance.colors.colLayer1
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: root.leftCompact ? 54 : 64
+
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: root.leftCompact && railCell.selected
+                        radius: Appearance.rounding.normal
+                        color: Appearance.colors.colSecondaryContainer
+                    }
 
                     ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 14
-                        spacing: 9
+                        anchors.centerIn: parent
+                        spacing: root.leftCompact ? 5 : 6
 
                         Rectangle {
-                            Layout.preferredWidth: Math.max(80, parent.width * (index === 0 ? 0.44 : 0.34))
-                            Layout.preferredHeight: 12
-                            radius: 6
-                            color: Appearance.colors.colLayer2
-                            opacity: root.animating ? root.pulseOpacity : 0.65
+                            Layout.alignment: Qt.AlignHCenter
+                            implicitWidth: root.leftCompact ? 22 : 56
+                            implicitHeight: root.leftCompact ? 22 : 32
+                            radius: root.leftCompact ? 11 : 16
+                            color: (!root.leftCompact && railCell.selected)
+                                ? Appearance.colors.colSecondaryContainer
+                                : (railCell.selected ? Qt.alpha(Appearance.colors.colOnSecondaryContainer, 0.35) : Appearance.colors.colLayer2)
+                            opacity: railCell.selected ? 1 : (root.animating ? root.pulseOpacity : 0.65)
                         }
 
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 10
-                            radius: 5
-                            color: Appearance.colors.colLayer2
-                            opacity: root.animating ? root.pulseOpacity * 0.85 : 0.55
-                        }
-
-                        Rectangle {
-                            visible: index !== 2
-                            Layout.preferredWidth: Math.max(96, parent.width * (index === 0 ? 0.7 : 0.56))
-                            Layout.preferredHeight: 10
-                            radius: 5
-                            color: Appearance.colors.colLayer2
-                            opacity: root.animating ? root.pulseOpacity * 0.75 : 0.5
+                            Layout.alignment: Qt.AlignHCenter
+                            implicitWidth: 38
+                            implicitHeight: 8
+                            radius: 4
+                            color: railCell.selected
+                                ? Qt.alpha(Appearance.colors.colOnSecondaryContainer, 0.35)
+                                : Appearance.colors.colLayer2
+                            opacity: railCell.selected ? 1 : (root.animating ? root.pulseOpacity * 0.85 : 0.55)
                         }
                     }
                 }
             }
+        }
 
-            Item { Layout.fillHeight: true }
+        // Header row: title + action buttons
+        RowLayout {
+            Layout.column: root.leftCompact ? 0 : 1
+            Layout.row: 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: 39
+            Layout.leftMargin: 10
+            spacing: 10
+
+            Rectangle {
+                Layout.preferredWidth: 118
+                Layout.preferredHeight: 20
+                radius: 10
+                color: Appearance.colors.colLayer2
+                opacity: root.animating ? root.pulseOpacity : 0.65
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Repeater {
+                model: 4
+                delegate: Rectangle {
+                    Layout.preferredWidth: 24
+                    Layout.preferredHeight: 24
+                    Layout.rightMargin: 6
+                    radius: 12
+                    color: Appearance.colors.colLayer2
+                    opacity: root.animating ? root.pulseOpacity * 0.9 : 0.6
+                }
+            }
+        }
+
+        // Bordered content card
+        Rectangle {
+            Layout.column: root.leftCompact ? 0 : 1
+            Layout.row: root.leftCompact ? 2 : 1
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumWidth: 0
+            Layout.minimumHeight: 0
+            radius: Appearance.rounding.normal
+            color: Appearance.colors.colLayer1
+            border.width: 1
+            border.color: Qt.alpha(Appearance.colors.colOutlineVariant, 0.35)
+            clip: true
+
+            ColumnLayout {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 12
+                anchors.topMargin: 10
+                spacing: 10
+
+                // Agent/process telemetry strip
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 24
+                    spacing: 8
+                    Rectangle {
+                        Layout.preferredWidth: 92
+                        Layout.preferredHeight: 22
+                        radius: 11
+                        color: Appearance.colors.colLayer2
+                        opacity: root.animating ? root.pulseOpacity : 0.65
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 10
+                        radius: 5
+                        color: Appearance.colors.colLayer2
+                        opacity: root.animating ? root.pulseOpacity * 0.8 : 0.5
+                    }
+                }
+
+                Repeater {
+                    model: 3
+                    delegate: Rectangle {
+                        required property int index
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: index === 0 ? 110 : (index === 1 ? 86 : 70)
+                        radius: 16
+                        color: Appearance.colors.colLayer2
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 9
+
+                            Rectangle {
+                                Layout.preferredWidth: Math.max(80, parent.width * (index === 0 ? 0.44 : 0.34))
+                                Layout.preferredHeight: 12
+                                radius: 6
+                                color: Appearance.colors.colLayer3
+                                opacity: root.animating ? root.pulseOpacity : 0.65
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 10
+                                radius: 5
+                                color: Appearance.colors.colLayer3
+                                opacity: root.animating ? root.pulseOpacity * 0.85 : 0.55
+                            }
+                            Rectangle {
+                                visible: index !== 2
+                                Layout.preferredWidth: Math.max(96, parent.width * (index === 0 ? 0.7 : 0.56))
+                                Layout.preferredHeight: 10
+                                radius: 5
+                                color: Appearance.colors.colLayer3
+                                opacity: root.animating ? root.pulseOpacity * 0.75 : 0.5
+                            }
+                            Item { Layout.fillHeight: true }
+                        }
+                    }
+                }
+            }
         }
     }
 
