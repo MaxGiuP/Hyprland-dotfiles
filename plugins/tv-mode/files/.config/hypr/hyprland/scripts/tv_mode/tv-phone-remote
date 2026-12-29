@@ -27,7 +27,8 @@ LOG_FILE = STATE_DIR / "events.log"
 PORT = int(os.environ.get("TV_PHONE_REMOTE_PORT", "8765"))
 DEFAULT_IDLE_TIMEOUT_SECONDS = 10 * 60
 IDLE_TIMEOUT = int(os.environ.get("TV_PHONE_REMOTE_IDLE_TIMEOUT", str(DEFAULT_IDLE_TIMEOUT_SECONDS)))
-DEVICE_ID = os.environ.get("TV_PHONE_REMOTE_KDECONNECT_DEVICE", "").strip()
+PHONELINK_STATE_FILE = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "linmax-desktop-bridge" / "phonelink.json"
+PHONELINKCTL = Path.home() / ".local" / "bin" / "phonelinkctl"
 POINTER_SENSITIVITY = float(os.environ.get("TV_PHONE_REMOTE_POINTER_SENSITIVITY", "1.75"))
 SCROLL_DIVISOR = float(os.environ.get("TV_PHONE_REMOTE_SCROLL_DIVISOR", "42"))
 SCROLL_VERTICAL_DIVISOR = float(os.environ.get("TV_PHONE_REMOTE_SCROLL_VERTICAL_DIVISOR", "34"))
@@ -785,40 +786,14 @@ def local_ip():
     return "127.0.0.1"
 
 
-def kdeconnect_device_id():
-    if DEVICE_ID:
-        return DEVICE_ID
+def phonelink_lan_ip():
     try:
-        output = command_output(["kdeconnect-cli", "--list-available", "--id-only"])
-    except Exception:
-        return ""
-    return next((line.strip() for line in output.splitlines() if line.strip()), "")
-
-
-def kdeconnect_local_ip(device_id):
-    try:
-        peers = command_output([
-            "qdbus6", "org.kde.kdeconnect", f"/modules/kdeconnect/devices/{device_id}",
-            "org.kde.kdeconnect.device.reachableAddresses",
-        ]).splitlines()
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-    for peer in peers:
-        try:
-            peer_address = str(IPv4Address(peer.strip()))
-            connections = command_output(["ss", "-Htnp", "state", "established", "dst", peer_address])
-        except (ValueError, OSError, subprocess.SubprocessError):
-            continue
-        for connection in connections.splitlines():
-            fields = connection.split(maxsplit=4)
-            if len(fields) != 5 or not fields[4].startswith('users:(("kdeconnectd",'):
-                continue
-            host = fields[2].rsplit(":", 1)[0].strip("[]").removeprefix("::ffff:")
-            try:
-                return str(IPv4Address(host))
-            except ValueError:
-                continue
+        data = json.loads(PHONELINK_STATE_FILE.read_text())
+        lan_ip = str((data.get("transport") or {}).get("lan_ip") or "").strip()
+        if lan_ip:
+            return str(IPv4Address(lan_ip))
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
     return None
 
 
@@ -1062,12 +1037,11 @@ def start():
 
 def share_url():
     token = ensure_token()
-    device_id = kdeconnect_device_id()
-    connected_address = kdeconnect_local_ip(device_id) if device_id else None
+    connected_address = phonelink_lan_ip()
     url = f"http://{connected_address or local_ip()}:{PORT}/?token={token}"
     run_quiet(["notify-send", "TV Phone Remote", url])
-    if device_id:
-        run_quiet(["kdeconnect-cli", "--device", device_id, "--share", url])
+    if PHONELINKCTL.exists():
+        run_quiet([str(PHONELINKCTL), "compat", "--share-text", url])
     print(url)
 
 

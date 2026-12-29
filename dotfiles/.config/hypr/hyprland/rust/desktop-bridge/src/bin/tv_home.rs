@@ -642,7 +642,7 @@ impl Backend {
                         .to_string_lossy()
                         .into_owned()],
                 )?;
-                self.notice = "Remote link sent to your paired phone through KDE Connect.".into();
+                self.notice = "Remote link sent to your paired phone through Phone Link.".into();
             }
             _ => bail!("Unknown method"),
         }

@@ -21,6 +21,7 @@ QT_CONF_PATHS = [
     XDG_CONFIG_HOME / "qt6ct" / "qt6ct.conf",
 ]
 DOLPHINRC = XDG_CONFIG_HOME / "dolphinrc"
+GWENVIEWRC = XDG_CONFIG_HOME / "gwenviewrc"
 KVANTUM_CONFIG = XDG_CONFIG_HOME / "Kvantum" / "MaterialAdw" / "MaterialAdw.kvconfig"
 SCHEME_NAME = "MaterialYouDynamic"
 COLOR_SCHEME_FILE = XDG_DATA_HOME / "color-schemes" / f"{SCHEME_NAME}.colors"
@@ -306,6 +307,62 @@ def update_color_scheme_file() -> None:
     write_ini(COLOR_SCHEME_FILE, scheme)
 
 
+def write_qtct_color_scheme(colors: dict[str, str]) -> None:
+    def argb(h: str, alpha: str = "ff") -> str:
+        return f"#{alpha}{h.lstrip('#').lower()}"
+
+    dark = is_dark_mode(colors)
+    bg = get(colors, "background", "#121212")
+    on_bg = get(colors, "on_background", contrast_text(bg))
+    surface = get(colors, "surface", bg)
+    on_surface = accessible_foreground(surface, get(colors, "on_surface", on_bg))
+    on_surface_variant = get(colors, "on_surface_variant", "#cac4d0")
+    low = get(colors, "surface_container_low", surface)
+    container = get(colors, "surface_container", bg)
+    high = get(colors, "surface_container_high", container)
+    highest = get(colors, "surface_container_highest", high)
+    bright = get(colors, "surface_bright", highest)
+    lowest = get(colors, "surface_container_lowest", "#0e0e0e")
+    outline_variant = get(colors, "outline_variant", "#74777f")
+    primary = get(colors, "primary", "#3e5f90")
+    on_primary = accessible_foreground(primary, get(colors, "on_primary", contrast_text(primary)))
+    primary_container = get(colors, "primary_container", primary)
+    on_primary_container = accessible_foreground(
+        primary_container, get(colors, "on_primary_container", contrast_text(primary_container))
+    )
+    secondary = get(colors, "secondary", primary)
+    secondary_container = get(colors, "secondary_container", container)
+    on_secondary_container = accessible_foreground(
+        secondary_container, get(colors, "on_secondary_container", contrast_text(secondary_container))
+    )
+
+    selection_bg = primary_container if dark else primary
+    selection_fg = on_primary_container if dark else on_primary
+    button_fg = accessible_foreground(high, on_surface)
+    dark_role = lowest if dark else outline_variant
+    shadow_role = "#000000"
+
+    def palette_row(wt: str, txt: str, btt: str, hl: str, hlt: str, ttt: str, ph: str) -> str:
+        return ", ".join([
+            wt, argb(high), argb(bright), argb(highest), argb(dark_role), argb(low),
+            txt, argb("#ffffff"), btt, argb(surface), argb(container), argb(shadow_role),
+            argb(hl), argb(hlt), argb(primary), argb(secondary), argb(low), argb(lowest),
+            argb(bright), ttt, ph,
+        ])
+
+    active = palette_row(argb(on_bg), argb(on_surface), argb(button_fg), selection_bg, selection_fg, argb(on_surface), argb(on_surface_variant, "8c"))
+    disabled = palette_row(argb(on_bg, "73"), argb(on_surface, "73"), argb(button_fg, "73"), selection_bg, selection_fg, argb(on_surface, "73"), argb(on_surface_variant, "4d"))
+    inactive = palette_row(argb(on_bg), argb(on_surface), argb(button_fg), secondary_container, on_secondary_container, argb(on_surface), argb(on_surface_variant, "8c"))
+    scheme_text = f"[ColorScheme]\nactive_colors={active}\ndisabled_colors={disabled}\ninactive_colors={inactive}\n"
+
+    for conf_path in QT_CONF_PATHS:
+        if not conf_path.parent.exists():
+            continue
+        colors_dir = conf_path.parent / "colors"
+        colors_dir.mkdir(parents=True, exist_ok=True)
+        (colors_dir / "material-you.conf").write_text(scheme_text)
+
+
 def update_qtct_configs(colors: dict[str, str]) -> None:
     icon_theme = icon_theme_for_mode(colors)
     for path in QT_CONF_PATHS:
@@ -324,6 +381,18 @@ def update_dolphinrc() -> None:
     ensure_section(cfg, "UiSettings")
     cfg.set("UiSettings", "ColorScheme", SCHEME_NAME)
     write_ini(DOLPHINRC, cfg)
+
+
+def update_gwenviewrc() -> None:
+    cfg = read_ini(GWENVIEWRC)
+    ensure_section(cfg, "UiSettings")
+    cfg.set("UiSettings", "ColorScheme", SCHEME_NAME)
+    ensure_section(cfg, "GeneralView")
+    if not cfg.has_option("GeneralView", "ListVideos"):
+        cfg.set("GeneralView", "ListVideos", "true")
+    if not cfg.has_option("GeneralView", "AutoplayVideos"):
+        cfg.set("GeneralView", "AutoplayVideos", "true")
+    write_ini(GWENVIEWRC, cfg)
 
 
 def update_kvantum_config(colors: dict[str, str]) -> None:
@@ -512,8 +581,10 @@ def main() -> None:
     colors = load_colors()
     update_kdeglobals(colors)
     update_color_scheme_file()
+    write_qtct_color_scheme(colors)
     update_qtct_configs(colors)
     update_dolphinrc()
+    update_gwenviewrc()
     update_kvantum_config(colors)
 
 

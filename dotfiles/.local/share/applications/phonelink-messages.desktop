@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Phone Messages
+Comment=Google Messages & SMS via Phone Link
+Exec=phonelink --tab messages
+Icon=mail-message-new
+Terminal=false
+Categories=Network;InstantMessaging;Telephony;
+Keywords=SMS;RCS;Messages;Texts;Phone;Pixel;
+StartupWMClass=io.linmax.phonelink

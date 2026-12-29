@@ -27,7 +27,10 @@ class WordTest(unittest.TestCase):
                                ('isnt', "isn't"), ('Wouldnt', "Wouldn't")]:
             self.assertEqual(words.suggest(typo)[0], expected)
         self.assertEqual(words.suggest('im', 'en_GB.UTF-8')[0], "I'm")
-        self.assertEqual(words.suggest('im')[0], '')
+        self.assertEqual(words.suggest('im')[0], "I'm")
+        self.assertEqual(words.suggest('Im')[0], "I'm")
+        self.assertEqual(words.suggest('im', 'de')[0], '')
+        self.assertEqual(words.suggest('im', 'it')[0], '')
         self.assertIn("I'm", words.suggest('im')[1])
         self.assertNotIn("I'm", words.suggest('im', 'de')[1])
         self.assertEqual(words.suggest('dont', 'it')[0], '')
@@ -37,8 +40,10 @@ class WordTest(unittest.TestCase):
         self.assertEqual(fixes['teh'], 'the')
         self.assertEqual(fixes['nciht'], 'nicht')
         self.assertEqual(fixes['perche'], 'perché')
-        self.assertNotIn('im', fixes)
+        self.assertEqual(fixes['im'], "I'm")
         self.assertEqual(words.corrections('en-GB')['im'], "I'm")
+        self.assertNotIn('im', words.corrections('de_DE'))
+        self.assertNotIn('im', words.corrections('it_IT'))
         self.assertNotIn('dont', words.corrections('de_DE'))
         for typo, replacement in fixes.items():
             self.assertEqual(words.suggest(typo)[0], replacement)
@@ -57,7 +62,7 @@ class WordTest(unittest.TestCase):
     def test_no_silent_changes_to_names_valid_or_ambiguous_words(self):
         for token in ('Arianna', 'David', 'Marcos', 'Hans', 'Eliza', 'Jon',
                       'its', 'then', 'from', 'form', 'were',
-                      'im', 'ill', 'shell', 'hell', 'well', 'lets', 'id', 'i',
+                      'ill', 'shell', 'hell', 'well', 'lets', 'id', 'i',
                       'schon', 'schön', 'ich', 'Grüße', 'für', 'das', 'also',
                       'pero', 'è', 'casa', 'ciao', 'android', 'somber'):
             with self.subTest(token=token):
@@ -115,7 +120,9 @@ class WordTest(unittest.TestCase):
             'resrouces': 'resources', 'gojgn': 'going', 'canyou': 'can you',
             'cnayou': 'can you', 'thats': "that's", 'whats': "what's",
             'theres': "there's", 'cant': "can't", 'wont': "won't",
-            "dn't": "don't", "i'm": "I'm", "e'": 'è', "perche'": 'perché',
+            "dn't": "don't", "i'm": "I'm", "i'ts": "it's", "I'ts": "It's",
+            'alot': 'a lot', 'bvut': 'but', 'repalces': 'replaces',
+            'automjatically': 'automatically', "e'": 'è', "perche'": 'perché',
             "piu'": 'più', "gia'": 'già', "cosi'": 'così',
             'workspcae': 'workspace', 'sideabr': 'sidebar',
         }.items():
@@ -130,10 +137,62 @@ class WordTest(unittest.TestCase):
         self.assertEqual(words.suggest('keybo')[0], '')
         self.assertIn('keyboard', words.suggest('keybo')[1])
         # Tech/desktop words stay intact.
-        for known in ('hyprland', 'quickshell', 'wayland', 'sidebar', 'workspace', 'dotfiles', 'rofi', 'dunst', 'anki', 'systemd'):
+        for known in ('hyprland', 'quickshell', 'wayland', 'sidebar', 'workspace', 'dotfiles',
+                      'rofi', 'dunst', 'anki', 'systemd', 'antigravity', 'lunar', 'phonelink',
+                      'tailscale', 'typesafe'):
             with self.subTest(known=known):
                 self.assertTrue(words.is_known_word(known))
                 self.assertEqual(words.suggest(known)[0], '')
+
+    def test_german_umlauts_digraphs_and_eszett(self):
+        for typo, expected in {
+            'koennte': 'könnte', 'moechte': 'möchte', 'muesste': 'müsste',
+            'muessen': 'müssen', 'mussen': 'müssen', 'natuerlich': 'natürlich',
+            'naturlich': 'natürlich', 'ueber': 'über', 'ueberhaupt': 'überhaupt',
+            'uberhaupt': 'überhaupt', 'oeffentlich': 'öffentlich',
+            'offentlich': 'öffentlich', 'zurueck': 'zurück', 'zuruck': 'zurück',
+            'stueck': 'stück', 'glueck': 'glück', 'gluck': 'glück',
+            'grussen': 'grüßen', 'gruessen': 'grüßen', 'heisst': 'heißt',
+            'weisst': 'weißt', 'strasse': 'Straße', 'Strasse': 'Straße',
+            'ausserdem': 'außerdem', 'schliesslich': 'schließlich',
+            'warscheinlich': 'wahrscheinlich',
+        }.items():
+            with self.subTest(typo=typo):
+                self.assertEqual(words.suggest(typo)[0], expected)
+        self.assertEqual(words.suggest('fur', 'de')[0], 'für')
+        for valid in ('Straße', 'weißt', 'grüßen', 'groß', 'größer', 'Spaß',
+                      'Fuß', 'außerdem', 'schließlich', 'regelmäßig'):
+            with self.subTest(valid=valid):
+                self.assertTrue(words.is_known_word(valid))
+                self.assertEqual(words.suggest(valid, sentence_start=True)[0], '')
+        for homograph in ('gross', 'fur', 'stuck', 'blue', 'true'):
+            with self.subTest(homograph=homograph):
+                self.assertEqual(words.suggest(homograph)[0], '')
+
+    def test_italian_accents_apostrophes_and_elisions(self):
+        for typo, expected in {
+            'universita': 'università', "universita'": 'università',
+            'velocita': 'velocità', 'opportunita': 'opportunità',
+            'capacita': 'capacità', 'poiche': 'poiché', "poiche'": 'poiché',
+            'anziche': 'anziché', 'cioe': 'cioè', "cioe'": 'cioè',
+            'finche': 'finché', "finche'": 'finché', 'affinche': 'affinché',
+            'benche': 'benché', 'dopodiche': 'dopodiché', 'caffe': 'caffè',
+            "caffe'": 'caffè', "c'e": "c'è", "c'e'": "c'è", "C'e'": "C'è",
+            'pò': "po'", "qual'è": 'qual è', "qual'e": 'qual è',
+            "un'altro": 'un altro', 'sopratutto': 'soprattutto',
+            'purtoppo': 'purtroppo', 'propio': 'proprio',
+            "dell'universita": "dell'università",
+            "dell'universita'": "dell'università",
+            "un'opportunita": "un'opportunità",
+            "l'attivita": "l'attività", 'alreadu': 'already',
+        }.items():
+            with self.subTest(typo=typo):
+                self.assertEqual(words.suggest(typo)[0], expected)
+        for valid in ("po'", "va'", "fa'", "sta'", "c'era", "l'altro",
+                      "un'altra", "d'accordo", "anch'io", "dell'anno", "l'ho"):
+            with self.subTest(valid=valid):
+                self.assertTrue(words.is_known_word(valid))
+                self.assertEqual(words.suggest(valid)[0], '')
 
 
 if __name__ == '__main__':

@@ -74,6 +74,7 @@ Scope { // Scope
         sourceComponent: PanelWindow { // Window
             id: oskRoot
             visible: reveal.mapped
+            screen: Quickshell.screens.find(s => s.name === (TypingAssistant.activeScreen || HyprlandData.focusedMonitorName)) ?? Quickshell.screens[0] ?? null
 
             anchors {
                 bottom: true

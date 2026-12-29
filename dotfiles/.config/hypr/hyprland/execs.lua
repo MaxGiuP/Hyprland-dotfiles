@@ -20,7 +20,9 @@ start("/usr/lib/pam_kwallet_init")
 start("dbus-update-activation-environment --all")
 start("sleep 1 && dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS HYPRCURSOR_THEME HYPRCURSOR_SIZE")
 start("~/.config/hypr/hyprland/scripts/quickshell_restart_from_hyprland.sh $qsConfig")
-start("systemctl --user start kdeconnect-bridge.service kdeconnect-cursor-sync.service")
+start("systemctl --user start phonelinkd.service")
+start("systemctl --user start lunar.service")
+start("sleep 3 && ~/.local/bin/phonelink --background")
 
 -- Removable media: import the session environment before starting the tray.
 start("dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP && systemctl --user start udiskie.service")

@@ -20,14 +20,6 @@ codegen-units = 1
 strip = true
 
 [[bin]]
-name = "kdeconnect-bridge"
-path = "src/bin/kdeconnect_bridge.rs"
-
-[[bin]]
-name = "kdeconnect-cursor-sync"
-path = "src/bin/kdeconnect_cursor_sync.rs"
-
-[[bin]]
 name = "tv-mode-daemon"
 path = "src/bin/tv_mode_daemon.rs"
 

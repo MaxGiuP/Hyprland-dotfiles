@@ -1,9 +1,3 @@
-/*
- * Quickshell GTK geometry tuning.
- * Keep values concrete: GTK's CSS parser does not support :root custom
- * properties or var(), even though the syntax looks like browser CSS.
- */
-
 window.csd,
 window.csd.background,
 dialog.background,
@@ -14,21 +8,6 @@ messagedialog.background {
 headerbar,
 .titlebar {
   min-height: 40px;
-  padding: 2px 4px;
-}
-
-button,
-modelbutton,
-menubutton > button,
-splitbutton > button,
-entry,
-spinbutton,
-combobox,
-dropdown {
-  min-height: 26px;
-  padding: 2px 6px;
-  margin: 2px;
-  border-radius: 6px;
 }
 
 list row,
@@ -44,13 +23,6 @@ menu,
 .menu {
   padding: 4px;
   border-radius: 10px;
-}
-
-menuitem {
-  min-height: 26px;
-  padding: 2px 6px;
-  margin: 1px 2px;
-  border-radius: 6px;
 }
 
 popover > contents {

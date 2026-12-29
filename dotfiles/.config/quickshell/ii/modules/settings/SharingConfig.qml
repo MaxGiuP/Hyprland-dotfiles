@@ -43,9 +43,7 @@ ContentPage {
         "cupsd.service"
     ]
     readonly property var kdeConnectUserUnitCandidates: [
-        "app-org.kde.kdeconnect.daemon@autostart.service",
-        "kdeconnect.service",
-        "kdeconnectd.service"
+        "phonelinkd.service"
     ]
 
     readonly property string deviceLabel: root.hostName.length > 0
@@ -177,11 +175,11 @@ ContentPage {
         const state = unit.length > 0 ? root.userUnits[unit] : null
         const checksReady = root.capabilitiesReady && root.userUnitsReady
             && root.kdeDevicesReady
-        const installed = root.hasCapability("kdeconnect-cli")
-            || root.hasCapability("kdeconnectd") || state !== null
+        const installed = root.hasCapability("phonelinkctl")
+            || root.hasCapability("phonelinkd") || state !== null
         const active = (state !== null && state.activeState === "active")
             || root.connectedKdeDeviceCount > 0
-        let detail = Translation.tr("Links notifications, files and controls with nearby devices.")
+        let detail = Translation.tr("Google Quick Share & Phone Link background service for Pixel 10.")
         if (!checksReady) {
             detail += " " + Translation.tr("Checking service availability…")
         } else if (root.connectedKdeDeviceCount > 0) {
@@ -194,8 +192,8 @@ ContentPage {
         }
         return {
             id: "kdeconnect",
-            title: "KDE Connect",
-            icon: "devices",
+            title: "Phone Link",
+            icon: "phonelink",
             installed: installed,
             active: active,
             status: active && (!state || state.activeState !== "active")
@@ -243,7 +241,7 @@ ContentPage {
     }
 
     function refreshKdeDevices() {
-        if (!root.hasCapability("kdeconnect-cli")) {
+        if (!root.hasCapability("phonelinkctl")) {
             root.connectedKdeDeviceCount = 0
             root.kdeDevicesReady = true
             return
@@ -289,8 +287,8 @@ ContentPage {
             "smbd",
             "samba",
             "cupsd",
-            "kdeconnect-cli",
-            "kdeconnectd"
+            "phonelinkctl",
+            "phonelinkd"
         ]
 
         onRunningChanged: {
@@ -364,7 +362,7 @@ ContentPage {
 
     Process {
         id: kdeDeviceProbe
-        command: ["kdeconnect-cli", "--list-devices", "--id-only"]
+        command: [`${Quickshell.env("HOME")}/.local/bin/phonelinkctl`, "compat", "--list-devices", "--id-only"]
 
         stdout: StdioCollector {
             id: kdeDeviceCollector
@@ -683,15 +681,15 @@ ContentPage {
 
     ContentSection {
         visible: root.currentTab === 2
-        icon: "devices"
-        title: Translation.tr("KDE Connect user service")
+        icon: "phonelink"
+        title: Translation.tr("Phone Link user service")
 
         NoticeBox {
             Layout.fillWidth: true
             materialIcon: "info"
             text: root.kdeConnectUserUnit.length > 0
                 ? Translation.tr("Only this user-owned unit can be controlled here: %1").arg(root.kdeConnectUserUnit)
-                : Translation.tr("KDE Connect may be D-Bus activated or started by desktop autostart. No fixed user-service unit is available to control safely.")
+                : Translation.tr("Phone Link daemon unit was not found.")
         }
 
         ConfigRow {

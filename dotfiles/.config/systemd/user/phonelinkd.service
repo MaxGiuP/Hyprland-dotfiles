@@ -1,0 +1,13 @@
+[Unit]
+Description=Native Rust Phone Link Daemon for Pixel 10 & Quickshell
+After=dbus.service network.target bluetooth.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/phonelinkd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

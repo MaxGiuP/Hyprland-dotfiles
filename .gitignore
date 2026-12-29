@@ -22,6 +22,7 @@ dotfiles/.config/hypr/hyprland/plugins.d/
 dotfiles/.config/illogical-impulse/enabled-plugins.txt
 dotfiles/.config/illogical-impulse/installed_listfile
 dotfiles/.config/quickshell/ii/scripts/desktop_expansion/proc-manager/proc-manager
+dotfiles/.config/quickshell/ii/scripts/desktop_expansion/agent-desk/agent-desk
 *.swp
 *.swo
 

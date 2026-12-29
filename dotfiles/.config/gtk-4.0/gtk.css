@@ -18,53 +18,53 @@
  * ════════════════════════════════════════════════════════════════════════════ */
 :root {
   /* ── Surface / window ──────────────────────────────────────────────────── */
-  --window-bg-color:                 #131314;
-  --window-fg-color:                 #e4e2e3;
-  --view-bg-color:                   #131314;
-  --view-fg-color:                   #e4e2e3;
+  --window-bg-color:                 #191113;
+  --window-fg-color:                 #efdee0;
+  --view-bg-color:                   #191113;
+  --view-fg-color:                   #efdee0;
 
   /* ── Surface containers (elevation layers) ─────────────────────────────── */
-  --headerbar-bg-color:              #2a2a2b;
-  --headerbar-fg-color:              #e4e2e3;
-  --headerbar-border-color:          #474748;
-  --headerbar-backdrop-color:        #1f2021;
-  --headerbar-shade-color:           #474748;
-  --headerbar-darker-shade-color:    #1b1b1d;
+  --headerbar-bg-color:              #312829;
+  --headerbar-fg-color:              #efdee0;
+  --headerbar-border-color:          #524345;
+  --headerbar-backdrop-color:        #261d1f;
+  --headerbar-shade-color:           #524345;
+  --headerbar-darker-shade-color:    #22191b;
 
-  --sidebar-bg-color:                #131314;
-  --sidebar-fg-color:                #e4e2e3;
-  --sidebar-backdrop-color:          #131314;
-  --sidebar-border-color:            alpha(#474748, 0.3);
-  --secondary-sidebar-bg-color:      #1f2021;
-  --secondary-sidebar-fg-color:      #e4e2e3;
-  --secondary-sidebar-backdrop-color:#1b1b1d;
+  --sidebar-bg-color:                #191113;
+  --sidebar-fg-color:                #efdee0;
+  --sidebar-backdrop-color:          #191113;
+  --sidebar-border-color:            alpha(#524345, 0.3);
+  --secondary-sidebar-bg-color:      #261d1f;
+  --secondary-sidebar-fg-color:      #efdee0;
+  --secondary-sidebar-backdrop-color:#22191b;
 
-  --card-bg-color:                   #1f2021;
-  --card-fg-color:                   #e4e2e3;
-  --dialog-bg-color:                 #2a2a2b;
-  --dialog-fg-color:                 #e4e2e3;
-  --popover-bg-color:                #343536;
-  --popover-fg-color:                #e4e2e3;
-  --thumbnail-bg-color:              #1f2021;
-  --thumbnail-fg-color:              #e4e2e3;
+  --card-bg-color:                   #261d1f;
+  --card-fg-color:                   #efdee0;
+  --dialog-bg-color:                 #312829;
+  --dialog-fg-color:                 #efdee0;
+  --popover-bg-color:                #3c3234;
+  --popover-fg-color:                #efdee0;
+  --thumbnail-bg-color:              #261d1f;
+  --thumbnail-fg-color:              #efdee0;
 
   /* ── Accent ────────────────────────────────────────────────────────────── */
-  --accent-color:                    #bec7d5;
-  --accent-bg-color:                 #3f4753;
-  --accent-fg-color:                 #dae3f1;
+  --accent-color:                    #ffb1c1;
+  --accent-bg-color:                 #ffb1c1;
+  --accent-fg-color:                 #551d2d;
 
   /* ── Status ────────────────────────────────────────────────────────────── */
   --destructive-color:               #b3261e;
   --destructive-bg-color:            #b3261e;
   --destructive-fg-color:            #ffffff;
 
-  --success-color:                   #bac8db;
-  --success-bg-color:                #3b4857;
-  --success-fg-color:                #d6e4f7;
+  --success-color:                   #ecbe91;
+  --success-bg-color:                #60401d;
+  --success-fg-color:                #ffdcbd;
 
-  --warning-color:                   #c2c7cf;
-  --warning-bg-color:                #42474e;
-  --warning-fg-color:                #dfe3eb;
+  --warning-color:                   #e4bdc3;
+  --warning-bg-color:                #5b3f45;
+  --warning-fg-color:                #ffd9df;
 
   --error-color:                     #ffb4ab;
   --error-bg-color:                  #93000a;
@@ -83,9 +83,9 @@
  * ════════════════════════════════════════════════════════════════════════════ */
 
 /* Accent */
-@define-color accent_color           #bec7d5;
-@define-color accent_bg_color        #3f4753;
-@define-color accent_fg_color        #dae3f1;
+@define-color accent_color           #ffb1c1;
+@define-color accent_bg_color        #ffb1c1;
+@define-color accent_fg_color        #551d2d;
 
 /* Destructive */
 @define-color destructive_color      #b3261e;
@@ -93,14 +93,14 @@
 @define-color destructive_fg_color   #ffffff;
 
 /* Success (tertiary = greener tone) */
-@define-color success_color          #bac8db;
-@define-color success_bg_color       #3b4857;
-@define-color success_fg_color       #d6e4f7;
+@define-color success_color          #ecbe91;
+@define-color success_bg_color       #60401d;
+@define-color success_fg_color       #ffdcbd;
 
 /* Warning (secondary = warm/amber tone) */
-@define-color warning_color          #c2c7cf;
-@define-color warning_bg_color       #42474e;
-@define-color warning_fg_color       #dfe3eb;
+@define-color warning_color          #e4bdc3;
+@define-color warning_bg_color       #5b3f45;
+@define-color warning_fg_color       #ffd9df;
 
 /* Error */
 @define-color error_color            #ffb4ab;
@@ -108,102 +108,102 @@
 @define-color error_fg_color         #ffdad6;
 
 /* Window & view */
-@define-color window_bg_color        #131314;
-@define-color window_fg_color        #e4e2e3;
-@define-color view_bg_color          #131314;
-@define-color view_fg_color          #e4e2e3;
+@define-color window_bg_color        #191113;
+@define-color window_fg_color        #efdee0;
+@define-color view_bg_color          #191113;
+@define-color view_fg_color          #efdee0;
 
 /* Headerbar */
-@define-color headerbar_bg_color     #2a2a2b;
-@define-color headerbar_fg_color     #e4e2e3;
-@define-color headerbar_border_color #474748;
-@define-color headerbar_backdrop_color #1f2021;
-@define-color headerbar_shade_color  #474748;
-@define-color headerbar_darker_shade_color #1b1b1d;
+@define-color headerbar_bg_color     #312829;
+@define-color headerbar_fg_color     #efdee0;
+@define-color headerbar_border_color #524345;
+@define-color headerbar_backdrop_color #261d1f;
+@define-color headerbar_shade_color  #524345;
+@define-color headerbar_darker_shade_color #22191b;
 
 /* Sidebar */
-@define-color sidebar_bg_color       #1b1b1d;
-@define-color sidebar_fg_color       #e4e2e3;
-@define-color sidebar_backdrop_color #131314;
-@define-color secondary_sidebar_bg_color   #1f2021;
-@define-color secondary_sidebar_fg_color   #e4e2e3;
-@define-color secondary_sidebar_backdrop_color #1b1b1d;
+@define-color sidebar_bg_color       #22191b;
+@define-color sidebar_fg_color       #efdee0;
+@define-color sidebar_backdrop_color #191113;
+@define-color secondary_sidebar_bg_color   #261d1f;
+@define-color secondary_sidebar_fg_color   #efdee0;
+@define-color secondary_sidebar_backdrop_color #22191b;
 
 /* Card / dialog / popover */
-@define-color card_bg_color          #1f2021;
-@define-color card_fg_color          #e4e2e3;
-@define-color dialog_bg_color        #2a2a2b;
-@define-color dialog_fg_color        #e4e2e3;
-@define-color popover_bg_color       #343536;
-@define-color popover_fg_color       #e4e2e3;
-@define-color thumbnail_bg_color     #1f2021;
-@define-color thumbnail_fg_color     #e4e2e3;
+@define-color card_bg_color          #261d1f;
+@define-color card_fg_color          #efdee0;
+@define-color dialog_bg_color        #312829;
+@define-color dialog_fg_color        #efdee0;
+@define-color popover_bg_color       #3c3234;
+@define-color popover_fg_color       #efdee0;
+@define-color thumbnail_bg_color     #261d1f;
+@define-color thumbnail_fg_color     #efdee0;
 
 /* GTK3 legacy names */
-@define-color base_color             #131314;
-@define-color text_color             #e4e2e3;
-@define-color bg_color               #131314;
-@define-color theme_bg_color         #131314;
-@define-color theme_fg_color         #e4e2e3;
-@define-color theme_base_color       #131314;
-@define-color theme_text_color       #e4e2e3;
-@define-color theme_selected_bg_color      #3f4753;
-@define-color theme_selected_fg_color      #dae3f1;
-@define-color theme_unfocused_bg_color     #1b1b1d;
-@define-color theme_unfocused_base_color   #131314;
-@define-color theme_unfocused_fg_color     #e4e2e3;
-@define-color theme_unfocused_text_color   #e4e2e3;
-@define-color theme_unfocused_selected_bg_color  #42474e;
-@define-color theme_unfocused_selected_fg_color  #dfe3eb;
-@define-color insensitive_bg_color   #1b1b1d;
-@define-color insensitive_fg_color   #c8c6c7;
-@define-color insensitive_base_color #131314;
-@define-color borders                #474748;
-@define-color unfocused_borders      #474748;
-@define-color link_color             #bec7d5;
-@define-color visited_link_color     #c2c7cf;
-@define-color placeholder_text_color #c8c6c7;
-@define-color content_view_bg        #131314;
-@define-color text_view_bg           #131314;
-@define-color entry_bg_color         #1f2021;
-@define-color tooltip_bg_color       #39393a;
-@define-color tooltip_fg_color       #e4e2e3;
+@define-color base_color             #191113;
+@define-color text_color             #efdee0;
+@define-color bg_color               #191113;
+@define-color theme_bg_color         #191113;
+@define-color theme_fg_color         #efdee0;
+@define-color theme_base_color       #191113;
+@define-color theme_text_color       #efdee0;
+@define-color theme_selected_bg_color      #713343;
+@define-color theme_selected_fg_color      #ffd9df;
+@define-color theme_unfocused_bg_color     #22191b;
+@define-color theme_unfocused_base_color   #191113;
+@define-color theme_unfocused_fg_color     #efdee0;
+@define-color theme_unfocused_text_color   #efdee0;
+@define-color theme_unfocused_selected_bg_color  #5b3f45;
+@define-color theme_unfocused_selected_fg_color  #ffd9df;
+@define-color insensitive_bg_color   #22191b;
+@define-color insensitive_fg_color   #d6c2c4;
+@define-color insensitive_base_color #191113;
+@define-color borders                #524345;
+@define-color unfocused_borders      #524345;
+@define-color link_color             #ffb1c1;
+@define-color visited_link_color     #e4bdc3;
+@define-color placeholder_text_color #d6c2c4;
+@define-color content_view_bg        #191113;
+@define-color text_view_bg           #191113;
+@define-color entry_bg_color         #261d1f;
+@define-color tooltip_bg_color       #413738;
+@define-color tooltip_fg_color       #efdee0;
 
 /* Bare semantic aliases — many GTK widgets and our own rules reference these */
-@define-color on_surface                  #e4e2e3;
-@define-color on_surface_variant          #c8c6c7;
-@define-color surface_bright              #39393a;
-@define-color shadow_color                #0e0e0f;
+@define-color on_surface                  #efdee0;
+@define-color on_surface_variant          #d6c2c4;
+@define-color surface_bright              #413738;
+@define-color shadow_color                #140c0e;
 
 /* Full Material You palette — exposed for any custom widget code */
-@define-color primary_color               #bec7d5;
-@define-color on_primary_color            #29313c;
-@define-color primary_container_color     #3f4753;
-@define-color on_primary_container_color  #dae3f1;
-@define-color secondary_color             #c2c7cf;
-@define-color on_secondary_color          #2c3137;
-@define-color secondary_container_color   #42474e;
-@define-color on_secondary_container_color #dfe3eb;
-@define-color tertiary_color              #bac8db;
-@define-color on_tertiary_color           #243140;
-@define-color tertiary_container_color    #3b4857;
-@define-color on_tertiary_container_color #d6e4f7;
+@define-color primary_color               #ffb1c1;
+@define-color on_primary_color            #551d2d;
+@define-color primary_container_color     #713343;
+@define-color on_primary_container_color  #ffd9df;
+@define-color secondary_color             #e4bdc3;
+@define-color on_secondary_color          #43292f;
+@define-color secondary_container_color   #5b3f45;
+@define-color on_secondary_container_color #ffd9df;
+@define-color tertiary_color              #ecbe91;
+@define-color on_tertiary_color           #462a09;
+@define-color tertiary_container_color    #60401d;
+@define-color on_tertiary_container_color #ffdcbd;
 @define-color error_container_color       #93000a;
 @define-color on_error_container_color    #ffdad6;
-@define-color outline_color              #919091;
-@define-color outline_variant_color      #474748;
-@define-color surface_variant_color      #474748;
-@define-color on_surface_variant_color   #c8c6c7;
-@define-color surface_bright_color       #39393a;
-@define-color surface_container_lowest   #0e0e0f;
-@define-color surface_container_low      #1b1b1d;
-@define-color surface_container          #1f2021;
-@define-color surface_container_high     #2a2a2b;
-@define-color surface_container_highest  #343536;
-@define-color inverse_surface_color      #e4e2e3;
-@define-color inverse_on_surface_color   #303031;
-@define-color inverse_primary_color      #565f6b;
-@define-color surface_tint_color         #bec7d5;
+@define-color outline_color              #9e8c8f;
+@define-color outline_variant_color      #524345;
+@define-color surface_variant_color      #524345;
+@define-color on_surface_variant_color   #d6c2c4;
+@define-color surface_bright_color       #413738;
+@define-color surface_container_lowest   #140c0e;
+@define-color surface_container_low      #22191b;
+@define-color surface_container          #261d1f;
+@define-color surface_container_high     #312829;
+@define-color surface_container_highest  #3c3234;
+@define-color inverse_surface_color      #efdee0;
+@define-color inverse_on_surface_color   #382e2f;
+@define-color inverse_primary_color      #8d4a5a;
+@define-color surface_tint_color         #ffb1c1;
 
 /* ════════════════════════════════════════════════════════════════════════════
  * 3. WINDOW & BACKGROUND
@@ -216,44 +216,44 @@ window,
 window.background,
 .background,
 :root {
-  --window-bg-color:    #1b1b1d;
-  --window-fg-color:    #e4e2e3;
-  --view-bg-color:      #1b1b1d;
-  --view-fg-color:      #e4e2e3;
-  --sidebar-bg-color:   #1b1b1d;
-  --sidebar-fg-color:   #e4e2e3;
-  --card-bg-color:      #1f2021;
-  --card-fg-color:      #e4e2e3;
-  --dialog-bg-color:    #2a2a2b;
-  --dialog-fg-color:    #e4e2e3;
-  --popover-bg-color:   #343536;
-  --popover-fg-color:   #e4e2e3;
-  --accent-color:       #bec7d5;
-  --accent-bg-color:    #3f4753;
-  --accent-fg-color:    #dae3f1;
+  --window-bg-color:    @window_bg_color;
+  --window-fg-color:    @window_fg_color;
+  --view-bg-color:      @view_bg_color;
+  --view-fg-color:      @view_fg_color;
+  --sidebar-bg-color:   @sidebar_bg_color;
+  --sidebar-fg-color:   @sidebar_fg_color;
+  --card-bg-color:      @card_bg_color;
+  --card-fg-color:      @card_fg_color;
+  --dialog-bg-color:    @dialog_bg_color;
+  --dialog-fg-color:    @dialog_fg_color;
+  --popover-bg-color:   @popover_bg_color;
+  --popover-fg-color:   @popover_fg_color;
+  --accent-color:       @accent_color;
+  --accent-bg-color:    @accent_bg_color;
+  --accent-fg-color:    @accent_fg_color;
 }
 
-window,
-window.background,
-.background {
-  background-color: #1b1b1d;
+window:not(.main-window),
+window.background:not(.main-window),
+.background:not(.main-window) {
+  background-color: @window_bg_color;
   background-image: none;
-  color: #e4e2e3;
+  color: @window_fg_color;
 }
 
 /* libadwaita 1.4–1.8 scaffold widgets */
 toolbarview {
-  background-color: #1b1b1d;
+  background-color: @window_bg_color;
   background-image: none;
 }
 
 navigationview > stack,
 navigationsplitview > .content-bin {
-  background-color: #1b1b1d;
+  background-color: @window_bg_color;
   background-image: none;
 }
 navigationsplitview > .sidebar-bin {
-  background-color: #131314;
+  background-color: @sidebar_bg_color;
   background-image: none;
 }
 
@@ -264,46 +264,14 @@ navigationsplitview > .sidebar-bin {
 .view,
 iconview,
 iconview > cell,
-textview,
-textview > text,
+textview:not(.sourceview),
+textview:not(.sourceview) > text,
 columnview,
 listview,
 treeview,
-treeview.view,
-layout,
-fixed {
-  background-color: #131314;
-  color: #e4e2e3;
-}
-
-/* ── Scrolledwindow children — catches ALL content views universally ───────
- * scrolledwindow > * catches ANY GtkScrollable direct child, including
- * EelCanvas/NemoIconContainer which implements GtkScrollable and is placed
- * as a DIRECT child of GtkScrolledWindow (no intermediate GtkViewport).
- * Without this rule, nemo-canvas-item is invisible to viewport selectors. */
-scrolledwindow > *,
-scrolledwindow > viewport,
-scrolledwindow > viewport > *,
-scrolledwindow > treeview,
-scrolledwindow > iconview,
-scrolledwindow > layout,
-scrolledwindow > fixed,
-scrolledwindow > textview,
-viewport,
-viewport > * {
-  background-color: #131314;
-  background-image: none;
-  color: #e4e2e3;
-}
-
-/* ── nemo-canvas-item: CSS node name registered by NemoIconContainer ───────
- * NemoIconContainer calls gtk_widget_class_set_css_name("nemo-canvas-item")
- * so it matches this selector specifically, even though it inherits GtkLayout.
- * This is the definitive fix for the white Nemo icon view background. */
-nemo-canvas-item {
-  background-color: #131314;
-  background-image: none;
-  color: #e4e2e3;
+treeview.view {
+  background-color: @view_bg_color;
+  color: @on_surface;
 }
 
 /* Row/cell selection states */
@@ -312,14 +280,14 @@ treeview > row:selected,
 iconview:selected,
 iconview > cell:selected,
 row:selected {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
 treeview:selected:focus,
 iconview:selected:focus,
 row:selected:focus-within {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -351,10 +319,10 @@ toolbarview > .bottom-bar,
 toolbarview > .bottom-bar.raised,
 .toolbar-view .top-bar,
 .toolbar-view .bottom-bar {
-  --headerbar-bg-color:     #2a2a2b;
-  --headerbar-fg-color:     #e4e2e3;
-  --headerbar-border-color: #474748;
-  --headerbar-shade-color:  #474748;
+  --headerbar-bg-color:     @surface_container_high;
+  --headerbar-fg-color:     @on_surface;
+  --headerbar-border-color: @outline_variant_color;
+  --headerbar-shade-color:  @outline_variant_color;
 }
 
 /* Backdrop (unfocused window) variants */
@@ -366,14 +334,14 @@ searchbar > revealer > box:backdrop,
 actionbar > revealer > box:backdrop,
 toolbarview > .top-bar:backdrop,
 toolbarview > .bottom-bar:backdrop {
-  --headerbar-bg-color: #1f2021;
+  --headerbar-bg-color: @surface_container;
 }
 
 /* ── Explicit background override — use 'background' shorthand to reset ALL
  * background sub-properties. 'background: none' from libadwaita APPLICATION
  * CSS would win over 'background-color: x' in certain GTK4 cascade
  * edge cases, but 'background: x' beats it unambiguously.       */
-/* NOTE: background uses container_high (same as toolbar) intentionally.
+/* NOTE: background uses surface_container_high (same as toolbar) intentionally.
  * Chrome/Brave sample the GTK headerbar background for kColorFrameActive, which
  * feeds kColorTabBackgroundInactiveFrameActive and then
  * kColorBookmarkBarSeparatorChromeRefresh.  If headerbar bg ≠ toolbar bg the
@@ -384,20 +352,20 @@ headerbar,
 headerbar.titlebar,
 .titlebar.horizontal,
 adw-header-bar {
-  background: #2a2a2b;
-  background-color: #2a2a2b;
+  background: @headerbar_bg_color;
+  background-color: @headerbar_bg_color;
   background-image: none;
   border-image: none;
-  color: #e4e2e3;
+  color: @headerbar_fg_color;
 }
 headerbar:backdrop,
 .titlebar:backdrop,
 adw-header-bar:backdrop {
-  background: #2a2a2b;
-  background-color: #2a2a2b;
+  background: @headerbar_bg_color;
+  background-color: @headerbar_bg_color;
   background-image: none;
   border-image: none;
-  color: #c8c6c7;
+  color: @on_surface_variant_color;
   box-shadow: none;
 }
 
@@ -405,83 +373,74 @@ adw-header-bar:backdrop {
 /* NOTE: border-bottom intentionally omitted — tabbar lives inside toolbarview > .top-bar;
  * the .top-bar already carries the separator. A second border here creates a double line. */
 tabbar .box {
-  background-color: #1f2021;
-  color: #e4e2e3;
+  background-color: @surface_container;
+  color: @on_surface;
 }
 tabbar .box:backdrop {
-  background-color: #1f2021;
+  background-color: @surface_container;
 }
 tabbar tab {
-  color: #c8c6c7;
+  color: @on_surface_variant_color;
 }
 tabbar tab:checked {
-  background-color: #2a2a2b;
-  color: #e4e2e3;
+  background-color: @surface_container_high;
+  color: @on_surface;
 }
 tabbar tab:hover {
-  background-color: #39393a;
+  background-color: @surface_bright_color;
 }
 
 /* searchbar — used in Nautilus, Files, Text Editor etc. */
 searchbar > revealer > box {
-  background-color: #1f2021;
-  color: #e4e2e3;
-  border-bottom: 1px solid #474748;
+  background-color: @surface_container;
+  color: @on_surface;
+  border-bottom: 1px solid @outline_variant_color;
 }
 searchbar > revealer > box:backdrop {
-  background-color: #1f2021;
+  background-color: @surface_container;
 }
 
 /* actionbar — used in Nautilus selection mode, GNOME Photos etc. */
 actionbar > revealer > box {
-  background-color: #1f2021;
-  color: #e4e2e3;
-  border-top: 1px solid #474748;
+  background-color: @surface_container;
+  color: @on_surface;
+  border-top: 1px solid @outline_variant_color;
 }
 actionbar > revealer > box:backdrop {
-  background-color: #1f2021;
+  background-color: @surface_container;
 }
 
-/* toolbarview bars — the GNOME 45+ replacement for headerbar.
- * Use both direct-child (>) and descendant ( ) selectors to catch
- * Nautilus AdwToolbarView and any intermediate wrappers.
- * NOTE: border-bottom intentionally omitted — libadwaita handles the header/content
- * boundary via undershoot shadow on scroll. A hard border here creates a visible gap
- * in GNOME Web, Epiphany, and any other AdwToolbarView app. */
+/* toolbarview bars — the GNOME 45+ replacement for headerbar. */
 toolbarview > .top-bar,
 toolbarview > .top-bar.raised,
 toolbarview .top-bar,
 .top-bar {
-  background: #1f2021;
-  color: #e4e2e3;
+  background: @surface_container;
+  color: @on_surface;
 }
 toolbarview > .top-bar:backdrop,
 toolbarview > .top-bar.raised:backdrop,
 toolbarview .top-bar:backdrop,
 .top-bar:backdrop {
-  background: #1f2021;
-  color: #c8c6c7;
+  background: @surface_container;
+  color: @on_surface_variant_color;
 }
 toolbarview > .bottom-bar,
 toolbarview > .bottom-bar.raised,
 toolbarview .bottom-bar,
 .bottom-bar {
-  background-color: #2a2a2b;
-  color: #e4e2e3;
-  border-top: 1px solid #474748;
+  background-color: @surface_container_high;
+  color: @on_surface;
+  border-top: 1px solid @outline_variant_color;
 }
 .bottom-bar:backdrop {
-  background-color: #1f2021;
+  background-color: @surface_container;
 }
 
 /* toolbar (GTK3 & GTK4) */
-/* NOTE: must match container_high — Chrome/Brave in GTK4 mode read GetBgColor("toolbar#toolbar")
- * for kColorNativeToolbarBackground.  The separator fixes use @surface_container_high, so both
- * must be the same value or the separator colour ≠ toolbar colour → visible line.
- * The GTK3 toolkit section (gtk3_colors_css) already uses container_high; this keeps GTK4 aligned. */
 toolbar {
-  background-color: #2a2a2b;
-  color: #e4e2e3;
+  background-color: @surface_container_high;
+  color: @on_surface;
   background-image: none;
 }
 
@@ -550,25 +509,25 @@ placessidebar row:selected:focus {
 
 /* Base button — tonal surface */
 button {
-  background-color: #2a2a2b;
-  color: #e4e2e3;
-  border: 1px solid #474748;
+  background-color: @surface_container_high;
+  color: @on_surface;
+  border: 1px solid alpha(@outline_variant_color, 0.65);
   border-radius: 6px;
   padding: 5px 12px;
   transition: background-color 120ms ease, box-shadow 120ms ease;
 }
 button:hover {
-  background-color: #39393a;
-  box-shadow: 0 1px 4px alpha(#474748, 0.18);
+  background-color: @surface_bright_color;
+  box-shadow: 0 1px 4px alpha(@outline_variant_color, 0.18);
 }
 button:active {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @primary_container_color;
+  color: @on_primary_container_color;
   border-color: transparent;
   box-shadow: none;
 }
 button:focus:focus-visible {
-  outline: 2px solid #bec7d5;
+  outline: 2px solid @primary_color;
   outline-offset: 2px;
 }
 button:disabled {
@@ -578,19 +537,19 @@ button:disabled {
 /* Suggested action — primary filled */
 button.suggested-action,
 .suggested-action {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
   border-color: transparent;
   font-weight: 600;
 }
 button.suggested-action:hover,
 .suggested-action:hover {
-  background-color: mix(#3f4753, white, 0.08);
-  box-shadow: 0 2px 6px alpha(#3f4753, 0.35);
+  background-color: mix(@accent_bg_color, white, 0.08);
+  box-shadow: 0 2px 6px alpha(@accent_bg_color, 0.35);
 }
 button.suggested-action:active,
 .suggested-action:active {
-  background-color: mix(#3f4753, #474748, 0.08);
+  background-color: mix(@accent_bg_color, @outline_variant_color, 0.08);
   box-shadow: none;
 }
 
@@ -607,43 +566,60 @@ button.destructive-action:hover {
   box-shadow: 0 2px 6px alpha(#b3261e, 0.35);
 }
 button.destructive-action:active {
-  background-color: mix(#b3261e, #474748, 0.08);
+  background-color: mix(#b3261e, @outline_variant_color, 0.08);
   box-shadow: none;
 }
 
 /* Flat / icon-only buttons */
 button.flat,
 button.image-button.flat,
-button.circular {
+button.circular,
+menubutton > button.flat,
+windowcontrols button {
   background-color: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 button.flat:hover,
 button.image-button.flat:hover,
-button.circular:hover {
-  background-color: alpha(#e4e2e3, 0.08);
+button.circular:hover,
+menubutton > button.flat:hover,
+windowcontrols button:hover {
+  background-color: alpha(@window_fg_color, 0.08);
   border-color: transparent;
   box-shadow: none;
 }
 button.flat:active,
 button.image-button.flat:active,
-button.circular:active {
-  background-color: alpha(#e4e2e3, 0.14);
+button.circular:active,
+menubutton > button.flat:active,
+windowcontrols button:active {
+  background-color: alpha(@window_fg_color, 0.14);
   border-color: transparent;
   box-shadow: none;
+}
+
+/* Preserve libadwaita pill and circular button geometry */
+button.circular,
+menubutton.circular > button {
+  border-radius: 9999px;
+}
+button.pill,
+.pill {
+  border-radius: 9999px;
+  padding: 10px 28px;
 }
 
 /* Toggle buttons (active/checked state) */
 button:checked,
 button.toggle:checked {
-  background-color: #42474e;
-  color: #dfe3eb;
+  background-color: @secondary_container_color;
+  color: @on_secondary_container_color;
   border-color: transparent;
 }
 button:checked:hover,
 button.toggle:checked:hover {
-  background-color: mix(#42474e, white, 0.08);
+  background-color: mix(@secondary_container_color, white, 0.08);
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -714,12 +690,12 @@ switch:disabled {
 }
 
 switch slider {
-  background-color: @surface;
+  background-color: @view_bg_color;
   border-radius: 12px;
   margin: 3px;
   min-width: 22px;
   min-height: 22px;
-  box-shadow: 0 1px 4px alpha(#474748, 0.3);
+  box-shadow: 0 1px 4px alpha(@outline_variant_color, 0.3);
   transition: min-width 200ms ease, min-height 200ms ease,
               background-color 200ms ease;
 }
@@ -740,13 +716,13 @@ searchbar entry,
 searchbar searchentry,
 scrolledwindow > entry,
 viewport > entry {
-  background-color: #1b1b1d;
+  background-color: @surface_container_low;
   background-image: none;
-  color: #e4e2e3;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: @on_surface;
+  border: 1px solid alpha(@outline_variant_color, 0.65);
   border-radius: 6px;
   padding: 6px 10px;
-  caret-color: #bec7d5;
+  caret-color: @primary_color;
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 entry:focus-within,
@@ -757,9 +733,9 @@ searchbar entry:focus-within,
 searchbar searchentry:focus-within,
 scrolledwindow > entry:focus-within,
 viewport > entry:focus-within {
-  border-color: #bec7d5;
-  box-shadow: 0 0 0 2px alpha(#bec7d5, 0.22);
-  background-color: #1b1b1d;
+  border-color: @primary_color;
+  box-shadow: 0 0 0 2px alpha(@primary_color, 0.22);
+  background-color: @surface_container_low;
   background-image: none;
 }
 entry:disabled,
@@ -767,8 +743,8 @@ entry:disabled,
   opacity: 0.45;
 }
 
-entry > image { color: #c8c6c7; }
-entry > image:hover { color: #e4e2e3; }
+entry > image { color: @on_surface_variant_color; }
+entry > image:hover { color: @on_surface; }
 
 entry > text,
 entry text,
@@ -780,7 +756,7 @@ spinbutton > text,
 spinbutton text {
   background-color: transparent;
   background-image: none;
-  color: #e4e2e3;
+  color: @on_surface;
 }
 entry:focus-within > text,
 entry:focus-within text,
@@ -794,12 +770,12 @@ searchbar searchentry:focus-within > text,
 searchbar searchentry:focus-within text {
   background-color: transparent;
   background-image: none;
-  color: #e4e2e3;
+  color: @on_surface;
 }
 
 /* Placeholder */
 entry > text > placeholder {
-  color: #c8c6c7;
+  color: @on_surface_variant_color;
   font-style: italic;
   opacity: 0.6;
 }
@@ -813,9 +789,9 @@ searchbar entry,
 searchbar entry.search,
 searchbar searchentry,
 searchentry {
-  background-color: #2a2a2b;
+  background-color: @surface_container_high;
   background-image: none;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid alpha(@outline_variant_color, 0.65);
   border-radius: 24px;
 }
 entry.search:focus,
@@ -833,9 +809,9 @@ searchbar entry.search:focus-within,
 searchbar searchentry:focus,
 searchbar searchentry:focus-within,
 searchentry:focus-within {
-  border-color: #bec7d5;
-  box-shadow: 0 0 0 2px alpha(#bec7d5, 0.22);
-  background-color: #2a2a2b;
+  border-color: @primary_color;
+  box-shadow: 0 0 0 2px alpha(@primary_color, 0.22);
+  background-color: @surface_container_high;
   background-image: none;
 }
 entry.search,
@@ -847,7 +823,7 @@ searchbar entry.search,
 searchbar entry:focus-within,
 searchbar entry.search:focus-within,
 searchbar searchentry:focus-within {
-  background-color: #2a2a2b;
+  background-color: @surface_container_high;
   background-image: none;
 }
 entry.search > text,
@@ -858,28 +834,28 @@ searchentry > text,
 searchentry text {
   background-color: transparent;
   background-image: none;
-  color: #e4e2e3;
+  color: @on_surface;
 }
 searchentry:focus-within > text,
 searchentry:focus-within text {
   background-color: transparent;
   background-image: none;
-  color: #e4e2e3;
+  color: @on_surface;
 }
 
-/* Text view */
-textview,
-textview > text {
-  background-color: #131314;
-  color: #e4e2e3;
+/* Text view (skip GtkSourceView so Text Editor syntax schemes stay intact) */
+textview:not(.sourceview),
+textview:not(.sourceview) > text {
+  background-color: @view_bg_color;
+  color: @on_surface;
 }
 textview > text > selection,
 entry > text > selection,
 spinbutton > text > selection,
 label selection,
 searchentry > text > selection {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
 
 /* SpinButton */
@@ -951,7 +927,7 @@ combobox > .linked > button {
 scrollbar,
 scrollbar.vertical,
 scrollbar.horizontal {
-  background-color: #1b1b1d;
+  background-color: @surface_container_low;
   border: none;
 }
 
@@ -960,7 +936,7 @@ scrollbar > contents,
 scrollbar trough,
 scrollbar > trough,
 scrollbar > contents > trough {
-  background-color: #1b1b1d;
+  background-color: @surface_container_low;
   border: none;
   border-radius: 100px;
 }
@@ -970,7 +946,7 @@ scrollbar slider,
 scrollbar trough > slider,
 scrollbar > trough > slider,
 scrollbar > contents > trough > slider {
-  background-color: #c8c6c7;
+  background-color: @on_surface_variant_color;
   border-radius: 100px;
   min-width: 6px;
   min-height: 6px;
@@ -981,7 +957,7 @@ scrollbar > contents > trough > slider {
 scrollbar slider:hover,
 scrollbar trough > slider:hover,
 scrollbar > contents > trough > slider:hover {
-  background-color: #e4e2e3;
+  background-color: @on_surface;
   min-width: 8px;
   min-height: 8px;
   margin: 2px;
@@ -989,7 +965,7 @@ scrollbar > contents > trough > slider:hover {
 scrollbar slider:active,
 scrollbar trough > slider:active,
 scrollbar > contents > trough > slider:active {
-  background-color: #3f4753;
+  background-color: @accent_bg_color;
   min-width: 8px;
   min-height: 8px;
   margin: 2px;
@@ -998,15 +974,15 @@ scrollbar > contents > trough > slider:active {
 /* Arrow buttons (GTK3 scrollbars with arrows) */
 scrollbar button,
 scrollbar > button {
-  background-color: #1f2021;
-  color: #e4e2e3;
+  background-color: @surface_container;
+  color: @on_surface;
   border: none;
   min-width: 14px;
   min-height: 14px;
 }
 scrollbar button:hover,
 scrollbar > button:hover {
-  background-color: #2a2a2b;
+  background-color: @surface_container_high;
 }
 
 /* Overlay scrollbars (GTK4 default) */
@@ -1019,8 +995,8 @@ scrollbar.overlay-indicator > trough {
 }
 scrollbar.overlay-indicator trough > slider,
 scrollbar.overlay-indicator > trough > slider {
-  background-color: #c8c6c7;
-  box-shadow: 0 0 0 1px alpha(#474748, 0.2);
+  background-color: @on_surface_variant_color;
+  box-shadow: 0 0 0 1px alpha(@outline_variant_color, 0.2);
   min-width: 6px;
   min-height: 6px;
 }
@@ -1105,7 +1081,7 @@ scale trough > slider {
   border-radius: 100px;
   min-width: 18px;
   min-height: 18px;
-  box-shadow: 0 1px 4px alpha(#474748, 0.28);
+  box-shadow: 0 1px 4px alpha(@outline_variant_color, 0.28);
   transition: min-width 120ms ease, min-height 120ms ease;
 }
 scale trough > slider:hover {
@@ -1194,11 +1170,11 @@ treeview.view > header > button,
 columnview > header,
 columnview > header > row > button,
 columnview > header button {
-  background-color: #1f2021;
+  background-color: @surface_container;
   background-image: none;
-  color: #c8c6c7;
-  border-bottom: 1px solid #474748;
-  border-right: 1px solid #474748;
+  color: @on_surface_variant_color;
+  border-bottom: 1px solid @outline_variant_color;
+  border-right: 1px solid @outline_variant_color;
   border-radius: 0;
   box-shadow: none;
   font-weight: 600;
@@ -1211,10 +1187,10 @@ window.nautilus-window columnview > header,
 window.nautilus-window columnview > header > row,
 window.nautilus-window columnview > header > row > button,
 window.nautilus-window columnview > header button {
-  background-color: #131314;
+  background-color: @window_bg_color;
   border-top: none;
   border-bottom: none;
-  border-right: 1px solid alpha(#474748, 0.55);
+  border-right: 1px solid alpha(@outline_variant_color, 0.55);
   border-left: none;
   box-shadow: none;
   padding: 5px 6px;
@@ -1234,21 +1210,19 @@ treeview > header > button:hover,
 treeview.view > header > button:hover,
 columnview > header > row > button:hover,
 columnview > header button:hover {
-  background-color: #39393a;
-  color: #e4e2e3;
+  background-color: @surface_bright_color;
+  color: @on_surface;
 }
 treeview header button:active,
 treeview > header > button:active,
 treeview.view > header > button:active,
 columnview > header > row > button:active,
 columnview > header button:active {
-  background-color: #2a2a2b;
-  color: #bec7d5;
+  background-color: @surface_container_high;
+  color: @primary_color;
 }
 
-/* path-bar / pathbar — covers both GTK3 class (.path-bar) and GTK4 node (pathbar).
- * WhiteSur sets pathbar > button:checked { background-color: #b8b8b8 } (near-white)
- * which is the currently-active directory crumb — override it to our dark palette. */
+/* path-bar / pathbar */
 path-bar,
 path-bar > button,
 path-bar > button.text-button,
@@ -1257,24 +1231,24 @@ pathbar,
 pathbar > button,
 pathbar > button.text-button,
 pathbar > button.image-button {
-  background-color: #1f2021;
+  background-color: @surface_container;
   background-image: none;
   border-image: none;
-  color: #e4e2e3;
+  color: @on_surface;
   box-shadow: none;
 }
 path-bar > button:hover,
 pathbar > button:hover {
-  background-color: #2a2a2b;
+  background-color: @surface_container_high;
 }
 path-bar > button:checked,
 path-bar > button:active,
 pathbar > button:checked,
 pathbar > button:active {
-  background-color: #3f4753;
+  background-color: @accent_bg_color;
   background-image: none;
   border-image: none;
-  color: #dae3f1;
+  color: @accent_fg_color;
   box-shadow: none;
 }
 
@@ -1320,8 +1294,8 @@ treeview.view arrow:hover {
 }
 /* Unfocused selection — tonal, less dominant */
 :selected:not(:focus-within) {
-  background-color: #42474e;
-  color: #dfe3eb;
+  background-color: @theme_unfocused_selected_bg_color;
+  color: @theme_unfocused_selected_fg_color;
 }
 
 row:selected {
@@ -1373,8 +1347,8 @@ menu,
   border: 1px solid @outline_variant_color;
   border-radius: 10px;
   padding: 4px;
-  box-shadow: 0 10px 28px alpha(#474748, 0.12),
-              0 2px   6px alpha(#bec7d5, 0.04);
+  box-shadow: 0 10px 28px alpha(@outline_variant_color, 0.12),
+              0 2px   6px alpha(@primary_color, 0.04);
 }
 
 menuitem {
@@ -1464,7 +1438,7 @@ tooltip.background {
   border: 1px solid @outline_variant_color;
   border-radius: 6px;
   padding: 4px 10px;
-  box-shadow: 0 2px 8px alpha(#474748, 0.3);
+  box-shadow: 0 2px 8px alpha(@outline_variant_color, 0.3);
 }
 tooltip > label {
   color: @on_surface;
@@ -1479,10 +1453,10 @@ tooltip > label {
   color: @card_fg_color;
   border: 1px solid @outline_variant_color;
   border-radius: 10px;
-  box-shadow: 0 1px 4px alpha(#474748, 0.2);
+  box-shadow: 0 1px 4px alpha(@outline_variant_color, 0.2);
 }
 .card:hover {
-  box-shadow: 0 2px 8px alpha(#474748, 0.28);
+  box-shadow: 0 2px 8px alpha(@outline_variant_color, 0.28);
   border-color: @outline_color;
 }
 
@@ -1639,11 +1613,11 @@ calendar .other-month {
  * ════════════════════════════════════════════════════════════════════════════ */
 
 .osd {
-  background-color: alpha(@surface_bright_color, 0.92);
-  color: @on_surface;
+  background-color: alpha(#312829, 0.88);
+  color: #efdee0;
   border-radius: 14px;
-  border: 1px solid @outline_variant_color;
-  box-shadow: 0 4px 16px alpha(#474748, 0.4);
+  border: 1px solid alpha(#524345, 0.45);
+  box-shadow: 0 4px 16px alpha(#000000, 0.35);
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -1652,20 +1626,20 @@ calendar .other-month {
 
 window.csd {
   outline-color: transparent;
-  box-shadow: 0 8px 40px alpha(#474748, 0.5),
-              0 2px  6px alpha(#474748, 0.3);
+  box-shadow: 0 8px 40px alpha(@outline_variant_color, 0.5),
+              0 2px  6px alpha(@outline_variant_color, 0.3);
 }
 window.csd:backdrop {
-  box-shadow: 0 4px 20px alpha(#474748, 0.3),
-              0 1px  3px alpha(#474748, 0.2);
+  box-shadow: 0 4px 20px alpha(@outline_variant_color, 0.3),
+              0 1px  3px alpha(@outline_variant_color, 0.2);
 }
 window.popup.csd {
   /* Fill the entire popup window with the menu background so there is no
    * empty space that could appear black. Border + radius here instead of
    * on popover > contents, removing any dependency on alpha transparency. */
-  background-color: #343536;
+  background-color: @popover_bg_color;
   background-image: none;
-  border: 1.5px solid alpha(#474748, 0.65);
+  border: 1.5px solid alpha(@outline_variant_color, 0.65);
   border-radius: 10px;
   box-shadow: none;
   outline: none;
@@ -1678,12 +1652,7 @@ window.popup.csd {
 
 /* navigationview inner stack */
 navigationview > stack {
-  background-color: #131314;
-  background-image: none;
-}
-/* scrolled window viewport */
-scrolledwindow > viewport {
-  background-color: #131314;
+  background-color: @window_bg_color;
   background-image: none;
 }
 /* adw-bin and generic overlay containers */
@@ -1698,40 +1667,38 @@ overlay > widget {
  * ════════════════════════════════════════════════════════════════════════════ */
 
 /* Nautilus */
-/* WhiteSur sets the Nautilus headerbar to transparent + a gradient background-image.
- * Override with the exact same #131314 used for the body — zero colour difference. */
 window.nautilus-window headerbar,
 window.nautilus-window headerbar:backdrop,
 .nautilus-window headerbar,
 .nautilus-window headerbar:backdrop,
 .nautilus-window.background.csd headerbar,
 .nautilus-window.background.csd headerbar:backdrop {
-  background-color: #131314;
+  background-color: @window_bg_color;
   background-image: none;
   border-image: none;
-  border-bottom: 1px solid alpha(#474748, 0.5);
+  border-bottom: 1px solid alpha(@outline_variant_color, 0.5);
 }
 window.nautilus-window toolbarview > .top-bar,
 window.nautilus-window toolbarview > .top-bar.raised,
 window.nautilus-window toolbarview .top-bar,
 window.nautilus-window .top-bar {
-  background: #131314;
-  background-color: #131314;
+  background: @window_bg_color;
+  background-color: @window_bg_color;
   background-image: none;
   border-image: none;
-  color: #e4e2e3;
+  color: @on_surface;
   border-bottom: none;
   box-shadow: none;
 }
 window.nautilus-window toolbarview,
 window.nautilus-window navigationsplitview,
 window.nautilus-window navigationsplitview > .content-bin {
-  background-color: #131314;
+  background-color: @window_bg_color;
   background-image: none;
 }
 window.nautilus-window scrolledwindow,
 window.nautilus-window scrolledwindow > viewport {
-  background-color: #131314;
+  background-color: @window_bg_color;
   background-image: none;
   border: none;
   box-shadow: none;
@@ -1740,27 +1707,27 @@ window.nautilus-window listview,
 window.nautilus-window gridview,
 window.nautilus-window .view,
 window.nautilus-window .content-view {
-  background-color: #131314;
-  color: #e4e2e3;
+  background-color: @window_bg_color;
+  color: @on_surface;
 }
 window.nautilus-window .navigation-sidebar,
 window.nautilus-window navigationsplitview > .sidebar-bin {
-  background-color: #131314;
-  color: #e4e2e3;
-  border-right: 2px solid alpha(#474748, 0.28);
-  box-shadow: 3px 0 14px -4px alpha(#474748, 0.35);
+  background-color: @window_bg_color;
+  color: @on_surface;
+  border-right: 2px solid alpha(@outline_variant_color, 0.28);
+  box-shadow: 3px 0 14px -4px alpha(@outline_variant_color, 0.35);
 }
 window.nautilus-window row:selected {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
 window.nautilus-window row:selected:not(:focus-within) {
-  background-color: #42474e;
-  color: #dfe3eb;
+  background-color: @theme_unfocused_selected_bg_color;
+  color: @theme_unfocused_selected_fg_color;
 }
 /* Subtle row dividers in Nautilus list view */
 window.nautilus-window listview > row {
-  border-bottom: 1px solid alpha(#474748, 0.08);
+  border-bottom: 1px solid alpha(@outline_variant_color, 0.08);
 }
 
 /* Floating bar (Nautilus status / selection bar) */
@@ -1768,7 +1735,7 @@ window.nautilus-window listview > row {
   background-color: @surface_bright_color;
   border: 1px solid @outline_variant_color;
   border-radius: 100px;
-  box-shadow: 0 2px 10px alpha(#474748, 0.3);
+  box-shadow: 0 2px 10px alpha(@outline_variant_color, 0.3);
 }
 
 /* GNOME Software / generic libadwaita */
@@ -1788,9 +1755,6 @@ window.nautilus-window listview > row {
 /* Spinner */
 spinner { color: @accent_bg_color; }
 
-/* Image widget */
-image { color: @on_surface; }
-
 /* Paned separator — 2px with top/bottom fade */
 paned > separator {
   background-color: transparent;
@@ -1800,15 +1764,15 @@ paned > separator {
 paned.horizontal > separator {
   background-image: linear-gradient(to bottom,
     transparent 0%,
-    alpha(#474748, 0.55) 20%,
-    alpha(#474748, 0.55) 80%,
+    alpha(@outline_variant_color, 0.55) 20%,
+    alpha(@outline_variant_color, 0.55) 80%,
     transparent 100%);
 }
 paned.vertical > separator {
   background-image: linear-gradient(to right,
     transparent 0%,
-    alpha(#474748, 0.55) 20%,
-    alpha(#474748, 0.55) 80%,
+    alpha(@outline_variant_color, 0.55) 20%,
+    alpha(@outline_variant_color, 0.55) 80%,
     transparent 100%);
 }
 
@@ -1830,19 +1794,19 @@ colorchooser swatch:selected {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- * 33. UNIVERSAL GTK3/GTK4 COMPREHENSIVE OVERRIDES
- *     General selectors that work for ANY app without being app-specific.
- *     Covers file managers, text editors, browsers, and all GTK apps.
+ * 33. UNIVERSAL GTK4 OVERRIDES
+ *     Use @named_colors so prefer-dark apps (Showtime, Celluloid, etc.)
+ *     resolve to the dark Material You palette even when desktop is light.
  * ════════════════════════════════════════════════════════════════════════════ */
 
 /* ── Window containers ─────────────────────────────────────────────────── */
-window,
-window.background,
-.background,
+window:not(.main-window),
+window.background:not(.main-window),
+.background:not(.main-window),
 dialog,
 messagedialog {
-  background-color: #131314;
-  color: #e4e2e3;
+  background-color: @window_bg_color;
+  color: @window_fg_color;
 }
 
 /* ── All paned/box containers — transparent so parent bg shows through ─── */
@@ -1857,11 +1821,11 @@ box {
 .location-bar,
 .location-entry,
 .breadcrumb {
-  background-color: #1f2021;
-  color: #e4e2e3;
+  background-color: @surface_container;
+  color: @on_surface;
 }
 
-/* ── Sidebars (universal — matches any sidebar regardless of app) ────────── */
+/* ── Sidebars (universal) ────────────────────────────────────────────────── */
 .sidebar,
 .navigation-sidebar,
 placessidebar,
@@ -1872,23 +1836,19 @@ placessidebar > viewport,
 .sidebar > viewport,
 .sidebar > scrolledwindow > viewport,
 navigationsplitview > .sidebar-bin {
-  background-color: #131314;
-  color: #e4e2e3;
+  background-color: @sidebar_bg_color;
+  color: @on_surface;
 }
 
-/* ── Universal content views — works for any GTK3 list/icon widget ───────
- * These are listed from most specific to most general to avoid breaking
- * widgets that need different colors. */
+/* ── Universal content views ─────────────────────────────────────────────── */
 treeview,
 treeview.view,
 iconview,
 iconview > cell,
 columnview,
-listview,
-layout,
-fixed {
-  background-color: #131314;
-  color: #e4e2e3;
+listview {
+  background-color: @view_bg_color;
+  color: @on_surface;
   background-image: none;
 }
 
@@ -1897,150 +1857,174 @@ treeview:selected,
 treeview > row:selected,
 iconview:selected,
 iconview > cell:selected,
-layout:selected,
 listview > row:selected {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
 
-/* ── Nemo-specific CSS nodes (registered via gtk_widget_class_set_css_name) ─
- * nemo-places-sidebar ≠ placessidebar — different CSS node names. */
+/* ── Nemo-specific CSS nodes ─────────────────────────────────────────────── */
 nemo-places-sidebar,
 nemo-places-sidebar list,
 nemo-places-sidebar > scrolledwindow,
 nemo-places-sidebar > scrolledwindow > *,
 places-treeview {
-  background-color: #1b1b1d;
-  color: #e4e2e3;
+  background-color: @surface_container_low;
+  color: @on_surface;
   background-image: none;
 }
 
-/* ── Toolbars (universal, any GTK3/GTK4 toolbar) ────────────────────────── */
+/* ── Toolbars (universal) ────────────────────────────────────────────────── */
 toolbar,
 toolbar.primary-toolbar,
 .toolbar,
 GtkToolbar {
-  background-color: #2a2a2b;
-  color: #e4e2e3;
+  background-color: @surface_container_high;
+  color: @on_surface;
   background-image: none;
   border-image: none;
-  border-bottom: 1px solid #474748;
+  border-bottom: 1px solid @outline_variant_color;
   box-shadow: none;
 }
-/* Toolbar children — buttons, entries, separators inside toolbar */
 toolbar button,
 toolbar > toolbutton,
 toolbar > button,
 .toolbar button {
   background-color: transparent;
-  color: #e4e2e3;
+  color: @on_surface;
   border: none;
   box-shadow: none;
 }
 toolbar button:hover,
 .toolbar button:hover {
-  background-color: alpha(white, 0.08);
+  background-color: alpha(@window_fg_color, 0.08);
 }
 
 /* ── Menubars (universal) ────────────────────────────────────────────────── */
 menubar {
-  background-color: #2a2a2b;
-  color: #e4e2e3;
+  background-color: @surface_container_high;
+  color: @on_surface;
   background-image: none;
 }
 
 /* ── Status bars (universal) ─────────────────────────────────────────────── */
 statusbar,
 .statusbar {
-  background-color: #1b1b1d;
-  color: #c8c6c7;
-  border-top: 1px solid #474748;
+  background-color: @surface_container_low;
+  color: @on_surface_variant_color;
+  border-top: 1px solid @outline_variant_color;
 }
 
-/* ── Labels (ensure proper color inheritance) ───────────────────────────── */
-label {
-  color: #e4e2e3;
-}
-
-/* ── Text in any text widget ─────────────────────────────────────────────── */
-text,
-richtext {
-  background-color: #131314;
-  color: #e4e2e3;
-}
-
-/* ── .content-pane: libadwaita's content region in AdwNavigationSplitView ───
- * WhiteSur sets .content-pane toolbarview { background: transparent } at THEME
- * level so the toolbarview is transparent and the content-pane bg shows
- * through. We must color .content-pane itself so headerbars inside it don't
- * fall through to the Adwaita grey that libadwaita bakes in. */
+/* ── .content-pane: libadwaita's content region in AdwNavigationSplitView ─── */
 .content-pane {
-  background-color: #131314;
-  color: #e4e2e3;
+  background-color: @window_bg_color;
+  color: @window_fg_color;
 }
 .content-pane toolbarview,
 .content-pane toolbarview.view {
-  background-color: #131314;
+  background-color: @window_bg_color;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- * 34. @media (prefers-color-scheme: dark) — MATCH LIBADWAITA'S INJECTION LAYER
- *
- *     libadwaita 1.8 injects its dark @define-color tokens inside a
- *     @media (prefers-color-scheme: dark) block at APPLICATION priority (600).
- *     Our global @define-color declarations (USER, 800) should win by cascade
- *     priority, but we also inject inside the same media block so the
- *     specificity context is identical and there is zero ambiguity.
- *
- *     Additionally, we override the CSS custom properties inside this block
- *     so that var(--headerbar-bg-color) etc. resolve to OUR colors for every
- *     libadwaita app regardless of which method the app uses to read them.
+ * 34. @media (prefers-color-scheme: dark) — WALLPAPER-MATCHED DARK PALETTE
+ *     Showtime, Celluloid, and dark-mode viewers request prefer-dark even when
+ *     the desktop is in light mode. Bind all named colors and custom props to
+ *     the derived dark Material You palette so they never turn half-white.
  * ════════════════════════════════════════════════════════════════════════════ */
 @media (prefers-color-scheme: dark) {
-  /* Named color re-declarations in the dark-mode context */
-  @define-color window_bg_color        #131314;
-  @define-color window_fg_color        #e4e2e3;
-  @define-color view_bg_color          #131314;
-  @define-color view_fg_color          #e4e2e3;
-  @define-color headerbar_bg_color     #2a2a2b;
-  @define-color headerbar_fg_color     #e4e2e3;
-  @define-color headerbar_border_color #474748;
-  @define-color headerbar_backdrop_color #1f2021;
-  @define-color headerbar_shade_color  #474748;
-  @define-color headerbar_darker_shade_color #1b1b1d;
-  @define-color sidebar_bg_color       #1b1b1d;
-  @define-color sidebar_fg_color       #e4e2e3;
-  @define-color sidebar_backdrop_color #131314;
-  @define-color card_bg_color          #1f2021;
-  @define-color card_fg_color          #e4e2e3;
-  @define-color dialog_bg_color        #2a2a2b;
-  @define-color dialog_fg_color        #e4e2e3;
-  @define-color popover_bg_color       #343536;
-  @define-color popover_fg_color       #e4e2e3;
+  @define-color window_bg_color                 #191113;
+  @define-color window_fg_color                 #efdee0;
+  @define-color view_bg_color                   #191113;
+  @define-color view_fg_color                   #efdee0;
+  @define-color headerbar_bg_color              #312829;
+  @define-color headerbar_fg_color              #efdee0;
+  @define-color headerbar_border_color          #524345;
+  @define-color headerbar_backdrop_color        #261d1f;
+  @define-color headerbar_shade_color           #524345;
+  @define-color headerbar_darker_shade_color    #22191b;
+  @define-color sidebar_bg_color                #22191b;
+  @define-color sidebar_fg_color                #efdee0;
+  @define-color sidebar_backdrop_color          #191113;
+  @define-color secondary_sidebar_bg_color      #261d1f;
+  @define-color secondary_sidebar_fg_color      #efdee0;
+  @define-color card_bg_color                   #261d1f;
+  @define-color card_fg_color                   #efdee0;
+  @define-color dialog_bg_color                 #312829;
+  @define-color dialog_fg_color                 #efdee0;
+  @define-color popover_bg_color                #3c3234;
+  @define-color popover_fg_color                #efdee0;
+  @define-color thumbnail_bg_color              #261d1f;
+  @define-color thumbnail_fg_color              #efdee0;
+  @define-color accent_color                    #ffb1c1;
+  @define-color accent_bg_color                 #ffb1c1;
+  @define-color accent_fg_color                 #551d2d;
+  @define-color error_color                     #ffb4ab;
+  @define-color error_bg_color                  #93000a;
+  @define-color error_fg_color                  #ffdad6;
+  @define-color theme_selected_bg_color         #713343;
+  @define-color theme_selected_fg_color         #ffd9df;
+  @define-color theme_unfocused_selected_bg_color #5b3f45;
+  @define-color theme_unfocused_selected_fg_color #ffd9df;
+  @define-color borders                         #524345;
+  @define-color on_surface                      #efdee0;
+  @define-color on_surface_variant              #d6c2c4;
+  @define-color on_surface_variant_color        #d6c2c4;
+  @define-color surface_bright                  #413738;
+  @define-color surface_bright_color            #413738;
+  @define-color outline_color                   #9e8c8f;
+  @define-color outline_variant_color           #524345;
+  @define-color primary_color                   #ffb1c1;
+  @define-color on_primary_color                #551d2d;
+  @define-color primary_container_color         #713343;
+  @define-color on_primary_container_color      #ffd9df;
+  @define-color secondary_color                 #e4bdc3;
+  @define-color on_secondary_color              #43292f;
+  @define-color secondary_container_color       #5b3f45;
+  @define-color on_secondary_container_color    #ffd9df;
+  @define-color tertiary_color                  #ecbe91;
+  @define-color on_tertiary_color               #462a09;
+  @define-color tertiary_container_color        #60401d;
+  @define-color on_tertiary_container_color     #ffdcbd;
+  @define-color surface_container_lowest        #140c0e;
+  @define-color surface_container_low           #22191b;
+  @define-color surface_container               #261d1f;
+  @define-color surface_container_high          #312829;
+  @define-color surface_container_highest       #3c3234;
 
-  /* CSS custom property re-declarations — these beat APPLICATION-level :root */
-  :root {
-    --window-bg-color:       #131314;
-    --window-fg-color:       #e4e2e3;
-    --view-bg-color:         #131314;
-    --view-fg-color:         #e4e2e3;
-    --headerbar-bg-color:    #2a2a2b;
-    --headerbar-fg-color:    #e4e2e3;
-    --headerbar-border-color:#474748;
-    --headerbar-backdrop-color:#1f2021;
-    --headerbar-shade-color: #474748;
-    --sidebar-bg-color:      #1b1b1d;
-    --sidebar-fg-color:      #e4e2e3;
-    --sidebar-backdrop-color:#131314;
-    --card-bg-color:         #1f2021;
-    --dialog-bg-color:       #2a2a2b;
-    --popover-bg-color:      #343536;
+  :root,
+  window,
+  window.background,
+  .background {
+    --window-bg-color:            #191113;
+    --window-fg-color:            #efdee0;
+    --view-bg-color:              #191113;
+    --view-fg-color:              #efdee0;
+    --headerbar-bg-color:         #312829;
+    --headerbar-fg-color:         #efdee0;
+    --headerbar-border-color:     #524345;
+    --headerbar-backdrop-color:   #261d1f;
+    --headerbar-shade-color:      #524345;
+    --headerbar-darker-shade-color: #22191b;
+    --sidebar-bg-color:           #22191b;
+    --sidebar-fg-color:           #efdee0;
+    --sidebar-backdrop-color:     #191113;
+    --secondary-sidebar-bg-color: #261d1f;
+    --secondary-sidebar-fg-color: #efdee0;
+    --card-bg-color:              #261d1f;
+    --card-fg-color:              #efdee0;
+    --dialog-bg-color:            #312829;
+    --dialog-fg-color:            #efdee0;
+    --popover-bg-color:           #3c3234;
+    --popover-fg-color:           #efdee0;
+    --thumbnail-bg-color:         #261d1f;
+    --thumbnail-fg-color:         #efdee0;
+    --accent-color:               #ffb1c1;
+    --accent-bg-color:            #ffb1c1;
+    --accent-fg-color:            #551d2d;
+    --error-color:                #ffb4ab;
+    --error-bg-color:             #93000a;
+    --error-fg-color:             #ffdad6;
   }
 
-  /* Force headerbar background using the 'background' shorthand so ALL
-   * background sub-properties are reset — not just background-color.
-   * This catches any case where a 'background: none' from libadwaita's
-   * compiled APPLICATION-level CSS is winning over our background-color. */
   headerbar,
   .titlebar,
   adw-header-bar,
@@ -2048,80 +2032,71 @@ richtext {
   toolbarview > .top-bar.raised,
   toolbarview .top-bar,
   .top-bar {
-    background: #2a2a2b;
-    color: #e4e2e3;
+    background: #312829;
+    color: #efdee0;
   }
   headerbar:backdrop,
   .titlebar:backdrop,
   adw-header-bar:backdrop,
   toolbarview > .top-bar:backdrop,
   .top-bar:backdrop {
-    background: #1b1b1d;
-    color: #c8c6c7;
+    background: #22191b;
+    color: #d6c2c4;
   }
 
-  /* Content pane in dark media context */
   .content-pane {
-    background-color: #131314;
+    background-color: #191113;
   }
   .content-pane toolbarview {
-    background-color: #131314;
+    background-color: #191113;
   }
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- * MATERIA COMPATIBILITY — override hardcoded #8ab4f8 blue accent
- * Materia bakes its blue accent directly into keyframes and element rules.
- * These rules replace every occurrence with the system primary colour.
+ * MATERIA COMPATIBILITY
  * ════════════════════════════════════════════════════════════════════════════ */
 
-/* Ripple animations — redefine keyframes to use system primary */
 @keyframes ripple {
-  to { background-image: radial-gradient(circle, #bec7d5 0%, transparent 0%); }
+  to { background-image: radial-gradient(circle, @primary_color 0%, transparent 0%); }
 }
 @keyframes ripple-on-slider {
-  to { background-image: radial-gradient(farthest-side, #bec7d5 100%, transparent 100%); }
+  to { background-image: radial-gradient(farthest-side, @primary_color 100%, transparent 100%); }
 }
 @keyframes ripple-on-headerbar {
-  from { background-image: radial-gradient(farthest-side, #bec7d5 0%, transparent 0%); }
-  to   { background-image: radial-gradient(farthest-side, #bec7d5 100%, transparent 100%); }
+  from { background-image: radial-gradient(farthest-side, @primary_color 0%, transparent 0%); }
+  to   { background-image: radial-gradient(farthest-side, @primary_color 100%, transparent 100%); }
 }
 
-/* Caret / insertion cursor */
 entry, text, textview > text, searchentry, spinbutton {
-  caret-color: #bec7d5;
+  caret-color: @primary_color;
 }
 
-/* Selection highlight — fully opaque so it's readable on any background */
 selection {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
-/* Entry / search selection — explicit to prevent libadwaita overriding colour */
 entry text selection,
 entry > text > selection,
 searchentry text selection,
 searchentry > text > selection,
 text selection {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
 
-/* Selection-mode titlebar (Materia sets background to #8ab4f8) */
 .titlebar.selection-mode {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
-.titlebar.selection-mode button { color: #dae3f1; }
+.titlebar.selection-mode button { color: @theme_selected_fg_color; }
 
-/* Suggested-action — Materia hardcodes #8ab4f8 */
 button.suggested-action,
 .suggested-action > button {
-  background-color: #3f4753;
-  color: #dae3f1;
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
 }
 
-/* Nautilus/headerbar controls — stop libadwaita/Materia blue-gray fallbacks */
+/* Headerbar controls — clean flat libadwaita style */
 headerbar,
 .titlebar,
 toolbarview > .top-bar,
@@ -2142,57 +2117,52 @@ window.nautilus-window .top-bar separator,
 window.nautilus-window .linked separator,
 window.nautilus-window pathbar separator,
 window.nautilus-window .path-bar-box separator {
-  background-color: alpha(#474748, 0.45);
-  color: alpha(#474748, 0.45);
+  background-color: alpha(@outline_variant_color, 0.45);
+  color: alpha(@outline_variant_color, 0.45);
   box-shadow: none;
 }
-headerbar button,
 headerbar button.flat,
 headerbar menubutton > button,
 headerbar splitbutton > button,
-.titlebar button,
 .titlebar button.flat,
 .titlebar menubutton > button,
 .titlebar splitbutton > button,
-toolbarview > .top-bar button,
+toolbarview > .top-bar button.flat,
 toolbarview > .top-bar menubutton > button,
 toolbarview > .top-bar splitbutton > button,
-window.nautilus-window headerbar button,
-window.nautilus-window .top-bar button {
-  background-color: #1f2021;
+headerbar windowcontrols button,
+.titlebar windowcontrols button {
+  background-color: transparent;
   background-image: none;
-  border: 1.5px solid alpha(#474748, 0.75);
-  border-radius: 8px;
-  color: #e4e2e3;
-  box-shadow: inset 0 1px 0 alpha(#e4e2e3, 0.06),
-              0 1px 3px alpha(#474748, 0.18);
+  border-color: transparent;
+  color: @on_surface;
+  box-shadow: none;
 }
-headerbar button:hover,
 headerbar button.flat:hover,
-.titlebar button:hover,
+headerbar menubutton > button:hover,
 .titlebar button.flat:hover,
-toolbarview > .top-bar button:hover,
-window.nautilus-window headerbar button:hover,
-window.nautilus-window .top-bar button:hover {
-  background-color: #39393a;
-  color: #e4e2e3;
+.titlebar menubutton > button:hover,
+toolbarview > .top-bar button.flat:hover,
+toolbarview > .top-bar menubutton > button:hover,
+headerbar windowcontrols button:hover,
+.titlebar windowcontrols button:hover {
+  background-color: alpha(@on_surface, 0.08);
+  color: @on_surface;
 }
-headerbar button:active,
-headerbar button:checked,
-.titlebar button:active,
-.titlebar button:checked,
-toolbarview > .top-bar button:active,
-toolbarview > .top-bar button:checked,
-window.nautilus-window headerbar button:active,
-window.nautilus-window headerbar button:checked,
-window.nautilus-window .top-bar button:active,
-window.nautilus-window .top-bar button:checked {
-  background-color: #3f4753;
-  border-color: #3f4753;
-  color: #dae3f1;
+headerbar button.flat:active,
+headerbar button.flat:checked,
+headerbar menubutton > button:active,
+headerbar menubutton > button:checked,
+.titlebar button.flat:active,
+.titlebar button.flat:checked,
+toolbarview > .top-bar button.flat:active,
+toolbarview > .top-bar button.flat:checked {
+  background-color: alpha(@primary_color, 0.18);
+  border-color: transparent;
+  color: @on_surface;
 }
 
-/* Directory / location bar — blend with headerbar, soft border */
+/* Directory / location bar */
 .location-bar,
 .path-bar-box,
 .nautilus-path-bar,
@@ -2205,10 +2175,10 @@ window.nautilus-window .location-bar,
 window.nautilus-window .path-bar-box,
 window.nautilus-window .nautilus-path-bar,
 window.nautilus-window pathbar {
-  background-color: #1f2021;
+  background-color: @surface_container;
   background-image: none;
-  border-color: alpha(#474748, 0.45);
-  color: #e4e2e3;
+  border-color: alpha(@outline_variant_color, 0.45);
+  color: @on_surface;
   box-shadow: none;
   outline: none;
 }
@@ -2235,12 +2205,12 @@ window.nautilus-window .top-bar entry.flat,
 window.nautilus-window .top-bar .linked > entry,
 window.nautilus-window .location-bar entry,
 window.nautilus-window .location-bar entry.flat {
-  background-color: #1f2021;
+  background-color: @surface_container;
   background-image: none;
-  border: 1px solid alpha(#474748, 0.38);
+  border: 1px solid alpha(@outline_variant_color, 0.38);
   outline: none;
   outline-color: transparent;
-  color: #e4e2e3;
+  color: @on_surface;
   box-shadow: none;
 }
 .location-bar entry:focus-within,
@@ -2266,11 +2236,11 @@ window.nautilus-window .top-bar entry.flat:focus-within,
 window.nautilus-window .top-bar .linked > entry:focus-within,
 window.nautilus-window .location-bar entry:focus-within,
 window.nautilus-window .location-bar entry.flat:focus-within {
-  background-color: #1f2021;
-  border: 1px solid #3f4753;
+  background-color: @surface_container;
+  border: 1px solid @primary_container_color;
   outline: none;
   outline-color: transparent;
-  box-shadow: 0 0 0 1px alpha(#bec7d5, 0.18);
+  box-shadow: 0 0 0 1px alpha(@primary_color, 0.18);
 }
 .location-bar entry > text,
 .path-bar-box entry > text,
@@ -2281,7 +2251,7 @@ toolbarview > .top-bar entry > text,
 window.nautilus-window headerbar entry > text,
 window.nautilus-window .top-bar entry > text,
 window.nautilus-window .location-bar entry > text {
-  color: #e4e2e3;
+  color: @on_surface;
 }
 .location-bar entry image,
 .path-bar-box entry image,
@@ -2292,7 +2262,7 @@ toolbarview > .top-bar entry image,
 window.nautilus-window headerbar entry image,
 window.nautilus-window .top-bar entry image,
 window.nautilus-window .location-bar entry image {
-  color: #c8c6c7;
+  color: @on_surface_variant_color;
   -gtk-icon-shadow: none;
 }
 .location-bar,
@@ -2319,7 +2289,6 @@ window.nautilus-window .nautilus-path-bar * {
   -gtk-icon-shadow: none;
 }
 
-/* Path-bar breadcrumb buttons — flat, no hard outline */
 .path-bar-box .nautilus-path-bar button,
 .titlebar .path-bar button,
 pathbar.linked > button,
@@ -2328,90 +2297,274 @@ window.nautilus-window .nautilus-path-bar button {
   background-color: transparent;
   border-color: transparent;
   box-shadow: none;
-  color: #e4e2e3;
+  color: @on_surface;
 }
 .path-bar-box .nautilus-path-bar button:hover,
 .titlebar .path-bar button:hover,
 pathbar.linked > button:hover,
 window.nautilus-window pathbar > button:hover,
 window.nautilus-window .nautilus-path-bar button:hover {
-  background-color: alpha(#e4e2e3, 0.08);
+  background-color: alpha(@on_surface, 0.08);
 }
 .path-bar-box .nautilus-path-bar button:checked,
 .titlebar .path-bar button:checked,
 pathbar.linked > button:checked,
 window.nautilus-window pathbar > button:checked,
 window.nautilus-window .nautilus-path-bar button:checked {
-  background-color: alpha(#bec7d5, 0.18);
-  color: #bec7d5;
+  background-color: alpha(@primary_color, 0.18);
+  color: @primary_color;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- * SCROLL EDGE — replace near-black shade with warm background-tinted fade
- * libadwaita drives undershoot/overshoot via --shade-color (near-black).
- * Materia's overshoot uses rgba(138,180,248,0.24) (blue). Both replaced here.
+ * 35. SHOWTIME & MEDIA APPS (Loupe, Amberol, Decibels, Celluloid, Papers,
+ *     GNOME Text Editor)
  * ════════════════════════════════════════════════════════════════════════════ */
 
-/* Override libadwaita's --shade-color so undershoot shadows are warm */
-* { --shade-color: alpha(#474748, 0.3); }
+/* Showtime video HUD — transparent circular controls with crisp white icons */
+button.overlaid,
+button.highlighted,
+menubutton.overlaid > button,
+menubutton.highlighted > button,
+windowcontrols.overlaid > button,
+windowcontrols.overlaid > button > image {
+  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+  border-radius: 9999px;
+  color: #ffffff;
+}
+button.overlaid:hover,
+button.highlighted:hover,
+menubutton.overlaid > button:hover,
+menubutton.highlighted > button:hover,
+windowcontrols.overlaid > button:hover > image {
+  background-color: alpha(#ffffff, 0.16);
+  border-color: transparent;
+  box-shadow: none;
+}
+button.overlaid:active,
+button.highlighted:active,
+menubutton.overlaid > button:active,
+menubutton.highlighted > button:active,
+windowcontrols.overlaid > button:active > image {
+  background-color: alpha(#ffffff, 0.24);
+  border-color: transparent;
+  box-shadow: none;
+}
+image.overlaid,
+label.overlaid,
+spinner.overlaid,
+button.overlaid label,
+button.overlaid image,
+menubutton.overlaid image,
+menubutton.overlaid arrow,
+menubutton.overlaid label,
+windowcontrols.overlaid image {
+  color: #ffffff;
+}
 
-/* Overshoot indicators — transparent with subtle warm primary tint */
+/* Showtime resume / restart cards */
+#resume_button.overlaid,
+#restart_button.overlaid {
+  background-color: alpha(#312829, 0.78);
+  border: 1px solid alpha(#ffffff, 0.16);
+  border-radius: 16px;
+  color: #ffffff;
+}
+#resume_button.overlaid:hover,
+#restart_button.overlaid:hover {
+  background-color: alpha(#3c3234, 0.90);
+}
+
+/* Showtime video seekbar — wallpaper-matched Material You accent */
+scale.overlaid trough {
+  background-color: alpha(#ffffff, 0.28);
+  min-height: 5px;
+}
+scale.overlaid trough > highlight,
+scale.overlaid trough > fill {
+  background-color: #ffb1c1;
+}
+scale.overlaid trough > slider {
+  background-color: #ffb1c1;
+  min-width: 16px;
+  min-height: 16px;
+  box-shadow: 0 1px 6px alpha(#000000, 0.45);
+}
+
+/* Showtime popovers & toggle groups */
+#video-page popover > contents {
+  color: #efdee0;
+}
+toggle-group button:checked,
+togglegroup button:checked {
+  background-color: @primary_container_color;
+  color: @on_primary_container_color;
+  border-color: transparent;
+}
+
+/* Floating OSD controls & toasts (Loupe, Celluloid, Papers, Showtime) */
+box.osd,
+toolbar.osd {
+  border-radius: 14px;
+}
+toast,
+.osd.circular,
+.osd.pill {
+  background-color: alpha(#312829, 0.88);
+  color: #efdee0;
+  border: 1px solid alpha(#524345, 0.45);
+  border-radius: 9999px;
+}
+.osd button,
+toast button {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: #efdee0;
+}
+.osd button:hover,
+toast button:hover {
+  background-color: alpha(#efdee0, 0.12);
+}
+
+/* Celluloid unified image & video viewer — Material You floating HUD */
+celluloid-video-area {
+  background-color: #191113;
+}
+headerbar.floating-header {
+  background: alpha(#312829, 0.84);
+  background-color: alpha(#312829, 0.84);
+  color: #efdee0;
+  border: 1px solid alpha(#524345, 0.42);
+  border-radius: 9999px;
+  box-shadow: 0 4px 16px alpha(#000000, 0.35);
+}
+headerbar.floating-header windowtitle title,
+headerbar.floating-header windowtitle subtitle,
+headerbar.floating-header button,
+headerbar.floating-header menubutton > button {
+  color: #efdee0;
+}
+.control-box.osd.undocked {
+  background: alpha(#312829, 0.88);
+  background-color: alpha(#312829, 0.88);
+  color: #efdee0;
+  border: 1px solid alpha(#524345, 0.42);
+  border-radius: 18px;
+  padding: 4px 8px;
+  box-shadow: 0 6px 20px alpha(#000000, 0.40);
+}
+.control-box.osd.docked {
+  background-color: #261d1f;
+  color: #efdee0;
+  border-top: 1px solid alpha(#524345, 0.35);
+}
+.control-box.osd button {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: #efdee0;
+  border-radius: 9999px;
+}
+.control-box.osd button:hover {
+  background-color: alpha(#efdee0, 0.12);
+}
+celluloid-seek-bar scale trough {
+  background-color: alpha(#efdee0, 0.24);
+  border-radius: 9999px;
+  min-height: 5px;
+}
+celluloid-seek-bar scale trough > highlight {
+  background-color: #ffb1c1;
+  border-radius: 9999px;
+}
+celluloid-seek-bar scale trough > slider {
+  background-color: #efdee0;
+  border: 2px solid #ffb1c1;
+  border-radius: 9999px;
+  min-width: 14px;
+  min-height: 14px;
+}
+
+/* Amberol — keep sliderless volume bar thumb hidden */
+.main-window volume > scale trough > slider {
+  opacity: 0;
+  min-width: 0;
+  min-height: 0;
+  box-shadow: none;
+}
+
+/* GNOME Text Editor — preserve theme selector swatches */
+window.org-gnome-TextEditor themeselector checkbutton.light {
+  background-color: #ffffff;
+}
+window.org-gnome-TextEditor themeselector checkbutton.dark {
+  background-color: #202020;
+}
+window.org-gnome-TextEditor themeselector checkbutton radio {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+ * SCROLL EDGE
+ * ════════════════════════════════════════════════════════════════════════════ */
+
+* { --shade-color: alpha(@outline_variant_color, 0.3); }
+
 overshoot.top,
 scrolledwindow > overshoot.top {
   background-color: transparent;
-  background-image: radial-gradient(farthest-side at top, alpha(#bec7d5, 0.12) 0%, transparent 100%);
+  background-image: radial-gradient(farthest-side at top, alpha(@primary_color, 0.12) 0%, transparent 100%);
   box-shadow: none;
 }
 overshoot.bottom,
 scrolledwindow > overshoot.bottom {
   background-color: transparent;
-  background-image: radial-gradient(farthest-side at bottom, alpha(#bec7d5, 0.12) 0%, transparent 100%);
+  background-image: radial-gradient(farthest-side at bottom, alpha(@primary_color, 0.12) 0%, transparent 100%);
   box-shadow: none;
 }
 overshoot.left,
 scrolledwindow > overshoot.left {
   background-color: transparent;
-  background-image: radial-gradient(farthest-side at left, alpha(#bec7d5, 0.12) 0%, transparent 100%);
+  background-image: radial-gradient(farthest-side at left, alpha(@primary_color, 0.12) 0%, transparent 100%);
   box-shadow: none;
 }
 overshoot.right,
 scrolledwindow > overshoot.right {
   background-color: transparent;
-  background-image: radial-gradient(farthest-side at right, alpha(#bec7d5, 0.12) 0%, transparent 100%);
+  background-image: radial-gradient(farthest-side at right, alpha(@primary_color, 0.12) 0%, transparent 100%);
   box-shadow: none;
 }
 
-/* Undershoot shadows — warm fade instead of near-black */
 undershoot.top,
 scrolledwindow > undershoot.top {
   background-color: transparent;
-  background-image: linear-gradient(to bottom, alpha(#474748, 0.2), transparent);
+  background-image: linear-gradient(to bottom, alpha(@outline_variant_color, 0.2), transparent);
   box-shadow: none;
 }
 undershoot.bottom,
 scrolledwindow > undershoot.bottom {
   background-color: transparent;
-  background-image: linear-gradient(to top, alpha(#474748, 0.2), transparent);
+  background-image: linear-gradient(to top, alpha(@outline_variant_color, 0.2), transparent);
   box-shadow: none;
 }
 undershoot.left,
 scrolledwindow > undershoot.left {
   background-color: transparent;
-  background-image: linear-gradient(to right, alpha(#474748, 0.2), transparent);
+  background-image: linear-gradient(to right, alpha(@outline_variant_color, 0.2), transparent);
   box-shadow: none;
 }
 undershoot.right,
 scrolledwindow > undershoot.right {
   background-color: transparent;
-  background-image: linear-gradient(to left, alpha(#474748, 0.2), transparent);
+  background-image: linear-gradient(to left, alpha(@outline_variant_color, 0.2), transparent);
   box-shadow: none;
 }
-
-/*
- * Quickshell GTK geometry tuning.
- * Keep values concrete: GTK's CSS parser does not support :root custom
- * properties or var(), even though the syntax looks like browser CSS.
- */
 
 window.csd,
 window.csd.background,
@@ -2423,21 +2576,6 @@ messagedialog.background {
 headerbar,
 .titlebar {
   min-height: 40px;
-  padding: 2px 4px;
-}
-
-button,
-modelbutton,
-menubutton > button,
-splitbutton > button,
-entry,
-spinbutton,
-combobox,
-dropdown {
-  min-height: 26px;
-  padding: 2px 6px;
-  margin: 2px;
-  border-radius: 6px;
 }
 
 list row,
@@ -2453,13 +2591,6 @@ menu,
 .menu {
   padding: 4px;
   border-radius: 10px;
-}
-
-menuitem {
-  min-height: 26px;
-  padding: 2px 6px;
-  margin: 1px 2px;
-  border-radius: 6px;
 }
 
 popover > contents {

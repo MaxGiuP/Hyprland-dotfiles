@@ -73,7 +73,7 @@ SIDEBAR_LEFT_ITEMS = (
     ("sidebar_left:tools", "Tools hub", "interactive", True, "grid_view"),
     ("sidebar_left:calculator", "Sidebar calculator", "interactive", True, "calculate"),
     ("sidebar_left:practice", "German practice", "interactive", True, "school"),
-    ("sidebar_left:kde-connect", "KDE Connect panel", "interactive", True, "devices"),
+    ("sidebar_left:kde-connect", "Phone Link panel", "interactive", True, "phonelink"),
     ("sidebar_left:finance", "Finance & IBKR", "interactive", True, "currency_exchange"),
     ("sidebar_left:recall", "Screen recall", "interactive", True, "history_edu"),
     ("sidebar_left:translator", "Translator", "interactive", False, "translate"),
@@ -128,8 +128,9 @@ SETTINGS_PAGE_FOR_CATEGORY = {
 }
 
 SERVICE_FEATURE_LINKS = {
-    "kdeconnect-bridge": "sidebar_left:kde-connect",
-    "kdeconnect-cursor-sync": "sidebar_left:kde-connect",
+    "phonelink": "sidebar_left:kde-connect",
+    "phonelinkd": "sidebar_left:kde-connect",
+    "phonelinkctl": "sidebar_left:kde-connect",
     "tv-home": "app:tv-home",
     "tv-mode-daemon": "app:tv-home",
     "tv-scene-enforcer": "app:tv-home",

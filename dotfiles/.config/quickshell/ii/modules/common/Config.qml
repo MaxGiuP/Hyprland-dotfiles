@@ -349,7 +349,7 @@ Singleton {
                     property bool groupUtilities: false
                     property bool showLiveCaptions: true
                     property bool showColorPicker: false
-                    property bool showWallpaperPicker: true
+                    property bool showWallpaperPicker: false
                     property bool showMicToggle: false
                     property bool showKeyboardToggle: true
                     property bool showAutocorrectToggle: true

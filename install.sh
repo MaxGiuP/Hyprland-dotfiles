@@ -28,6 +28,9 @@ SETTINGSD_UNIT_DST="$HOME/.config/systemd/user/ii-settingsd.service"
 SETTINGSD_DOC_DST="$HOME/.local/share/doc/ii-settingsd/README.md"
 BRIDGE_SRC="$REPO_DIR/dotfiles/.config/hypr/hyprland/rust/desktop-bridge"
 PROCMGR_SRC="$REPO_DIR/dotfiles/.config/quickshell/ii/scripts/desktop_expansion/proc-manager"
+AGENTDESK_SRC="$REPO_DIR/dotfiles/.config/quickshell/ii/scripts/desktop_expansion/agent-desk"
+PHONELINK_SRC="$REPO_DIR/tools/phonelink"
+LUNAR_SRC="$REPO_DIR/tools/lunar"
 VENV_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/.venv"
 
 # Never deploy editor state, backups, build trees, or machine-local hardware state.
@@ -53,6 +56,7 @@ RSYNC_EXCLUDES=(
     --exclude='enabled-plugins.txt'
     --exclude='installed_listfile'
     --exclude='proc-manager/proc-manager'
+    --exclude='agent-desk/agent-desk'
     --exclude='anon_inode:*'
     --exclude='pipe:*'
     --exclude='socket:*'
@@ -93,6 +97,8 @@ CORE_SYSTEMD_ENABLE=(
     ii-nvme-health.timer
     quickshell-dynamic-wallpaper.service
     bt-audio-guard.service
+    phonelinkd.service
+    lunar.service
 )
 
 # ── Colour helpers ────────────────────────────────────────────────────────────
@@ -278,6 +284,20 @@ if [[ $DRY -eq 1 || $YES -eq 1 ]] || confirm "Install desktop helpers, ii-plugin
             install -Dm644 "$src" "$dst"
         done
     fi
+    if [[ -d "$REPO_DIR/dotfiles/.local/share/icons/hicolor/scalable/apps" ]]; then
+        for src in "$REPO_DIR/dotfiles/.local/share/icons/hicolor/scalable/apps/"*.svg; do
+            [[ -f "$src" && ! -L "$src" ]] || continue
+            name="$(basename "$src")"
+            dst="$HOME/.local/share/icons/hicolor/scalable/apps/$name"
+            if [[ -f "$dst" && ! -L "$dst" ]] && cmp -s "$src" "$dst"; then
+                continue
+            fi
+            info "$name → $dst"
+            [[ $DRY -eq 0 ]] || continue
+            backup_file "$dst"
+            install -Dm644 "$src" "$dst"
+        done
+    fi
     [[ $DRY -eq 1 ]] || installed+=("desktop-helpers")
 else
     skipped+=("desktop-helpers")
@@ -449,19 +469,6 @@ if [[ $CONFIGS_ONLY -eq 0 && $DRY -eq 0 ]]; then
     fi
 
     if command -v cargo >/dev/null 2>&1; then
-        if [[ -f "$BRIDGE_SRC/Cargo.toml" ]]; then
-            info "Building core desktop-bridge binaries (kdeconnect-bridge, kdeconnect-cursor-sync)..."
-            if cargo build --release --locked --manifest-path "$BRIDGE_SRC/Cargo.toml" \
-                --target-dir "$BRIDGE_SRC/target" \
-                --bin kdeconnect-bridge --bin kdeconnect-cursor-sync; then
-                install -Dm755 "$BRIDGE_SRC/target/release/kdeconnect-bridge" "$HOME/.local/bin/kdeconnect-bridge"
-                install -Dm755 "$BRIDGE_SRC/target/release/kdeconnect-cursor-sync" "$HOME/.local/bin/kdeconnect-cursor-sync"
-                ok "desktop-bridge core binaries installed"
-                installed+=("desktop-bridge")
-            else
-                warn "desktop-bridge build failed"
-            fi
-        fi
         if [[ -f "$PROCMGR_SRC/Cargo.toml" ]]; then
             info "Building proc-manager..."
             if cargo build --release --locked --manifest-path "$PROCMGR_SRC/Cargo.toml" \
@@ -471,6 +478,43 @@ if [[ $CONFIGS_ONLY -eq 0 && $DRY -eq 0 ]]; then
                 installed+=("proc-manager")
             else
                 warn "proc-manager build failed"
+            fi
+        fi
+        if [[ -x "$HOME/.config/quickshell/ii/scripts/desktop_expansion/agent-desk/build.sh" ]]; then
+            info "Building agent-desk..."
+            if "$HOME/.config/quickshell/ii/scripts/desktop_expansion/agent-desk/build.sh"; then
+                ok "agent-desk built"
+                installed+=("agent-desk")
+            else
+                warn "agent-desk build failed"
+            fi
+        fi
+        if [[ -f "$PHONELINK_SRC/Cargo.toml" ]]; then
+            info "Building Phone Link (phonelink, phonelinkd, phonelinkctl)..."
+            if cargo build --release --locked --manifest-path "$PHONELINK_SRC/Cargo.toml" \
+                --target-dir "$PHONELINK_SRC/target"; then
+                install -Dm755 "$PHONELINK_SRC/target/release/phonelink" "$HOME/.local/bin/phonelink"
+                install -Dm755 "$PHONELINK_SRC/target/release/phonelinkd" "$HOME/.local/bin/phonelinkd"
+                install -Dm755 "$PHONELINK_SRC/target/release/phonelinkctl" "$HOME/.local/bin/phonelinkctl"
+                ok "Phone Link binaries installed"
+                installed+=("phonelink")
+            else
+                warn "Phone Link build failed"
+            fi
+        fi
+        if [[ -f "$LUNAR_SRC/rs/Cargo.toml" ]]; then
+            info "Syncing & building Lunar file manager..."
+            mkdir -p "$HOME/.local/opt/lunar"
+            rsync -a --exclude='target/' --exclude='.git/' "$LUNAR_SRC/" "$HOME/.local/opt/lunar/"
+            if cargo build --release --locked --manifest-path "$HOME/.local/opt/lunar/rs/Cargo.toml"; then
+                mkdir -p "$HOME/.local/bin" "$HOME/.local/share/dbus-1/services"
+                ln -sf "$HOME/.local/opt/lunar/rs/target/release/lunar" "$HOME/.local/bin/lunar"
+                printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=%s/.local/opt/lunar/rs/target/release/lunar --service\n' "$HOME" \
+                    > "$HOME/.local/share/dbus-1/services/org.freedesktop.FileManager1.service"
+                ok "Lunar installed"
+                installed+=("lunar")
+            else
+                warn "Lunar build failed"
             fi
         fi
         if [[ $WITH_SETTINGSD -eq 1 && -f "$SETTINGSD_SRC/Cargo.toml" ]]; then

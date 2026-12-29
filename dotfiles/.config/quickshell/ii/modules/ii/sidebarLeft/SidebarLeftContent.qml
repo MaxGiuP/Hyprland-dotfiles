@@ -51,7 +51,7 @@ Item {
         {id:"calculator", title:Translation.tr("Calculator"), icon:"calculate", inline:true},
         ...(translatorEnabled ? [{id:"translator", title:Translation.tr("Translator"), icon:"translate", shortcut:"Ctrl+T", inline:true}] : []),
         {id:"practice", title:Translation.tr("German practice"), icon:"school", shortcut:"Ctrl+G", keywords:"deutsch german vokabeln vocabulary flashcards", inline:true},
-        {id:"kde-connect", title:Translation.tr("KDE Connect"), icon:"devices", inline:true},
+        {id:"kde-connect", title:Translation.tr("Phone Link"), icon:"phonelink", keywords:"phone link pixel google quick share messages photos find contacts kde connect", inline:true},
         {id:"finance", title:Translation.tr("Finance & IBKR"), icon:"currency_exchange", shortcut:"Ctrl+Shift+M", keywords:"ibkr fx currency converter options wheel crypto portfolio", inline:true},
         {id:"recall", title:Translation.tr("Screen recall"), icon:"history_edu", shortcut:"Ctrl+Shift+F", keywords:"ocr memory recall screenpipe search history manual", inline:true},
         {id:"clipboard", title:Translation.tr("Clipboard"), icon:"content_paste"},

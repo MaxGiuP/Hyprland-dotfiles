@@ -1,0 +1,21 @@
+[package]
+name = "phonelink-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "phonelinkd"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+libc.workspace = true
+phonelink-adb.workspace = true
+phonelink-bt.workspace = true
+phonelink-core.workspace = true
+rqs_lib.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+zbus.workspace = true

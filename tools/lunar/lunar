@@ -1,0 +1,12 @@
+#!/bin/sh
+bin="${HOME}/.local/opt/lunar/rs/target/release/lunar"
+if [ -x "$bin" ]; then
+    exec "$bin" "$@"
+fi
+here="$(dirname "$(readlink -f "$0")")"
+bin="$here/rs/target/release/lunar"
+if [ ! -x "$bin" ]; then
+    echo "lunar: $bin is missing — build it with:  cd '$here/rs' && cargo build --release" >&2
+    exit 1
+fi
+exec "$bin" "$@"

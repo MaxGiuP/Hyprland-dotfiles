@@ -13,8 +13,7 @@ Singleton {
     readonly property string scriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/system/system-health.sh`
     property var services: ({
         "quickshell.service": "unknown",
-        "kdeconnect-bridge.service": "unknown",
-        "kdeconnect-cursor-sync.service": "unknown"
+        "phonelinkd.service": "unknown"
     })
     property int diskPercent: 0
     property double diskFreeBytes: -1

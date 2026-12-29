@@ -8,7 +8,13 @@ import re
 
 _DATA = Path.home() / '.local' / 'share' / 'ii-typing'
 _LETTERS = "abcdefghijklmnopqrstuvwxyzäöüßàèéìòù'"
-_WORD = re.compile(r"[a-zäöüßàèéìòù]+(?:'[a-zäöüßàèéìòù]*)?")
+_WORD = re.compile(r"[a-zäöüßàèéìòù]+(?:'[a-zäöüßàèéìòù]+)?'?")
+_IT_KEEP_APO = {"po'", "va'", "fa'", "sta'", "di'", "mo'", "be'", "da'"}
+_IT_ELISIONS = {
+    'l', 'un', 'dell', 'all', 'dall', 'nell', 'sull', 'coll', 'bell',
+    'quell', 'quest', 'sant', 'tutt', 'nient', 'quant', 'anch',
+    'd', 'c', 's', 'm', 't', 'v',
+}
 _ADJACENT = {
     'q': 'wa', 'w': 'qeasd', 'e': 'wrsdf', 'r': 'etdfg', 't': 'ryfghz',
     'y': 'tughjzx', 'u': 'yihjk', 'i': 'uojkl', 'o': 'ipkl', 'p': 'olöä',
@@ -16,6 +22,7 @@ _ADJACENT = {
     'h': 'gzujnb', 'j': 'huikmn', 'k': 'jiolm', 'l': 'kopö',
     'z': 'asxtghu', 'x': 'zsdc', 'c': 'xdfv', 'v': 'cfgb', 'b': 'vghn',
     'n': 'bhjm', 'm': 'njk',
+    'ä': 'ölp', 'ö': 'älp', 'ü': 'opl', 'ß': 'opü',
 }
 # These also work on machines where the optional frequency lists are absent.
 _CORE = {
@@ -41,7 +48,10 @@ _CORE = {
         hyprland quickshell wayland xwayland systemd pipewire wireplumber matugen rofi dunst
         sidebar sidebars workspace workspaces keybind keybinds dotfile dotfiles gitlab pytest
         qml lua typescript golang shader shaders opengl debian inverter inverters vfd vfds
-        ibkr memecoin memecoins solana amboss anki cardiology info config sync spec calc""",
+        ibkr memecoin memecoins solana amboss anki cardiology info config sync spec calc
+        antigravity phonelink mailspring mousepad lunar flatpak appimage waybar swaync
+        hyprlock hypridle archlinux tailscale wireguard cloudflare openrouter deepseek
+        notebooklm typesafe abingdon alright gonna wanna kinda sorta""",
     'de': """die der das und ich ist nicht sie den ein eine einen mit für auf dass
         auch sich was wie kann schon wenn wir noch haben wird du sind oder gut tag morgen
         heute hallo danke bitte grüße vielen gerne eigentlich vielleicht jetzt immer
@@ -49,7 +59,12 @@ _CORE = {
         könnte können alles liebe lieben dir dich nach hier gleich meine richtig
         schreiben buchstaben wort wörter nachricht nachrichten telefon tastatur
         sprache bildschirm fenster einstellungen funktioniert automatisch korrektur
-        fehler verbindung ändern zusammen guten abend zeit sehr einfach wichtig""",
+        fehler verbindung ändern zusammen guten abend zeit sehr einfach wichtig
+        groß große großen größer größte größe straße straßen heiß heißt heißen
+        weiß weißt außer außerdem außerhalb schließlich schließen spaß fuß füße
+        gruß grüßen draußen regelmäßig maß maßnahmen süß bloß fließen genießen
+        ließen natürlich überhaupt öffentlich zurück glück stück möchte könnte
+        müsste studium krankenhaus frequenzumrichter""",
     'it': """che non per con una sono come anche più questo questa grazie bene ciao
         buongiorno buonasera giorno oggi domani ieri quando cosa fare tutto posso
         molto così sempre ancora perché già basta niente prima dopo voglio vorrei
@@ -57,7 +72,13 @@ _CORE = {
         scrivere scrittura parole messaggio messaggi lingua italiano sistema tastiera
         schermo computer telefono funziona funzionalità errore soluzione problema
         impostazioni correzione automatica aggiornamento correggere esempio insieme
-        lavoro arrivare subito grande piccolo amico amici presto caffè mille""",
+        lavoro arrivare subito grande piccolo amico amici presto caffè mille
+        università verità realtà facoltà velocità qualità quantità attività
+        possibilità difficoltà opportunità società capacità necessità libertà
+        comunità proprietà responsabilità novità felicità curiosità volontà
+        età metà unità tè cioè poiché finché affinché benché anziché nonché
+        pressoché dopodiché purché ciò però sarà farà avrà potrà dovrà verrà
+        andrò farò sarò lì là sì né sé po'""",
 }
 
 # Rows start with the intended spelling. Keep real-word homographs out of this
@@ -125,25 +146,25 @@ _FIXES = {
         achieve acheive
         achieves acheives
         achieved acheived
-        can't cant cn't
-        won't wont wn't
-        don't dont dnt dn't
-        doesn't doesnt dosent dosen't
-        didn't didnt ddint
-        wouldn't wouldnt
-        couldn't couldnt
-        shouldn't shouldnt
-        isn't isnt
-        wasn't wasnt
-        aren't arent
-        weren't werent
-        hasn't hasnt
-        haven't havent
-        hadn't hadnt
+        can't cant cn't ca'nt
+        won't wont wn't wo'nt
+        don't dont dnt dn't do'nt d'ont
+        doesn't doesnt dosent dosen't does'nt
+        didn't didnt ddint did'nt
+        wouldn't wouldnt would'nt
+        couldn't couldnt could'nt
+        shouldn't shouldnt should'nt
+        isn't isnt is'nt
+        wasn't wasnt was'nt
+        aren't arent are'nt
+        weren't werent were'nt
+        hasn't hasnt has'nt
+        haven't havent have'nt
+        hadn't hadnt had'nt
         mustn't mustnt
         ain't aint
-        that's thats
-        what's whats
+        that's thats tha'ts
+        what's whats wha'ts
         there's theres
         here's heres
         where's wheres
@@ -151,15 +172,19 @@ _FIXES = {
         who's whos
         he's hes
         she's shes
-        you're youre
-        they're theyre
+        you're youre your'e
+        they're theyre theyr'e
+        we're wer'e
+        it's i'ts
         you've youve
         we've weve
         they'll theyll
         you'll youll
         it'll itll
-        I've ive
-        I'm im""",
+        I've ive iv'e
+        I'll il'l
+        I'm im
+        y'all yall""",
     'de': """nicht nciht nihct nich
         schon shcon
         immer imemr
@@ -179,17 +204,116 @@ _FIXES = {
         eigentlich eingentlich
         bisschen bischen
         tastatur tasttaur
-        funktioniert funktiniert""",
+        funktioniert funktiniert
+        über ueber
+        überhaupt ueberhaupt uberhaupt
+        natürlich natuerlich naturlich
+        öffentlich oeffentlich offentlich
+        zurück zurueck zuruck
+        glück glueck gluck
+        stück stueck
+        möchte moechte
+        könnte koennte
+        könnten koennten
+        müsste muesste
+        müssen muessen mussen
+        würden wuerden
+        hätten haetten
+        wäre waere
+        während waehrend wahrend
+        später spaeter spater
+        möglich moeglich moglich
+        dürfen duerfen durfen
+        früher frueher fruher
+        läuft laeuft lauft
+        völlig voellig vollig
+        dafür dafuer dafur
+        darüber darueber daruber
+        gegenüber gegenueber gegenuber
+        zunächst zunaechst zunachst
+        übrigens uebrigens ubrigens
+        tatsächlich tatsaechlich tatsachlich
+        häufig haeufig haufig
+        gefühl gefuehl
+        grüßen gruessen grussen
+        heißt heisst
+        weißt weisst
+        Straße strasse
+        außerdem ausserdem
+        schließlich schliesslich
+        draußen draussen
+        regelmäßig regelmaessig
+        wahrscheinlich warscheinlich wahrschienlich
+        entschuldigung entschuldignug""",
     'it': """ciao cioa
         grazie graize graziee
         è e'
+        c'è c'e c'e'
+        po' pò
         perché perche perche'
         più piu piu'
         così cosi cosi'
         già gia gia'
         può puo puo'
         però pero'
+        ciò cio'
+        cioè cioe cioe'
+        né ne'
+        sé se'
+        sì si'
+        là la'
+        lì li'
+        tè te'
+        caffè caffe caffe'
         città citta citta'
+        poiché poiche poiche'
+        finché finche finche'
+        affinché affinche affinche'
+        benché benche benche'
+        anziché anziche anziche'
+        nonché nonche nonche'
+        pressoché pressoche pressoche'
+        giacché giacche giacche'
+        sicché sicche sicche'
+        dopodiché dopodiche dopodiche' dopodicché
+        purché purche purche'
+        perciò percio percio'
+        chissà chissa chissa'
+        università universita universita'
+        verità verita verita'
+        realtà realta realta'
+        facoltà facolta facolta'
+        velocità velocita velocita'
+        qualità qualita qualita'
+        quantità quantita quantita'
+        attività attivita attivita'
+        possibilità possibilita possibilita'
+        difficoltà difficolta difficolta'
+        opportunità opportunita opportunita'
+        società societa societa'
+        capacità capacita capacita'
+        libertà liberta liberta'
+        comunità comunita comunita'
+        proprietà proprieta proprieta'
+        responsabilità responsabilita responsabilita'
+        novità novita novita'
+        felicità felicita felicita'
+        curiosità curiosita curiosita'
+        volontà volonta volonta'
+        autorità autorita autorita'
+        necessità necessita'
+        età eta'
+        metà meta'
+        unità unita'
+        sarà sara'
+        farà fara'
+        avrà avra avra'
+        potrà potra potra'
+        dovrà dovra dovra'
+        verrà verra verra'
+        andrò andro'
+        farò faro'
+        sarò saro saro'
         anche anhce
         questo qeusto
         questa qeusta
@@ -199,6 +323,19 @@ _FIXES = {
         problema probelma
         buongiorno buonigorno
         domani doamni
+        soprattutto sopratutto
+        purtroppo purtoppo
+        proprio propio
+        qualcosa qulacosa
+        qualcuno qulacuno
+        abbastanza abastanza
+        comunque comuqnue
+        davvero davero
+        insieme inseime
+        scuola scoula
+        arrivederci arivederci
+        d'accordo daccordo
+        anch'io anchio
         lunedì lunedi lunedi'
         martedì martedi martedi'
         mercoledì mercoledi mercoledi'
@@ -234,6 +371,32 @@ def _locale(language):
     return tag if tag in _CORE else ''
 
 
+_MULTIWORD_FIXES = {
+    'en': {
+        'alot': 'a lot',
+        'aswell': 'as well',
+        'infact': 'in fact',
+        'atleast': 'at least',
+        'eachother': 'each other',
+    },
+    'it': {
+        "qual'è": 'qual è',
+        "qual'e": 'qual è',
+        "qual'e'": 'qual è',
+        "un'altro": 'un altro',
+    },
+}
+
+
+def _strip_it_accents(word: str) -> str:
+    return (word.replace('à', 'a').replace('è', 'e').replace('é', 'e')
+            .replace('ì', 'i').replace('ò', 'o').replace('ù', 'u'))
+
+
+def _is_known_key(key: str, ranks: dict[str, int]) -> bool:
+    return key in ranks or ('ß' in key and key.replace('ß', 'ss') in ranks)
+
+
 def corrections(language: str = '') -> dict[str, str]:
     """Return a standalone copy of the explicit corrections for this language."""
     locale = _locale(language)
@@ -243,9 +406,9 @@ def corrections(language: str = '') -> dict[str, str]:
             correct, *variants = row.split()
             for variant in variants:
                 fixes[variant] = correct
-    if not locale:
-        # A contraction in English, a common preposition in German.
-        fixes.pop('im', None)
+        fixes.update(_MULTIWORD_FIXES.get(lang, {}))
+    if locale == 'de':
+        fixes.setdefault('fur', 'für')
     return fixes
 
 
@@ -253,16 +416,53 @@ def corrections(language: str = '') -> dict[str, str]:
 def _lexicon(language):
     ranks = {}
     fixes = corrections(language)
-    for lang in ([language] if language else _CORE):
+    active_langs = [language] if language else list(_CORE)
+    lang_entries = {}
+    for lang in active_langs:
         # Prefer English in mixed mode while retaining the other languages.
         weight = 1 if language or lang == 'en' else 3
         for i, item in enumerate(_CORE[lang].split()):
             ranks.setdefault(item, i * weight)
-        for i, item in enumerate(_entries(lang)):
+        entries = list(_entries(lang))
+        lang_entries[lang] = entries
+        for i, item in enumerate(entries):
             ranks[item] = min(ranks.get(item, 100_000), i * weight)
     for correct in fixes.values():
-        ranks.setdefault(correct.lower(), 500)
-    return ranks, sorted(ranks), fixes
+        if ' ' not in correct:
+            ranks.setdefault(correct.lower(), 500)
+
+    # Guard corpus-derived umlaut/accent restorations against valid words in any language.
+    if language:
+        known_guard = set(ranks)
+    else:
+        known_guard = set(ranks)
+        for lang in _CORE:
+            known_guard.update(_CORE[lang].split())
+    derived = {}
+    if not language or language == 'it':
+        for w in _IT_KEEP_APO:
+            ranks.setdefault(w, 800)
+        for w in lang_entries.get('it', ()):
+            if not any(c in w for c in 'àèéìòù') or w.endswith('chè'):
+                continue
+            base = _strip_it_accents(w)
+            if len(base) >= 2 and (base + "'") not in _IT_KEEP_APO:
+                derived.setdefault(base + "'", w)
+            if len(base) >= 4 and base not in known_guard:
+                derived.setdefault(base, w)
+    if not language or language == 'de':
+        min_strip = 3 if language == 'de' else 5
+        for w in lang_entries.get('de', ())[:6000]:
+            if not any(c in w for c in 'äöü'):
+                continue
+            dig = w.replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue')
+            if len(dig) >= 3 and dig not in known_guard:
+                derived.setdefault(dig, w)
+            strip_u = w.replace('ä', 'a').replace('ö', 'o').replace('ü', 'u')
+            if len(strip_u) >= min_strip and strip_u not in known_guard:
+                derived.setdefault(strip_u, w)
+    effective_fixes = {**derived, **fixes}
+    return ranks, sorted(ranks), effective_fixes
 
 
 def _swaps(word):
@@ -284,8 +484,16 @@ def is_known_word(word: str, language: str = '') -> bool:
     key = word.lower().replace('’', "'")
     if not key:
         return False
-    ranks, _, _ = _lexicon(_locale(language))
-    return key in ranks
+    locale = _locale(language)
+    ranks, _, _ = _lexicon(locale)
+    if _is_known_key(key, ranks):
+        return True
+    if locale in ('', 'it') and "'" in key:
+        prefix, _, stem = key.partition("'")
+        if prefix in _IT_ELISIONS and len(stem) >= 2:
+            it_ranks, _, _ = _lexicon('it')
+            return _is_known_key(stem, it_ranks)
+    return False
 
 
 def _score_typos(key, ranks, fixes):
@@ -388,13 +596,31 @@ def suggest(word: str, language: str = '', sentence_start: bool = False) -> tupl
     first = bisect_right(ordered, key)
     end = bisect_left(ordered, key + '\uffff')
     prefixes = nsmallest(3, ordered[first:end], key=ranks.get)
+    prefix_entries = [(item, _rank_cost(ranks[item]) + 18.0) for item in prefixes]
     best_prefix = prefixes[0] if prefixes else ''
 
+    known = _is_known_key(key, ranks)
+    if not known and not replacement and locale in ('', 'it') and "'" in key:
+        prefix, _, stem = key.partition("'")
+        if prefix in _IT_ELISIONS and len(stem) >= 2:
+            it_ranks, it_ordered, it_fixes = _lexicon('it')
+            if stem in it_fixes and ' ' not in it_fixes[stem]:
+                replacement = f"{prefix}'{it_fixes[stem]}"
+            else:
+                if _is_known_key(stem, it_ranks):
+                    known = True
+                s_first = bisect_right(it_ordered, stem)
+                s_end = bisect_left(it_ordered, stem + '\uffff')
+                stem_prefixes = nsmallest(3, it_ordered[s_first:s_end], key=it_ranks.get)
+                prefix_entries.extend(
+                    (f"{prefix}'{p}", _rank_cost(it_ranks[p]) + 18.0) for p in stem_prefixes
+                )
+
     auto_ranked, tap_ranked = ([], [])
-    if key not in ranks and len(key) >= 3:
+    if not known and len(key) >= 3:
         auto_ranked, tap_ranked = _score_typos(key, ranks, fixes)
 
-    if (not replacement and key not in ranks and key not in _ALTERNATIVES
+    if (not replacement and not known and key not in _ALTERNATIVES
             and len(key) >= 4 and (word.islower() or sentence_start) and auto_ranked):
         best_word, best_cost = auto_ranked[0]
         if best_cost <= 122.0:
@@ -432,9 +658,7 @@ def suggest(word: str, language: str = '', sentence_start: bool = False) -> tupl
     if locale in ('', 'en'):
         add(_ALTERNATIVES.get(key))
 
-    merged = []
-    for item in prefixes:
-        merged.append((item, _rank_cost(ranks[item]) + 18.0))
+    merged = list(prefix_entries)
     merged.extend(tap_ranked)
     merged.sort(key=lambda kv: kv[1])
     for item, _ in merged:

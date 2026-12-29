@@ -39,6 +39,7 @@ ContentPage {
             title: Translation.tr("Web links"),
             icon: "language",
             mime: "x-scheme-handler/https",
+            mimes: ["x-scheme-handler/https", "x-scheme-handler/http", "text/html", "application/xhtml+xml", "x-scheme-handler/about", "x-scheme-handler/unknown", "x-scheme-handler/webcal"],
             candidates: [
                 { id: "brave-browser.desktop", name: "Brave", appIcon: "brave-desktop" },
                 { id: "firefox.desktop", name: "Firefox", appIcon: "firefox" },
@@ -54,8 +55,11 @@ ContentPage {
             title: Translation.tr("Email links"),
             icon: "mail",
             mime: "x-scheme-handler/mailto",
+            mimes: ["x-scheme-handler/mailto", "message/rfc822"],
             candidates: [
+                { id: "io.github.linmax.LightbirdMail.desktop", name: "Lightbird Mail", appIcon: "mail-unread" },
                 { id: "io.github.MaxGiuP.QuickMail.desktop", name: "QuickMail", appIcon: "mail-unread" },
+                { id: "com.getmailspring.Mailspring.desktop", name: "Mailspring", appIcon: "mailspring" },
                 { id: "Mailspring.desktop", name: "Mailspring", appIcon: "mailspring" },
                 { id: "thunderbird.desktop", name: "Thunderbird", appIcon: "thunderbird" },
                 { id: "org.mozilla.Thunderbird.desktop", name: "Thunderbird", appIcon: "org.mozilla.Thunderbird" },
@@ -69,7 +73,9 @@ ContentPage {
             title: Translation.tr("Folders"),
             icon: "folder",
             mime: "inode/directory",
+            mimes: ["inode/directory"],
             candidates: [
+                { id: "lunar.desktop", name: "Lunar", appIcon: `${Quickshell.env("HOME")}/.local/opt/lunar/lunar.svg` },
                 { id: "org.kde.dolphin.desktop", name: "Dolphin", appIcon: "org.kde.dolphin" },
                 { id: "org.gnome.Nautilus.desktop", name: Translation.tr("Files"), appIcon: "org.gnome.Nautilus" },
                 { id: "thunar.desktop", name: "Thunar", appIcon: "org.xfce.thunar" },
@@ -84,9 +90,9 @@ ContentPage {
             title: Translation.tr("PDF documents"),
             icon: "picture_as_pdf",
             mime: "application/pdf",
+            mimes: ["application/pdf", "application/x-bzpdf", "application/x-gzpdf", "application/x-xzpdf", "application/x-ext-pdf", "image/vnd.djvu", "image/vnd.djvu+multipage", "application/vnd.comicbook+zip", "application/vnd.comicbook-rar", "application/x-cbz", "application/x-cbr", "application/x-cb7", "application/x-cbt"],
             candidates: [
                 { id: "org.gnome.Papers.desktop", name: Translation.tr("Document Viewer"), appIcon: "org.gnome.Papers" },
-                { id: "org.gnome.Evince.desktop", name: Translation.tr("Document Viewer"), appIcon: "org.gnome.Evince" },
                 { id: "org.kde.okular.desktop", name: "Okular", appIcon: "okular" },
                 { id: "org.pwmt.zathura.desktop", name: "Zathura", appIcon: "org.pwmt.zathura" },
                 { id: "xreader.desktop", name: "Xreader", appIcon: "xreader" },
@@ -99,12 +105,10 @@ ContentPage {
             title: Translation.tr("Images"),
             icon: "image",
             mime: "image/png",
+            mimes: ["image/png", "image/jpeg", "image/jpg", "image/pjpeg", "image/webp", "image/gif", "image/svg+xml", "image/svg+xml-compressed", "image/avif", "image/heif", "image/heic", "image/jxl", "image/bmp", "image/x-bmp", "image/tiff", "image/vnd.microsoft.icon", "image/x-icon", "image/qoi", "image/x-qoi", "image/apng", "image/x-portable-anymap", "image/x-portable-bitmap", "image/x-portable-graymap", "image/x-portable-pixmap", "image/x-tga", "image/x-exr", "image/x-dds"],
             candidates: [
                 { id: "org.gnome.Loupe.desktop", name: Translation.tr("Image Viewer"), appIcon: "org.gnome.Loupe" },
                 { id: "org.kde.gwenview.desktop", name: "Gwenview", appIcon: "gwenview" },
-                { id: "org.gnome.eog.desktop", name: "Eye of GNOME", appIcon: "org.gnome.eog" },
-                { id: "imv.desktop", name: "imv", appIcon: "multimedia-photo-viewer" },
-                { id: "feh.desktop", name: "Feh", appIcon: "feh" },
                 { id: "satty.desktop", name: "Satty", appIcon: "satty" }
             ]
         },
@@ -113,11 +117,52 @@ ContentPage {
             title: Translation.tr("Video"),
             icon: "movie",
             mime: "video/mp4",
+            mimes: ["video/mp4", "video/x-matroska", "video/mkv", "video/webm", "video/quicktime", "video/x-msvideo", "video/avi", "video/vnd.avi", "video/mpeg", "video/x-mpeg2", "video/mp2t", "video/x-m4v", "video/x-flv", "video/3gp", "video/3gpp", "video/3gpp2", "video/ogg", "video/x-ogm+ogg", "video/x-theora+ogg", "video/x-ms-wmv", "video/x-ms-asf", "application/x-matroska", "application/x-extension-mp4", "application/vnd.apple.mpegurl"],
             candidates: [
+                { id: "org.gnome.Showtime.desktop", name: "Showtime (Video Player)", appIcon: "org.gnome.Showtime" },
+                { id: "io.github.celluloid_player.Celluloid.desktop", name: "Celluloid", appIcon: "io.github.celluloid_player.Celluloid" },
                 { id: "mpv.desktop", name: "mpv", appIcon: "mpv" },
                 { id: "vlc.desktop", name: "VLC", appIcon: "vlc" },
-                { id: "org.kde.haruna.desktop", name: "Haruna", appIcon: "haruna" },
-                { id: "io.github.celluloid_player.Celluloid.desktop", name: "Celluloid", appIcon: "io.github.celluloid_player.Celluloid" }
+                { id: "org.kde.haruna.desktop", name: "Haruna", appIcon: "haruna" }
+            ]
+        },
+        {
+            key: "audio",
+            title: Translation.tr("Audio & Music"),
+            icon: "music_note",
+            mime: "audio/mpeg",
+            mimes: ["audio/mpeg", "audio/mp3", "audio/x-mp3", "audio/mp2", "audio/x-mp2", "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/x-pn-wav", "audio/vnd.wave", "audio/ogg", "audio/vorbis", "audio/x-vorbis", "audio/x-vorbis+ogg", "audio/opus", "audio/x-opus+ogg", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/x-m4b", "audio/aac", "audio/x-aac", "audio/webm", "audio/x-ape", "audio/x-wavpack", "audio/aiff", "audio/x-aiff", "audio/x-pn-aiff", "audio/x-speex", "audio/x-mpegurl", "audio/mpegurl", "audio/x-scpls"],
+            candidates: [
+                { id: "io.bassi.Amberol.desktop", name: "Amberol", appIcon: "io.bassi.Amberol" },
+                { id: "org.gnome.Decibels.desktop", name: "Decibels", appIcon: "org.gnome.Decibels" },
+                { id: "io.github.celluloid_player.Celluloid.desktop", name: "Celluloid", appIcon: "io.github.celluloid_player.Celluloid" },
+                { id: "mpv.desktop", name: "mpv", appIcon: "mpv" },
+                { id: "vlc.desktop", name: "VLC", appIcon: "vlc" }
+            ]
+        },
+        {
+            key: "archives",
+            title: Translation.tr("Archives"),
+            icon: "folder_zip",
+            mime: "application/zip",
+            mimes: ["application/zip", "application/x-zip-compressed", "application/x-7z-compressed", "application/x-tar", "application/x-compressed-tar", "application/gzip", "application/x-gzip", "application/x-bzip", "application/x-bzip2", "application/x-bzip-compressed-tar", "application/x-xz", "application/x-xz-compressed-tar", "application/zstd", "application/x-zstd-compressed-tar", "application/vnd.rar", "application/x-rar", "application/x-rar-compressed"],
+            candidates: [
+                { id: "org.gnome.FileRoller.desktop", name: "File Roller", appIcon: "org.gnome.FileRoller" },
+                { id: "org.kde.ark.desktop", name: "Ark", appIcon: "ark" }
+            ]
+        },
+        {
+            key: "text",
+            title: Translation.tr("Text & Code"),
+            icon: "description",
+            mime: "text/plain",
+            mimes: ["text/plain", "text/markdown", "application/json", "application/ld+json", "application/x-yaml", "text/yaml", "text/x-yaml", "application/toml", "text/x-toml", "application/xml", "text/xml", "text/x-python", "text/x-shellscript", "application/x-shellscript", "text/x-c", "text/x-c++", "text/x-csrc", "text/x-c++src", "text/x-chdr", "text/x-c++hdr", "text/x-java", "text/x-rust", "text/x-go", "text/x-lua", "text/x-cmake", "text/x-makefile", "text/css", "text/javascript", "application/javascript", "text/x-tex", "application/x-docbook+xml"],
+            candidates: [
+                { id: "org.gnome.TextEditor.desktop", name: "Text Editor", appIcon: "org.gnome.TextEditor" },
+                { id: "antigravity.desktop", name: "Antigravity", appIcon: "antigravity" },
+                { id: "codium.desktop", name: "VSCodium", appIcon: "vscodium" },
+                { id: "code-oss.desktop", name: "Code - OSS", appIcon: "code-oss" },
+                { id: "org.neovim.nvim.desktop", name: "Neovim", appIcon: "nvim" }
             ]
         }
     ]
@@ -236,7 +281,7 @@ ContentPage {
         defaultStatus = Translation.tr("Setting %1…").arg(entry.title)
         defaultWriteProc.categoryTitle = entry.title
         defaultWriteProc.desktopId = desktopId
-        defaultWriteProc.mimeType = entry.mime
+        defaultWriteProc.mimeTypes = (Array.isArray(entry.mimes) && entry.mimes.length > 0) ? entry.mimes : [entry.mime]
         defaultWriteProc.running = true
     }
 
@@ -249,7 +294,7 @@ ContentPage {
         id: defaultsReadProc
         command: ["python3", "-c",
             "import os, pathlib, subprocess\n" +
-            "mimes = [('web','x-scheme-handler/https'),('mail','x-scheme-handler/mailto'),('files','inode/directory'),('pdf','application/pdf'),('images','image/png'),('video','video/mp4')]\n" +
+            "mimes = [('web','x-scheme-handler/https'),('mail','x-scheme-handler/mailto'),('files','inode/directory'),('pdf','application/pdf'),('images','image/png'),('video','video/mp4'),('audio','audio/mpeg'),('archives','application/zip'),('text','text/plain')]\n" +
             "for k, m in mimes:\n" +
             "    try:\n" +
             "        r = subprocess.run(['xdg-mime','query','default',m], capture_output=True, text=True, timeout=2)\n" +
@@ -294,6 +339,9 @@ ContentPage {
             "            if 'application/pdf' in ms and ('Viewer' in cs or 'Office' in cs) and 'Graphics' not in cs: keys.append('pdf')\n" +
             "            if 'image/png' in ms and 'Viewer' in cs and 'WebBrowser' not in cs: keys.append('images')\n" +
             "            if 'video/mp4' in ms and ('Player' in cs or 'AudioVideo' in cs): keys.append('video')\n" +
+            "            if ('audio/mpeg' in ms or 'audio/flac' in ms) and ('Audio' in cs or 'AudioVideo' in cs or 'Player' in cs): keys.append('audio')\n" +
+            "            if 'application/zip' in ms and ('Archiving' in cs or 'Compression' in cs or 'Utility' in cs): keys.append('archives')\n" +
+            "            if 'text/plain' in ms and ('TextEditor' in cs or 'IDE' in cs or 'Development' in cs): keys.append('text')\n" +
             "        print(f'desktop\\t{p.name}\\t{icon}\\t{name}\\t{\",\".join(keys)}')\n"
         ]
 
@@ -343,8 +391,13 @@ ContentPage {
         id: defaultWriteProc
         property string categoryTitle: ""
         property string desktopId: ""
-        property string mimeType: ""
-        command: ["xdg-mime", "default", desktopId, mimeType]
+        property var mimeTypes: []
+        command: ["bash", "-lc",
+            "set -e; desktop=\"$1\"; shift; " +
+            "xdg-mime default \"$desktop\" \"$@\"; " +
+            "update-desktop-database \"$HOME/.local/share/applications\" >/dev/null 2>&1 || true; " +
+            "if command -v kbuildsycoca6 >/dev/null 2>&1; then XDG_MENU_PREFIX=arch- kbuildsycoca6 >/dev/null 2>&1 || true; fi",
+            "--", desktopId].concat(mimeTypes)
 
         onExited: exitCode => {
             if (exitCode === 0) {

@@ -23,9 +23,16 @@ _ITALIAN_BEFORE_I = re.compile(
 _EN_HINTS = re.compile(
     r'\b(?:the|and|that|this|with|have|from|what|when|your|will|just|like|'
     r'would|could|should|about|because|really|think|know|want|going|good|not|are|was|were|yes|no|am|is|it|we|you|they)\b', re.I)
-_OTHER_HINTS = re.compile(
-    r'\b(?:der|die|das|und|ich|ist|nicht|sie|ein|eine|mit|für|auf|dass|auch|aber|oder|kann|schon|wenn|wir|noch|haben|'
-    r'che|non|per|con|una|sono|come|anche|più|questo|questa|grazie|ciao|bene|tutto|molto|sempre|perché|ancora)\b', re.I)
+_DE_HINTS = re.compile(
+    r'\b(?:der|das|und|ich|ist|nicht|sie|ein|eine|einen|einem|einer|mit|für|auf|dass|auch|'
+    r'aber|oder|kann|können|schon|wenn|wir|noch|haben|sind|heute|hier|jetzt|immer|gerade|'
+    r'morgen|vielleicht|eigentlich|natürlich|bitte|danke|guten|warum|weil|etwas|nichts|alles|'
+    r'mein|meine|dein|deine|über|zurück|möchte)\b', re.I)
+_IT_HINTS = re.compile(
+    r'\b(?:che|una|sono|anche|più|questo|questa|questi|queste|grazie|ciao|bene|tutto|tutti|'
+    r'molto|sempre|perché|ancora|oggi|domani|ieri|quando|cosa|fare|siamo|davvero|essere|'
+    r'nella|della|delle|degli|allora|quindi|però|così|già|può|buongiorno|buonasera|vorrei|'
+    r'voglio|posso|hanno|abbiamo)\b', re.I)
 
 
 def _after_sentence(prefix):
@@ -38,8 +45,15 @@ def _at_clause_start(before_word):
 
 
 def _context_lang(before_word):
-    if _EN_HINTS.search(before_word) and not _OTHER_HINTS.search(before_word):
+    has_en = bool(_EN_HINTS.search(before_word))
+    has_de = bool(_DE_HINTS.search(before_word))
+    has_it = bool(_IT_HINTS.search(before_word))
+    if has_en and not has_de and not has_it:
         return 'en'
+    if has_de and not has_en and not has_it:
+        return 'de'
+    if has_it and not has_en and not has_de:
+        return 'it'
     return ''
 
 
@@ -101,7 +115,7 @@ class Writing:
         lang_hint = _context_lang(before_word)
 
         if word == 'i':
-            if clause_start or lang_hint == 'en' or not _ITALIAN_BEFORE_I.search(before_word):
+            if after_sent or (lang_hint != 'it' and (clause_start or lang_hint == 'en' or not _ITALIAN_BEFORE_I.search(before_word))):
                 return 'I', ['I']
             return '', []
         if len(word) == 1:
@@ -218,6 +232,30 @@ class Writing:
                 if out_delim == ' ' and eligible:
                     self.word_space = (source, pos, size)
             return
+
+        if (self.automatic and self.span is not None and not self.original
+                and self.span.source == source and 1 <= len(word) <= 3
+                and len(before_word) >= 2 and before_word[-1] in (' ', '\xa0')):
+            prev_match = TOKEN.search(before_word[:-1])
+            if prev_match:
+                prev_word = prev_match.group(1)
+                prev_before = before_word[:-1][:prev_match.start(1)]
+                prev_context = (prev_before[-48:], after)
+                prev_end_pos = pos - 1 - len(word)
+                prev_end_size = size - 1 - len(word)
+                prev_prior = Span(source, prev_end_pos, prev_end_size, prev_word, prev_context)
+                if (prev_prior != self.keep and self.span.context == prev_context
+                        and prev_word.startswith(self.span.text)
+                        and prev_end_pos - self.span.pos == prev_end_size - self.span.size
+                        and 0 <= prev_end_pos - self.span.pos <= 4):
+                    prev_corr = (self.correction if prev_prior == self.span
+                                 else self._evaluate(prev_word, prev_before)[0])
+                    if prev_corr:
+                        old_combined = prev_word + before_word[-1] + word
+                        new_combined = prev_corr + ' ' + word
+                        combined_span = Span(source, pos, size, old_combined, prev_context)
+                        if self._apply(combined_span, new_combined, old_combined):
+                            return
 
         self.clear()
         self.span = span

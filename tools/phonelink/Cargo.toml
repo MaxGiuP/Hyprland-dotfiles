@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/phonelink-core",
+    "crates/phonelink-adb",
+    "crates/phonelink-bt",
+    "crates/phonelink-daemon",
+    "crates/phonelink-ctl",
+    "crates/phonelink-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+
+[workspace.dependencies]
+anyhow = "1.0"
+async-channel = "2.3"
+clap = { version = "4.5", features = ["derive"] }
+gstreamer = "0.23"
+gstreamer-video = "0.23"
+gtk4 = { version = "0.9", features = ["v4_14"] }
+libadwaita = { version = "0.7", features = ["v1_5"] }
+libc = "0.2"
+rqs_lib = { git = "https://github.com/Martichou/rquickshare", branch = "master" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros", "net", "process", "io-util", "sync", "time", "fs", "signal"] }
+webkit6 = { version = "0.4", features = ["v2_42"] }
+zbus = { version = "5.5", default-features = false, features = ["tokio"] }
+phonelink-core = { path = "crates/phonelink-core" }
+phonelink-adb = { path = "crates/phonelink-adb" }
+phonelink-bt = { path = "crates/phonelink-bt" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,8 @@
+# build output
+rs/target/
+
+# python bytecode (rs/tools/devicon-sync.py)
+__pycache__/
+
+# written by install.sh with this machine's paths
+/lunar.desktop

@@ -75,12 +75,15 @@ Rectangle {
         Chip {
             objectName: "undo"
             visible: root.canUndo
-            Layout.preferredWidth: root.count ? height : 112
-            Layout.fillWidth: root.count === 0
+            Layout.preferredWidth: height
             text: Translation.tr("Undo")
-            symbol: root.count ? "undo" : ""
-            primary: root.count === 0
+            symbol: "undo"
             onClicked: TypingAssistant.undo()
+        }
+
+        Item {
+            visible: root.count === 0 && !root.floating
+            Layout.fillWidth: true
         }
 
         Repeater {

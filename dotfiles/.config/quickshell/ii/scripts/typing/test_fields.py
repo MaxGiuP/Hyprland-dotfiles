@@ -25,6 +25,9 @@ class TestFields(unittest.TestCase):
         self.api.Text.get_character_count.return_value = 3
         self.api.Text.get_n_selections.return_value = 0
         self.api.Text.get_text.return_value = "teh"
+        self.api.Text.get_character_extents.return_value = SimpleNamespace(x=120, y=820, width=10, height=22)
+        self.api.Component = Mock()
+        self.api.CoordType = fields.Atspi.CoordType
         self.api.EditableText = Mock()
         self.source = Mock()
         self.source.get_application.return_value = self.app
@@ -71,8 +74,10 @@ class TestFields(unittest.TestCase):
         self.callback(self.event)
         self.api.Text.get_text.assert_called_once_with(self.source, 210, 351)
         self.changed.assert_called_once_with(self.source, 350, 500, "a"*140, "!")
+        self.assertEqual(self.watch.caret_rect, [120, 820, 10, 22])
         self.event.type = "object:state-changed:focused"
         self.callback(self.event)
+        self.assertIsNone(self.watch.caret_rect)
         self.reset.assert_called_once()
         self.assertFalse(self.watch.replace(self.source, 350, 500, "aa", "bb"))
         self.api.EditableText.insert_text.assert_not_called()
@@ -91,6 +96,37 @@ class TestFields(unittest.TestCase):
         self.api.EditableText.insert_text.assert_called_once_with(self.source, 0, "caffè ", 7)
         self.assertEqual([call.args for call in self.api.EditableText.delete_text.call_args_list],
                          [(self.source, 6, 9), (self.source, 0, 6)])
+
+    def test_gtk_entry_allows_single_line_for_lunar_only(self):
+        lunar_app = Mock()
+        lunar_app.get_name.return_value = "lunar"
+        lunar_app.get_process_id.return_value = 99
+        self.desktop.get_child_at_index.return_value = lunar_app
+        watch = fields.Watcher(99, "gtk-entry", self.changed, self.reset)
+        self.addCleanup(watch.close)
+        callback = self.api.EventListener.new.call_args.args[0]
+        entry_source = Mock()
+        entry_source.get_application.return_value = lunar_app
+        entry_source.get_role.return_value = self.api.Role.TEXT
+        entry_states = set(fields._REQUIRED_BASE) | {self.api.StateType.SINGLE_LINE}
+        entry_source.get_state_set.return_value.contains.side_effect = entry_states.__contains__
+        event = SimpleNamespace(type="object:text-caret-moved", source=entry_source, detail1=3)
+        self.changed.reset_mock()
+        self.api.Text.get_text.reset_mock()
+        self.api.Text.get_text.side_effect = None
+        self.api.Text.get_text.return_value = "teh"
+        self.api.Text.get_caret_offset.return_value = 3
+        self.api.Text.get_character_count.return_value = 3
+        self.api.Text.get_character_extents.return_value = SimpleNamespace(x=40, y=900, width=12, height=24)
+        callback(event)
+        self.changed.assert_called_once_with(entry_source, 3, 3, "teh", "")
+        self.assertEqual(watch.caret_rect, [40, 900, 12, 24])
+        self.changed.reset_mock()
+        for role in ("PASSWORD_TEXT", "SPIN_BUTTON", "TERMINAL"):
+            entry_source.get_role.return_value = getattr(self.api.Role, role)
+            callback(event)
+        self.changed.assert_not_called()
+        self.assertEqual(self.api.Text.get_text.call_count, 1)
 
 
 if __name__ == "__main__":

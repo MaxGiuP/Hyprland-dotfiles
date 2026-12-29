@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 STATE_DIR="$XDG_STATE_HOME/quickshell"
@@ -103,12 +104,43 @@ on_warning_container=$on_secondary_container
 # flash as a pale light-mode strip.
 darkmode=$(jq -r '.darkmode // false' "$COLORS_JSON")
 if [ "$darkmode" = "true" ]; then
-  accent_bg=$primary_container
-  accent_fg=$on_primary_container
+  accent_bg=$primary
+  accent_fg=$on_primary
   selected_bg=$primary_container
   selected_fg=$on_primary_container
   unfocused_selected_bg=$secondary_container
   unfocused_selected_fg=$on_secondary_container
+
+  dark_bg=$bg
+  dark_on_bg=$on_bg
+  dark_surface=$surface
+  dark_on_surface=$on_surface
+  dark_on_surface_variant=$on_surface_variant
+  dark_surface_bright=$surface_bright
+  dark_surface_variant=$surface_variant
+  dark_container_lowest=$container_lowest
+  dark_container_low=$container_low
+  dark_container=$container
+  dark_container_high=$container_high
+  dark_container_highest=$container_highest
+  dark_primary=$primary
+  dark_on_primary=$on_primary
+  dark_primary_container=$primary_container
+  dark_on_primary_container=$on_primary_container
+  dark_secondary=$secondary
+  dark_on_secondary=$on_secondary
+  dark_secondary_container=$secondary_container
+  dark_on_secondary_container=$on_secondary_container
+  dark_tertiary=$tertiary
+  dark_on_tertiary=$on_tertiary
+  dark_tertiary_container=$tertiary_container
+  dark_on_tertiary_container=$on_tertiary_container
+  dark_error=$error
+  dark_on_error=$on_error
+  dark_error_container=$error_container
+  dark_on_error_container=$on_error_container
+  dark_outline=$outline
+  dark_outline_variant=$outline_variant
 else
   accent_bg=$primary
   accent_fg=$on_primary
@@ -116,7 +148,71 @@ else
   selected_fg=$on_primary
   unfocused_selected_bg=$secondary_container
   unfocused_selected_fg=$on_secondary_container
+
+  # Derive a wallpaper-matched Material You Dark palette for prefer-dark apps (Showtime, etc.)
+  eval "$(python3 - "$COLORS_JSON" <<'PY'
+import colorsys, json, re, shlex, sys
+
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+data = json.load(open(sys.argv[1]))
+
+def g(key, fb):
+    v = data.get(key)
+    return v if isinstance(v, str) and HEX_RE.match(v) else fb
+
+def hue_of(hx):
+    r, gr, b = (int(hx[i:i+2], 16) / 255.0 for i in (1, 3, 5))
+    h, _l, _s = colorsys.rgb_to_hls(r, gr, b)
+    return h
+
+def hsl_hex(h, s, l):
+    r, gr, b = colorsys.hls_to_rgb(h, l, s)
+    return f"#{round(r*255):02x}{round(gr*255):02x}{round(b*255):02x}"
+
+h = hue_of(g("primary", "#3e5f90"))
+out = {
+    "dark_container_lowest": hsl_hex(h, 0.08, 0.05),
+    "dark_bg":               hsl_hex(h, 0.07, 0.08),
+    "dark_surface":          hsl_hex(h, 0.07, 0.08),
+    "dark_container_low":    hsl_hex(h, 0.06, 0.11),
+    "dark_container":        hsl_hex(h, 0.06, 0.13),
+    "dark_container_high":   hsl_hex(h, 0.06, 0.17),
+    "dark_container_highest":hsl_hex(h, 0.06, 0.22),
+    "dark_surface_bright":   hsl_hex(h, 0.06, 0.25),
+    "dark_surface_variant":  hsl_hex(h, 0.06, 0.29),
+    "dark_outline_variant":  hsl_hex(h, 0.06, 0.29),
+    "dark_outline":          hsl_hex(h, 0.05, 0.57),
+    "dark_on_bg":            g("inverse_on_surface", hsl_hex(h, 0.06, 0.91)),
+    "dark_on_surface":       g("inverse_on_surface", hsl_hex(h, 0.06, 0.91)),
+    "dark_on_surface_variant": hsl_hex(h, 0.06, 0.78),
+    "dark_primary":          g("inverse_primary", g("primary_fixed_dim", "#a7c8ff")),
+    "dark_on_primary":       g("on_primary_fixed", "#001c3b"),
+    "dark_primary_container":g("on_primary_fixed_variant", "#244777"),
+    "dark_on_primary_container": g("primary_fixed", "#d5e3ff"),
+    "dark_secondary":        g("secondary_fixed_dim", "#bdc7dc"),
+    "dark_on_secondary":     g("on_secondary_fixed", "#121c2b"),
+    "dark_secondary_container": g("on_secondary_fixed_variant", "#3d4758"),
+    "dark_on_secondary_container": g("secondary_fixed", "#d9e3f8"),
+    "dark_tertiary":         g("tertiary_fixed_dim", "#dbbde2"),
+    "dark_on_tertiary":      g("on_tertiary_fixed", "#27132f"),
+    "dark_tertiary_container": g("on_tertiary_fixed_variant", "#553e5d"),
+    "dark_on_tertiary_container": g("tertiary_fixed", "#f8d8fe"),
+    "dark_error":            "#ffb4ab",
+    "dark_on_error":         "#690005",
+    "dark_error_container":  "#93000a",
+    "dark_on_error_container": "#ffdad6",
+}
+for k, v in out.items():
+    print(f"{k}={shlex.quote(v)}")
+PY
+)"
 fi
+dark_accent_bg=$dark_primary
+dark_accent_fg=$dark_on_primary
+dark_selected_bg=$dark_primary_container
+dark_selected_fg=$dark_on_primary_container
+dark_unfocused_selected_bg=$dark_secondary_container
+dark_unfocused_selected_fg=$dark_on_secondary_container
 selection_fg=$selected_fg
 
 # ── Generate CSS ──────────────────────────────────────────────────────────────
@@ -335,44 +431,44 @@ window,
 window.background,
 .background,
 :root {
-  --window-bg-color:    ${container_low};
-  --window-fg-color:    ${on_bg};
-  --view-bg-color:      ${container_low};
-  --view-fg-color:      ${on_surface};
-  --sidebar-bg-color:   ${container_low};
-  --sidebar-fg-color:   ${on_surface};
-  --card-bg-color:      ${container};
-  --card-fg-color:      ${on_surface};
-  --dialog-bg-color:    ${container_high};
-  --dialog-fg-color:    ${on_surface};
-  --popover-bg-color:   ${container_highest};
-  --popover-fg-color:   ${on_surface};
-  --accent-color:       ${primary};
-  --accent-bg-color:    ${accent_bg};
-  --accent-fg-color:    ${accent_fg};
+  --window-bg-color:    @window_bg_color;
+  --window-fg-color:    @window_fg_color;
+  --view-bg-color:      @view_bg_color;
+  --view-fg-color:      @view_fg_color;
+  --sidebar-bg-color:   @sidebar_bg_color;
+  --sidebar-fg-color:   @sidebar_fg_color;
+  --card-bg-color:      @card_bg_color;
+  --card-fg-color:      @card_fg_color;
+  --dialog-bg-color:    @dialog_bg_color;
+  --dialog-fg-color:    @dialog_fg_color;
+  --popover-bg-color:   @popover_bg_color;
+  --popover-fg-color:   @popover_fg_color;
+  --accent-color:       @accent_color;
+  --accent-bg-color:    @accent_bg_color;
+  --accent-fg-color:    @accent_fg_color;
 }
 
-window,
-window.background,
-.background {
-  background-color: ${container_low} !important;
+window:not(.main-window),
+window.background:not(.main-window),
+.background:not(.main-window) {
+  background-color: @window_bg_color !important;
   background-image: none !important;
-  color: ${on_bg} !important;
+  color: @window_fg_color !important;
 }
 
 /* libadwaita 1.4–1.8 scaffold widgets */
 toolbarview {
-  background-color: ${container_low} !important;
+  background-color: @window_bg_color !important;
   background-image: none !important;
 }
 
 navigationview > stack,
 navigationsplitview > .content-bin {
-  background-color: ${container_low} !important;
+  background-color: @window_bg_color !important;
   background-image: none !important;
 }
 navigationsplitview > .sidebar-bin {
-  background-color: ${bg} !important;
+  background-color: @sidebar_bg_color !important;
   background-image: none !important;
 }
 
@@ -383,46 +479,14 @@ navigationsplitview > .sidebar-bin {
 .view,
 iconview,
 iconview > cell,
-textview,
-textview > text,
+textview:not(.sourceview),
+textview:not(.sourceview) > text,
 columnview,
 listview,
 treeview,
-treeview.view,
-layout,
-fixed {
-  background-color: ${surface} !important;
-  color: ${on_surface} !important;
-}
-
-/* ── Scrolledwindow children — catches ALL content views universally ───────
- * scrolledwindow > * catches ANY GtkScrollable direct child, including
- * EelCanvas/NemoIconContainer which implements GtkScrollable and is placed
- * as a DIRECT child of GtkScrolledWindow (no intermediate GtkViewport).
- * Without this rule, nemo-canvas-item is invisible to viewport selectors. */
-scrolledwindow > *,
-scrolledwindow > viewport,
-scrolledwindow > viewport > *,
-scrolledwindow > treeview,
-scrolledwindow > iconview,
-scrolledwindow > layout,
-scrolledwindow > fixed,
-scrolledwindow > textview,
-viewport,
-viewport > * {
-  background-color: ${surface} !important;
-  background-image: none !important;
-  color: ${on_surface} !important;
-}
-
-/* ── nemo-canvas-item: CSS node name registered by NemoIconContainer ───────
- * NemoIconContainer calls gtk_widget_class_set_css_name("nemo-canvas-item")
- * so it matches this selector specifically, even though it inherits GtkLayout.
- * This is the definitive fix for the white Nemo icon view background. */
-nemo-canvas-item {
-  background-color: ${surface} !important;
-  background-image: none !important;
-  color: ${on_surface} !important;
+treeview.view {
+  background-color: @view_bg_color !important;
+  color: @on_surface !important;
 }
 
 /* Row/cell selection states */
@@ -431,14 +495,14 @@ treeview > row:selected,
 iconview:selected,
 iconview > cell:selected,
 row:selected {
-  background-color: ${selected_bg} !important;
-  color: ${selected_fg} !important;
+  background-color: @theme_selected_bg_color !important;
+  color: @theme_selected_fg_color !important;
 }
 treeview:selected:focus,
 iconview:selected:focus,
 row:selected:focus-within {
-  background-color: ${selected_bg} !important;
-  color: ${selected_fg} !important;
+  background-color: @theme_selected_bg_color !important;
+  color: @theme_selected_fg_color !important;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -470,10 +534,10 @@ toolbarview > .bottom-bar,
 toolbarview > .bottom-bar.raised,
 .toolbar-view .top-bar,
 .toolbar-view .bottom-bar {
-  --headerbar-bg-color:     ${container_high};
-  --headerbar-fg-color:     ${on_surface};
-  --headerbar-border-color: ${outline_variant};
-  --headerbar-shade-color:  ${outline_variant};
+  --headerbar-bg-color:     @surface_container_high;
+  --headerbar-fg-color:     @on_surface;
+  --headerbar-border-color: @outline_variant_color;
+  --headerbar-shade-color:  @outline_variant_color;
 }
 
 /* Backdrop (unfocused window) variants */
@@ -485,14 +549,14 @@ searchbar > revealer > box:backdrop,
 actionbar > revealer > box:backdrop,
 toolbarview > .top-bar:backdrop,
 toolbarview > .bottom-bar:backdrop {
-  --headerbar-bg-color: ${container};
+  --headerbar-bg-color: @surface_container;
 }
 
 /* ── Explicit background override — use 'background' shorthand to reset ALL
  * background sub-properties. 'background: none' from libadwaita APPLICATION
  * CSS would win over 'background-color: x !important' in certain GTK4 cascade
  * edge cases, but 'background: x !important' beats it unambiguously.       */
-/* NOTE: background uses container_high (same as toolbar) intentionally.
+/* NOTE: background uses surface_container_high (same as toolbar) intentionally.
  * Chrome/Brave sample the GTK headerbar background for kColorFrameActive, which
  * feeds kColorTabBackgroundInactiveFrameActive and then
  * kColorBookmarkBarSeparatorChromeRefresh.  If headerbar bg ≠ toolbar bg the
@@ -503,20 +567,20 @@ headerbar,
 headerbar.titlebar,
 .titlebar.horizontal,
 adw-header-bar {
-  background: ${container_high} !important;
-  background-color: ${container_high} !important;
+  background: @headerbar_bg_color !important;
+  background-color: @headerbar_bg_color !important;
   background-image: none !important;
   border-image: none !important;
-  color: ${on_surface} !important;
+  color: @headerbar_fg_color !important;
 }
 headerbar:backdrop,
 .titlebar:backdrop,
 adw-header-bar:backdrop {
-  background: ${container_high} !important;
-  background-color: ${container_high} !important;
+  background: @headerbar_bg_color !important;
+  background-color: @headerbar_bg_color !important;
   background-image: none !important;
   border-image: none !important;
-  color: ${on_surface_variant} !important;
+  color: @on_surface_variant_color !important;
   box-shadow: none !important;
 }
 
@@ -524,83 +588,74 @@ adw-header-bar:backdrop {
 /* NOTE: border-bottom intentionally omitted — tabbar lives inside toolbarview > .top-bar;
  * the .top-bar already carries the separator. A second border here creates a double line. */
 tabbar .box {
-  background-color: ${container} !important;
-  color: ${on_surface} !important;
+  background-color: @surface_container !important;
+  color: @on_surface !important;
 }
 tabbar .box:backdrop {
-  background-color: ${container} !important;
+  background-color: @surface_container !important;
 }
 tabbar tab {
-  color: ${on_surface_variant} !important;
+  color: @on_surface_variant_color !important;
 }
 tabbar tab:checked {
-  background-color: ${container_high} !important;
-  color: ${on_surface} !important;
+  background-color: @surface_container_high !important;
+  color: @on_surface !important;
 }
 tabbar tab:hover {
-  background-color: ${surface_bright} !important;
+  background-color: @surface_bright_color !important;
 }
 
 /* searchbar — used in Nautilus, Files, Text Editor etc. */
 searchbar > revealer > box {
-  background-color: ${container} !important;
-  color: ${on_surface} !important;
-  border-bottom: 1px solid ${outline_variant} !important;
+  background-color: @surface_container !important;
+  color: @on_surface !important;
+  border-bottom: 1px solid @outline_variant_color !important;
 }
 searchbar > revealer > box:backdrop {
-  background-color: ${container} !important;
+  background-color: @surface_container !important;
 }
 
 /* actionbar — used in Nautilus selection mode, GNOME Photos etc. */
 actionbar > revealer > box {
-  background-color: ${container} !important;
-  color: ${on_surface} !important;
-  border-top: 1px solid ${outline_variant} !important;
+  background-color: @surface_container !important;
+  color: @on_surface !important;
+  border-top: 1px solid @outline_variant_color !important;
 }
 actionbar > revealer > box:backdrop {
-  background-color: ${container} !important;
+  background-color: @surface_container !important;
 }
 
-/* toolbarview bars — the GNOME 45+ replacement for headerbar.
- * Use both direct-child (>) and descendant ( ) selectors to catch
- * Nautilus AdwToolbarView and any intermediate wrappers.
- * NOTE: border-bottom intentionally omitted — libadwaita handles the header/content
- * boundary via undershoot shadow on scroll. A hard border here creates a visible gap
- * in GNOME Web, Epiphany, and any other AdwToolbarView app. */
+/* toolbarview bars — the GNOME 45+ replacement for headerbar. */
 toolbarview > .top-bar,
 toolbarview > .top-bar.raised,
 toolbarview .top-bar,
 .top-bar {
-  background: ${container} !important;
-  color: ${on_surface} !important;
+  background: @surface_container !important;
+  color: @on_surface !important;
 }
 toolbarview > .top-bar:backdrop,
 toolbarview > .top-bar.raised:backdrop,
 toolbarview .top-bar:backdrop,
 .top-bar:backdrop {
-  background: ${container} !important;
-  color: ${on_surface_variant} !important;
+  background: @surface_container !important;
+  color: @on_surface_variant_color !important;
 }
 toolbarview > .bottom-bar,
 toolbarview > .bottom-bar.raised,
 toolbarview .bottom-bar,
 .bottom-bar {
-  background-color: ${container_high} !important;
-  color: ${on_surface} !important;
-  border-top: 1px solid ${outline_variant} !important;
+  background-color: @surface_container_high !important;
+  color: @on_surface !important;
+  border-top: 1px solid @outline_variant_color !important;
 }
 .bottom-bar:backdrop {
-  background-color: ${container} !important;
+  background-color: @surface_container !important;
 }
 
 /* toolbar (GTK3 & GTK4) */
-/* NOTE: must match container_high — Chrome/Brave in GTK4 mode read GetBgColor("toolbar#toolbar")
- * for kColorNativeToolbarBackground.  The separator fixes use @surface_container_high, so both
- * must be the same value or the separator colour ≠ toolbar colour → visible line.
- * The GTK3 toolkit section (gtk3_colors_css) already uses container_high; this keeps GTK4 aligned. */
 toolbar {
-  background-color: ${container_high} !important;
-  color: ${on_surface} !important;
+  background-color: @surface_container_high !important;
+  color: @on_surface !important;
   background-image: none !important;
 }
 
@@ -669,25 +724,25 @@ placessidebar row:selected:focus {
 
 /* Base button — tonal surface */
 button {
-  background-color: ${container_high};
-  color: ${on_surface};
-  border: 1px solid ${outline_variant};
+  background-color: @surface_container_high;
+  color: @on_surface;
+  border: 1px solid alpha(@outline_variant_color, 0.65);
   border-radius: 6px;
   padding: 5px 12px;
   transition: background-color 120ms ease, box-shadow 120ms ease;
 }
 button:hover {
-  background-color: ${surface_bright};
-  box-shadow: 0 1px 4px alpha(${outline_variant}, 0.18);
+  background-color: @surface_bright_color;
+  box-shadow: 0 1px 4px alpha(@outline_variant_color, 0.18);
 }
 button:active {
-  background-color: ${primary_container};
-  color: ${on_primary_container};
+  background-color: @primary_container_color;
+  color: @on_primary_container_color;
   border-color: transparent;
   box-shadow: none;
 }
 button:focus:focus-visible {
-  outline: 2px solid ${primary};
+  outline: 2px solid @primary_color;
   outline-offset: 2px;
 }
 button:disabled {
@@ -697,19 +752,19 @@ button:disabled {
 /* Suggested action — primary filled */
 button.suggested-action,
 .suggested-action {
-  background-color: ${accent_bg};
-  color: ${accent_fg};
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
   border-color: transparent;
   font-weight: 600;
 }
 button.suggested-action:hover,
 .suggested-action:hover {
-  background-color: mix(${accent_bg}, white, 0.08);
-  box-shadow: 0 2px 6px alpha(${accent_bg}, 0.35);
+  background-color: mix(@accent_bg_color, white, 0.08);
+  box-shadow: 0 2px 6px alpha(@accent_bg_color, 0.35);
 }
 button.suggested-action:active,
 .suggested-action:active {
-  background-color: mix(${accent_bg}, ${outline_variant}, 0.08);
+  background-color: mix(@accent_bg_color, @outline_variant_color, 0.08);
   box-shadow: none;
 }
 
@@ -726,43 +781,60 @@ button.destructive-action:hover {
   box-shadow: 0 2px 6px alpha(${destructive}, 0.35);
 }
 button.destructive-action:active {
-  background-color: mix(${destructive}, ${outline_variant}, 0.08);
+  background-color: mix(${destructive}, @outline_variant_color, 0.08);
   box-shadow: none;
 }
 
 /* Flat / icon-only buttons */
 button.flat,
 button.image-button.flat,
-button.circular {
+button.circular,
+menubutton > button.flat,
+windowcontrols button {
   background-color: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 button.flat:hover,
 button.image-button.flat:hover,
-button.circular:hover {
-  background-color: alpha(${on_bg}, 0.08);
+button.circular:hover,
+menubutton > button.flat:hover,
+windowcontrols button:hover {
+  background-color: alpha(@window_fg_color, 0.08);
   border-color: transparent;
   box-shadow: none;
 }
 button.flat:active,
 button.image-button.flat:active,
-button.circular:active {
-  background-color: alpha(${on_bg}, 0.14);
+button.circular:active,
+menubutton > button.flat:active,
+windowcontrols button:active {
+  background-color: alpha(@window_fg_color, 0.14);
   border-color: transparent;
   box-shadow: none;
+}
+
+/* Preserve libadwaita pill and circular button geometry */
+button.circular,
+menubutton.circular > button {
+  border-radius: 9999px;
+}
+button.pill,
+.pill {
+  border-radius: 9999px;
+  padding: 10px 28px;
 }
 
 /* Toggle buttons (active/checked state) */
 button:checked,
 button.toggle:checked {
-  background-color: ${secondary_container};
-  color: ${on_secondary_container};
+  background-color: @secondary_container_color;
+  color: @on_secondary_container_color;
   border-color: transparent;
 }
 button:checked:hover,
 button.toggle:checked:hover {
-  background-color: mix(${secondary_container}, white, 0.08);
+  background-color: mix(@secondary_container_color, white, 0.08);
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -833,12 +905,12 @@ switch:disabled {
 }
 
 switch slider {
-  background-color: @surface;
+  background-color: @view_bg_color;
   border-radius: 12px;
   margin: 3px;
   min-width: 22px;
   min-height: 22px;
-  box-shadow: 0 1px 4px alpha(${outline_variant}, 0.3);
+  box-shadow: 0 1px 4px alpha(@outline_variant_color, 0.3);
   transition: min-width 200ms ease, min-height 200ms ease,
               background-color 200ms ease;
 }
@@ -859,13 +931,13 @@ searchbar entry,
 searchbar searchentry,
 scrolledwindow > entry,
 viewport > entry {
-  background-color: ${container_low} !important;
+  background-color: @surface_container_low !important;
   background-image: none !important;
-  color: ${on_surface};
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: @on_surface;
+  border: 1px solid alpha(@outline_variant_color, 0.65);
   border-radius: 6px;
   padding: 6px 10px;
-  caret-color: ${primary};
+  caret-color: @primary_color;
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 entry:focus-within,
@@ -876,9 +948,9 @@ searchbar entry:focus-within,
 searchbar searchentry:focus-within,
 scrolledwindow > entry:focus-within,
 viewport > entry:focus-within {
-  border-color: ${primary};
-  box-shadow: 0 0 0 2px alpha(${primary}, 0.22);
-  background-color: ${container_low} !important;
+  border-color: @primary_color;
+  box-shadow: 0 0 0 2px alpha(@primary_color, 0.22);
+  background-color: @surface_container_low !important;
   background-image: none !important;
 }
 entry:disabled,
@@ -886,8 +958,8 @@ entry:disabled,
   opacity: 0.45;
 }
 
-entry > image { color: ${on_surface_variant}; }
-entry > image:hover { color: ${on_surface}; }
+entry > image { color: @on_surface_variant_color; }
+entry > image:hover { color: @on_surface; }
 
 entry > text,
 entry text,
@@ -899,7 +971,7 @@ spinbutton > text,
 spinbutton text {
   background-color: transparent !important;
   background-image: none !important;
-  color: ${on_surface};
+  color: @on_surface;
 }
 entry:focus-within > text,
 entry:focus-within text,
@@ -913,12 +985,12 @@ searchbar searchentry:focus-within > text,
 searchbar searchentry:focus-within text {
   background-color: transparent !important;
   background-image: none !important;
-  color: ${on_surface};
+  color: @on_surface;
 }
 
 /* Placeholder */
 entry > text > placeholder {
-  color: ${on_surface_variant};
+  color: @on_surface_variant_color;
   font-style: italic;
   opacity: 0.6;
 }
@@ -932,9 +1004,9 @@ searchbar entry,
 searchbar entry.search,
 searchbar searchentry,
 searchentry {
-  background-color: ${container_high} !important;
+  background-color: @surface_container_high !important;
   background-image: none !important;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid alpha(@outline_variant_color, 0.65);
   border-radius: 24px;
 }
 entry.search:focus,
@@ -952,9 +1024,9 @@ searchbar entry.search:focus-within,
 searchbar searchentry:focus,
 searchbar searchentry:focus-within,
 searchentry:focus-within {
-  border-color: ${primary};
-  box-shadow: 0 0 0 2px alpha(${primary}, 0.22);
-  background-color: ${container_high} !important;
+  border-color: @primary_color;
+  box-shadow: 0 0 0 2px alpha(@primary_color, 0.22);
+  background-color: @surface_container_high !important;
   background-image: none !important;
 }
 entry.search,
@@ -966,7 +1038,7 @@ searchbar entry.search,
 searchbar entry:focus-within,
 searchbar entry.search:focus-within,
 searchbar searchentry:focus-within {
-  background-color: ${container_high} !important;
+  background-color: @surface_container_high !important;
   background-image: none !important;
 }
 entry.search > text,
@@ -977,28 +1049,28 @@ searchentry > text,
 searchentry text {
   background-color: transparent !important;
   background-image: none !important;
-  color: ${on_surface};
+  color: @on_surface;
 }
 searchentry:focus-within > text,
 searchentry:focus-within text {
   background-color: transparent !important;
   background-image: none !important;
-  color: ${on_surface};
+  color: @on_surface;
 }
 
-/* Text view */
-textview,
-textview > text {
-  background-color: ${surface};
-  color: ${on_surface};
+/* Text view (skip GtkSourceView so Text Editor syntax schemes stay intact) */
+textview:not(.sourceview),
+textview:not(.sourceview) > text {
+  background-color: @view_bg_color;
+  color: @on_surface;
 }
 textview > text > selection,
 entry > text > selection,
 spinbutton > text > selection,
 label selection,
 searchentry > text > selection {
-  background-color: ${selected_bg};
-  color: ${selection_fg};
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
 
 /* SpinButton */
@@ -1070,7 +1142,7 @@ combobox > .linked > button {
 scrollbar,
 scrollbar.vertical,
 scrollbar.horizontal {
-  background-color: ${container_low} !important;
+  background-color: @surface_container_low !important;
   border: none !important;
 }
 
@@ -1079,7 +1151,7 @@ scrollbar > contents,
 scrollbar trough,
 scrollbar > trough,
 scrollbar > contents > trough {
-  background-color: ${container_low} !important;
+  background-color: @surface_container_low !important;
   border: none !important;
   border-radius: 100px !important;
 }
@@ -1089,7 +1161,7 @@ scrollbar slider,
 scrollbar trough > slider,
 scrollbar > trough > slider,
 scrollbar > contents > trough > slider {
-  background-color: ${on_surface_variant} !important;
+  background-color: @on_surface_variant_color !important;
   border-radius: 100px !important;
   min-width: 6px !important;
   min-height: 6px !important;
@@ -1100,7 +1172,7 @@ scrollbar > contents > trough > slider {
 scrollbar slider:hover,
 scrollbar trough > slider:hover,
 scrollbar > contents > trough > slider:hover {
-  background-color: ${on_surface} !important;
+  background-color: @on_surface !important;
   min-width: 8px !important;
   min-height: 8px !important;
   margin: 2px !important;
@@ -1108,7 +1180,7 @@ scrollbar > contents > trough > slider:hover {
 scrollbar slider:active,
 scrollbar trough > slider:active,
 scrollbar > contents > trough > slider:active {
-  background-color: ${accent_bg} !important;
+  background-color: @accent_bg_color !important;
   min-width: 8px !important;
   min-height: 8px !important;
   margin: 2px !important;
@@ -1117,15 +1189,15 @@ scrollbar > contents > trough > slider:active {
 /* Arrow buttons (GTK3 scrollbars with arrows) */
 scrollbar button,
 scrollbar > button {
-  background-color: ${container} !important;
-  color: ${on_surface} !important;
+  background-color: @surface_container !important;
+  color: @on_surface !important;
   border: none !important;
   min-width: 14px !important;
   min-height: 14px !important;
 }
 scrollbar button:hover,
 scrollbar > button:hover {
-  background-color: ${container_high} !important;
+  background-color: @surface_container_high !important;
 }
 
 /* Overlay scrollbars (GTK4 default) */
@@ -1138,8 +1210,8 @@ scrollbar.overlay-indicator > trough {
 }
 scrollbar.overlay-indicator trough > slider,
 scrollbar.overlay-indicator > trough > slider {
-  background-color: ${on_surface_variant} !important;
-  box-shadow: 0 0 0 1px alpha(${outline_variant}, 0.2) !important;
+  background-color: @on_surface_variant_color !important;
+  box-shadow: 0 0 0 1px alpha(@outline_variant_color, 0.2) !important;
   min-width: 6px !important;
   min-height: 6px !important;
 }
@@ -1224,7 +1296,7 @@ scale trough > slider {
   border-radius: 100px;
   min-width: 18px;
   min-height: 18px;
-  box-shadow: 0 1px 4px alpha(${outline_variant}, 0.28);
+  box-shadow: 0 1px 4px alpha(@outline_variant_color, 0.28);
   transition: min-width 120ms ease, min-height 120ms ease;
 }
 scale trough > slider:hover {
@@ -1313,11 +1385,11 @@ treeview.view > header > button,
 columnview > header,
 columnview > header > row > button,
 columnview > header button {
-  background-color: ${container} !important;
+  background-color: @surface_container !important;
   background-image: none !important;
-  color: ${on_surface_variant} !important;
-  border-bottom: 1px solid ${outline_variant} !important;
-  border-right: 1px solid ${outline_variant} !important;
+  color: @on_surface_variant_color !important;
+  border-bottom: 1px solid @outline_variant_color !important;
+  border-right: 1px solid @outline_variant_color !important;
   border-radius: 0 !important;
   box-shadow: none !important;
   font-weight: 600;
@@ -1330,10 +1402,10 @@ window.nautilus-window columnview > header,
 window.nautilus-window columnview > header > row,
 window.nautilus-window columnview > header > row > button,
 window.nautilus-window columnview > header button {
-  background-color: ${bg} !important;
+  background-color: @window_bg_color !important;
   border-top: none !important;
   border-bottom: none !important;
-  border-right: 1px solid alpha(${outline_variant}, 0.55) !important;
+  border-right: 1px solid alpha(@outline_variant_color, 0.55) !important;
   border-left: none !important;
   box-shadow: none !important;
   padding: 5px 6px !important;
@@ -1353,21 +1425,19 @@ treeview > header > button:hover,
 treeview.view > header > button:hover,
 columnview > header > row > button:hover,
 columnview > header button:hover {
-  background-color: ${surface_bright} !important;
-  color: ${on_surface} !important;
+  background-color: @surface_bright_color !important;
+  color: @on_surface !important;
 }
 treeview header button:active,
 treeview > header > button:active,
 treeview.view > header > button:active,
 columnview > header > row > button:active,
 columnview > header button:active {
-  background-color: ${container_high} !important;
-  color: ${primary} !important;
+  background-color: @surface_container_high !important;
+  color: @primary_color !important;
 }
 
-/* path-bar / pathbar — covers both GTK3 class (.path-bar) and GTK4 node (pathbar).
- * WhiteSur sets pathbar > button:checked { background-color: #b8b8b8 } (near-white)
- * which is the currently-active directory crumb — override it to our dark palette. */
+/* path-bar / pathbar */
 path-bar,
 path-bar > button,
 path-bar > button.text-button,
@@ -1376,24 +1446,24 @@ pathbar,
 pathbar > button,
 pathbar > button.text-button,
 pathbar > button.image-button {
-  background-color: ${container} !important;
+  background-color: @surface_container !important;
   background-image: none !important;
   border-image: none !important;
-  color: ${on_surface} !important;
+  color: @on_surface !important;
   box-shadow: none !important;
 }
 path-bar > button:hover,
 pathbar > button:hover {
-  background-color: ${container_high} !important;
+  background-color: @surface_container_high !important;
 }
 path-bar > button:checked,
 path-bar > button:active,
 pathbar > button:checked,
 pathbar > button:active {
-  background-color: ${accent_bg} !important;
+  background-color: @accent_bg_color !important;
   background-image: none !important;
   border-image: none !important;
-  color: ${accent_fg} !important;
+  color: @accent_fg_color !important;
   box-shadow: none !important;
 }
 
@@ -1439,8 +1509,8 @@ treeview.view arrow:hover {
 }
 /* Unfocused selection — tonal, less dominant */
 :selected:not(:focus-within) {
-  background-color: ${unfocused_selected_bg};
-  color: ${unfocused_selected_fg};
+  background-color: @theme_unfocused_selected_bg_color;
+  color: @theme_unfocused_selected_fg_color;
 }
 
 row:selected {
@@ -1492,8 +1562,8 @@ menu,
   border: 1px solid @outline_variant_color;
   border-radius: 10px;
   padding: 4px;
-  box-shadow: 0 10px 28px alpha(${outline_variant}, 0.12),
-              0 2px   6px alpha(${primary}, 0.04);
+  box-shadow: 0 10px 28px alpha(@outline_variant_color, 0.12),
+              0 2px   6px alpha(@primary_color, 0.04);
 }
 
 menuitem {
@@ -1583,7 +1653,7 @@ tooltip.background {
   border: 1px solid @outline_variant_color;
   border-radius: 6px;
   padding: 4px 10px;
-  box-shadow: 0 2px 8px alpha(${outline_variant}, 0.3);
+  box-shadow: 0 2px 8px alpha(@outline_variant_color, 0.3);
 }
 tooltip > label {
   color: @on_surface;
@@ -1598,10 +1668,10 @@ tooltip > label {
   color: @card_fg_color;
   border: 1px solid @outline_variant_color;
   border-radius: 10px;
-  box-shadow: 0 1px 4px alpha(${outline_variant}, 0.2);
+  box-shadow: 0 1px 4px alpha(@outline_variant_color, 0.2);
 }
 .card:hover {
-  box-shadow: 0 2px 8px alpha(${outline_variant}, 0.28);
+  box-shadow: 0 2px 8px alpha(@outline_variant_color, 0.28);
   border-color: @outline_color;
 }
 
@@ -1758,11 +1828,11 @@ calendar .other-month {
  * ════════════════════════════════════════════════════════════════════════════ */
 
 .osd {
-  background-color: alpha(@surface_bright_color, 0.92);
-  color: @on_surface;
+  background-color: alpha(${dark_container_high}, 0.88);
+  color: ${dark_on_surface};
   border-radius: 14px;
-  border: 1px solid @outline_variant_color;
-  box-shadow: 0 4px 16px alpha(${outline_variant}, 0.4);
+  border: 1px solid alpha(${dark_outline_variant}, 0.45);
+  box-shadow: 0 4px 16px alpha(#000000, 0.35);
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -1771,20 +1841,20 @@ calendar .other-month {
 
 window.csd {
   outline-color: transparent;
-  box-shadow: 0 8px 40px alpha(${outline_variant}, 0.5),
-              0 2px  6px alpha(${outline_variant}, 0.3);
+  box-shadow: 0 8px 40px alpha(@outline_variant_color, 0.5),
+              0 2px  6px alpha(@outline_variant_color, 0.3);
 }
 window.csd:backdrop {
-  box-shadow: 0 4px 20px alpha(${outline_variant}, 0.3),
-              0 1px  3px alpha(${outline_variant}, 0.2);
+  box-shadow: 0 4px 20px alpha(@outline_variant_color, 0.3),
+              0 1px  3px alpha(@outline_variant_color, 0.2);
 }
 window.popup.csd {
   /* Fill the entire popup window with the menu background so there is no
    * empty space that could appear black. Border + radius here instead of
    * on popover > contents, removing any dependency on alpha transparency. */
-  background-color: ${container_highest};
+  background-color: @popover_bg_color;
   background-image: none;
-  border: 1.5px solid alpha(${outline_variant}, 0.65);
+  border: 1.5px solid alpha(@outline_variant_color, 0.65);
   border-radius: 10px;
   box-shadow: none;
   outline: none;
@@ -1797,12 +1867,7 @@ window.popup.csd {
 
 /* navigationview inner stack */
 navigationview > stack {
-  background-color: ${bg} !important;
-  background-image: none !important;
-}
-/* scrolled window viewport */
-scrolledwindow > viewport {
-  background-color: ${surface} !important;
+  background-color: @window_bg_color !important;
   background-image: none !important;
 }
 /* adw-bin and generic overlay containers */
@@ -1817,40 +1882,38 @@ overlay > widget {
  * ════════════════════════════════════════════════════════════════════════════ */
 
 /* Nautilus */
-/* WhiteSur sets the Nautilus headerbar to transparent + a gradient background-image.
- * Override with the exact same ${bg} used for the body — zero colour difference. */
 window.nautilus-window headerbar,
 window.nautilus-window headerbar:backdrop,
 .nautilus-window headerbar,
 .nautilus-window headerbar:backdrop,
 .nautilus-window.background.csd headerbar,
 .nautilus-window.background.csd headerbar:backdrop {
-  background-color: ${bg} !important;
+  background-color: @window_bg_color !important;
   background-image: none !important;
   border-image: none !important;
-  border-bottom: 1px solid alpha(${outline_variant}, 0.5) !important;
+  border-bottom: 1px solid alpha(@outline_variant_color, 0.5) !important;
 }
 window.nautilus-window toolbarview > .top-bar,
 window.nautilus-window toolbarview > .top-bar.raised,
 window.nautilus-window toolbarview .top-bar,
 window.nautilus-window .top-bar {
-  background: ${bg} !important;
-  background-color: ${bg} !important;
+  background: @window_bg_color !important;
+  background-color: @window_bg_color !important;
   background-image: none !important;
   border-image: none !important;
-  color: ${on_surface} !important;
+  color: @on_surface !important;
   border-bottom: none !important;
   box-shadow: none !important;
 }
 window.nautilus-window toolbarview,
 window.nautilus-window navigationsplitview,
 window.nautilus-window navigationsplitview > .content-bin {
-  background-color: ${bg} !important;
+  background-color: @window_bg_color !important;
   background-image: none !important;
 }
 window.nautilus-window scrolledwindow,
 window.nautilus-window scrolledwindow > viewport {
-  background-color: ${bg} !important;
+  background-color: @window_bg_color !important;
   background-image: none !important;
   border: none !important;
   box-shadow: none !important;
@@ -1859,27 +1922,27 @@ window.nautilus-window listview,
 window.nautilus-window gridview,
 window.nautilus-window .view,
 window.nautilus-window .content-view {
-  background-color: ${bg} !important;
-  color: ${on_surface} !important;
+  background-color: @window_bg_color !important;
+  color: @on_surface !important;
 }
 window.nautilus-window .navigation-sidebar,
 window.nautilus-window navigationsplitview > .sidebar-bin {
-  background-color: ${bg} !important;
-  color: ${on_surface} !important;
-  border-right: 2px solid alpha(${outline_variant}, 0.28) !important;
-  box-shadow: 3px 0 14px -4px alpha(${outline_variant}, 0.35) !important;
+  background-color: @window_bg_color !important;
+  color: @on_surface !important;
+  border-right: 2px solid alpha(@outline_variant_color, 0.28) !important;
+  box-shadow: 3px 0 14px -4px alpha(@outline_variant_color, 0.35) !important;
 }
 window.nautilus-window row:selected {
-  background-color: ${selected_bg} !important;
-  color: ${selection_fg} !important;
+  background-color: @theme_selected_bg_color !important;
+  color: @theme_selected_fg_color !important;
 }
 window.nautilus-window row:selected:not(:focus-within) {
-  background-color: ${unfocused_selected_bg} !important;
-  color: ${unfocused_selected_fg} !important;
+  background-color: @theme_unfocused_selected_bg_color !important;
+  color: @theme_unfocused_selected_fg_color !important;
 }
 /* Subtle row dividers in Nautilus list view */
 window.nautilus-window listview > row {
-  border-bottom: 1px solid alpha(${outline_variant}, 0.08) !important;
+  border-bottom: 1px solid alpha(@outline_variant_color, 0.08) !important;
 }
 
 /* Floating bar (Nautilus status / selection bar) */
@@ -1887,7 +1950,7 @@ window.nautilus-window listview > row {
   background-color: @surface_bright_color;
   border: 1px solid @outline_variant_color;
   border-radius: 100px;
-  box-shadow: 0 2px 10px alpha(${outline_variant}, 0.3);
+  box-shadow: 0 2px 10px alpha(@outline_variant_color, 0.3);
 }
 
 /* GNOME Software / generic libadwaita */
@@ -1907,9 +1970,6 @@ window.nautilus-window listview > row {
 /* Spinner */
 spinner { color: @accent_bg_color; }
 
-/* Image widget */
-image { color: @on_surface; }
-
 /* Paned separator — 2px with top/bottom fade */
 paned > separator {
   background-color: transparent;
@@ -1919,15 +1979,15 @@ paned > separator {
 paned.horizontal > separator {
   background-image: linear-gradient(to bottom,
     transparent 0%,
-    alpha(${outline_variant}, 0.55) 20%,
-    alpha(${outline_variant}, 0.55) 80%,
+    alpha(@outline_variant_color, 0.55) 20%,
+    alpha(@outline_variant_color, 0.55) 80%,
     transparent 100%);
 }
 paned.vertical > separator {
   background-image: linear-gradient(to right,
     transparent 0%,
-    alpha(${outline_variant}, 0.55) 20%,
-    alpha(${outline_variant}, 0.55) 80%,
+    alpha(@outline_variant_color, 0.55) 20%,
+    alpha(@outline_variant_color, 0.55) 80%,
     transparent 100%);
 }
 
@@ -1949,19 +2009,19 @@ colorchooser swatch:selected {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- * 33. UNIVERSAL GTK3/GTK4 COMPREHENSIVE OVERRIDES
- *     General selectors that work for ANY app without being app-specific.
- *     Covers file managers, text editors, browsers, and all GTK apps.
+ * 33. UNIVERSAL GTK4 OVERRIDES
+ *     Use @named_colors so prefer-dark apps (Showtime, Celluloid, etc.)
+ *     resolve to the dark Material You palette even when desktop is light.
  * ════════════════════════════════════════════════════════════════════════════ */
 
 /* ── Window containers ─────────────────────────────────────────────────── */
-window,
-window.background,
-.background,
+window:not(.main-window),
+window.background:not(.main-window),
+.background:not(.main-window),
 dialog,
 messagedialog {
-  background-color: ${bg} !important;
-  color: ${on_bg} !important;
+  background-color: @window_bg_color !important;
+  color: @window_fg_color !important;
 }
 
 /* ── All paned/box containers — transparent so parent bg shows through ─── */
@@ -1976,11 +2036,11 @@ box {
 .location-bar,
 .location-entry,
 .breadcrumb {
-  background-color: ${container} !important;
-  color: ${on_surface} !important;
+  background-color: @surface_container !important;
+  color: @on_surface !important;
 }
 
-/* ── Sidebars (universal — matches any sidebar regardless of app) ────────── */
+/* ── Sidebars (universal) ────────────────────────────────────────────────── */
 .sidebar,
 .navigation-sidebar,
 placessidebar,
@@ -1991,23 +2051,19 @@ placessidebar > viewport,
 .sidebar > viewport,
 .sidebar > scrolledwindow > viewport,
 navigationsplitview > .sidebar-bin {
-  background-color: ${bg} !important;
-  color: ${on_surface} !important;
+  background-color: @sidebar_bg_color !important;
+  color: @on_surface !important;
 }
 
-/* ── Universal content views — works for any GTK3 list/icon widget ───────
- * These are listed from most specific to most general to avoid breaking
- * widgets that need different colors. */
+/* ── Universal content views ─────────────────────────────────────────────── */
 treeview,
 treeview.view,
 iconview,
 iconview > cell,
 columnview,
-listview,
-layout,
-fixed {
-  background-color: ${surface} !important;
-  color: ${on_surface} !important;
+listview {
+  background-color: @view_bg_color !important;
+  color: @on_surface !important;
   background-image: none !important;
 }
 
@@ -2016,150 +2072,174 @@ treeview:selected,
 treeview > row:selected,
 iconview:selected,
 iconview > cell:selected,
-layout:selected,
 listview > row:selected {
-  background-color: ${selected_bg} !important;
-  color: ${selected_fg} !important;
+  background-color: @theme_selected_bg_color !important;
+  color: @theme_selected_fg_color !important;
 }
 
-/* ── Nemo-specific CSS nodes (registered via gtk_widget_class_set_css_name) ─
- * nemo-places-sidebar ≠ placessidebar — different CSS node names. */
+/* ── Nemo-specific CSS nodes ─────────────────────────────────────────────── */
 nemo-places-sidebar,
 nemo-places-sidebar list,
 nemo-places-sidebar > scrolledwindow,
 nemo-places-sidebar > scrolledwindow > *,
 places-treeview {
-  background-color: ${container_low} !important;
-  color: ${on_surface} !important;
+  background-color: @surface_container_low !important;
+  color: @on_surface !important;
   background-image: none !important;
 }
 
-/* ── Toolbars (universal, any GTK3/GTK4 toolbar) ────────────────────────── */
+/* ── Toolbars (universal) ────────────────────────────────────────────────── */
 toolbar,
 toolbar.primary-toolbar,
 .toolbar,
 GtkToolbar {
-  background-color: ${container_high} !important;
-  color: ${on_surface} !important;
+  background-color: @surface_container_high !important;
+  color: @on_surface !important;
   background-image: none !important;
   border-image: none !important;
-  border-bottom: 1px solid ${outline_variant} !important;
+  border-bottom: 1px solid @outline_variant_color !important;
   box-shadow: none !important;
 }
-/* Toolbar children — buttons, entries, separators inside toolbar */
 toolbar button,
 toolbar > toolbutton,
 toolbar > button,
 .toolbar button {
   background-color: transparent !important;
-  color: ${on_surface} !important;
+  color: @on_surface !important;
   border: none !important;
   box-shadow: none !important;
 }
 toolbar button:hover,
 .toolbar button:hover {
-  background-color: alpha(white, 0.08) !important;
+  background-color: alpha(@window_fg_color, 0.08) !important;
 }
 
 /* ── Menubars (universal) ────────────────────────────────────────────────── */
 menubar {
-  background-color: ${container_high} !important;
-  color: ${on_surface} !important;
+  background-color: @surface_container_high !important;
+  color: @on_surface !important;
   background-image: none !important;
 }
 
 /* ── Status bars (universal) ─────────────────────────────────────────────── */
 statusbar,
 .statusbar {
-  background-color: ${container_low} !important;
-  color: ${on_surface_variant} !important;
-  border-top: 1px solid ${outline_variant} !important;
+  background-color: @surface_container_low !important;
+  color: @on_surface_variant_color !important;
+  border-top: 1px solid @outline_variant_color !important;
 }
 
-/* ── Labels (ensure proper color inheritance) ───────────────────────────── */
-label {
-  color: ${on_surface};
-}
-
-/* ── Text in any text widget ─────────────────────────────────────────────── */
-text,
-richtext {
-  background-color: ${surface} !important;
-  color: ${on_surface} !important;
-}
-
-/* ── .content-pane: libadwaita's content region in AdwNavigationSplitView ───
- * WhiteSur sets .content-pane toolbarview { background: transparent } at THEME
- * level so the toolbarview is transparent and the content-pane bg shows
- * through. We must color .content-pane itself so headerbars inside it don't
- * fall through to the Adwaita grey that libadwaita bakes in. */
+/* ── .content-pane: libadwaita's content region in AdwNavigationSplitView ─── */
 .content-pane {
-  background-color: ${bg} !important;
-  color: ${on_bg} !important;
+  background-color: @window_bg_color !important;
+  color: @window_fg_color !important;
 }
 .content-pane toolbarview,
 .content-pane toolbarview.view {
-  background-color: ${bg} !important;
+  background-color: @window_bg_color !important;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- * 34. @media (prefers-color-scheme: dark) — MATCH LIBADWAITA'S INJECTION LAYER
- *
- *     libadwaita 1.8 injects its dark @define-color tokens inside a
- *     @media (prefers-color-scheme: dark) block at APPLICATION priority (600).
- *     Our global @define-color declarations (USER, 800) should win by cascade
- *     priority, but we also inject inside the same media block so the
- *     specificity context is identical and there is zero ambiguity.
- *
- *     Additionally, we override the CSS custom properties inside this block
- *     so that var(--headerbar-bg-color) etc. resolve to OUR colors for every
- *     libadwaita app regardless of which method the app uses to read them.
+ * 34. @media (prefers-color-scheme: dark) — WALLPAPER-MATCHED DARK PALETTE
+ *     Showtime, Celluloid, and dark-mode viewers request prefer-dark even when
+ *     the desktop is in light mode. Bind all named colors and custom props to
+ *     the derived dark Material You palette so they never turn half-white.
  * ════════════════════════════════════════════════════════════════════════════ */
 @media (prefers-color-scheme: dark) {
-  /* Named color re-declarations in the dark-mode context */
-  @define-color window_bg_color        ${bg};
-  @define-color window_fg_color        ${on_bg};
-  @define-color view_bg_color          ${surface};
-  @define-color view_fg_color          ${on_surface};
-  @define-color headerbar_bg_color     ${container_high};
-  @define-color headerbar_fg_color     ${on_surface};
-  @define-color headerbar_border_color ${outline_variant};
-  @define-color headerbar_backdrop_color ${container};
-  @define-color headerbar_shade_color  ${outline_variant};
-  @define-color headerbar_darker_shade_color ${container_low};
-  @define-color sidebar_bg_color       ${container_low};
-  @define-color sidebar_fg_color       ${on_surface};
-  @define-color sidebar_backdrop_color ${bg};
-  @define-color card_bg_color          ${container};
-  @define-color card_fg_color          ${on_surface};
-  @define-color dialog_bg_color        ${container_high};
-  @define-color dialog_fg_color        ${on_surface};
-  @define-color popover_bg_color       ${container_highest};
-  @define-color popover_fg_color       ${on_surface};
+  @define-color window_bg_color                 ${dark_bg};
+  @define-color window_fg_color                 ${dark_on_bg};
+  @define-color view_bg_color                   ${dark_surface};
+  @define-color view_fg_color                   ${dark_on_surface};
+  @define-color headerbar_bg_color              ${dark_container_high};
+  @define-color headerbar_fg_color              ${dark_on_surface};
+  @define-color headerbar_border_color          ${dark_outline_variant};
+  @define-color headerbar_backdrop_color        ${dark_container};
+  @define-color headerbar_shade_color           ${dark_outline_variant};
+  @define-color headerbar_darker_shade_color    ${dark_container_low};
+  @define-color sidebar_bg_color                ${dark_container_low};
+  @define-color sidebar_fg_color                ${dark_on_surface};
+  @define-color sidebar_backdrop_color          ${dark_bg};
+  @define-color secondary_sidebar_bg_color      ${dark_container};
+  @define-color secondary_sidebar_fg_color      ${dark_on_surface};
+  @define-color card_bg_color                   ${dark_container};
+  @define-color card_fg_color                   ${dark_on_surface};
+  @define-color dialog_bg_color                 ${dark_container_high};
+  @define-color dialog_fg_color                 ${dark_on_surface};
+  @define-color popover_bg_color                ${dark_container_highest};
+  @define-color popover_fg_color                ${dark_on_surface};
+  @define-color thumbnail_bg_color              ${dark_container};
+  @define-color thumbnail_fg_color              ${dark_on_surface};
+  @define-color accent_color                    ${dark_primary};
+  @define-color accent_bg_color                 ${dark_accent_bg};
+  @define-color accent_fg_color                 ${dark_accent_fg};
+  @define-color error_color                     ${dark_error};
+  @define-color error_bg_color                  ${dark_error_container};
+  @define-color error_fg_color                  ${dark_on_error_container};
+  @define-color theme_selected_bg_color         ${dark_selected_bg};
+  @define-color theme_selected_fg_color         ${dark_selected_fg};
+  @define-color theme_unfocused_selected_bg_color ${dark_unfocused_selected_bg};
+  @define-color theme_unfocused_selected_fg_color ${dark_unfocused_selected_fg};
+  @define-color borders                         ${dark_outline_variant};
+  @define-color on_surface                      ${dark_on_surface};
+  @define-color on_surface_variant              ${dark_on_surface_variant};
+  @define-color on_surface_variant_color        ${dark_on_surface_variant};
+  @define-color surface_bright                  ${dark_surface_bright};
+  @define-color surface_bright_color            ${dark_surface_bright};
+  @define-color outline_color                   ${dark_outline};
+  @define-color outline_variant_color           ${dark_outline_variant};
+  @define-color primary_color                   ${dark_primary};
+  @define-color on_primary_color                ${dark_on_primary};
+  @define-color primary_container_color         ${dark_primary_container};
+  @define-color on_primary_container_color      ${dark_on_primary_container};
+  @define-color secondary_color                 ${dark_secondary};
+  @define-color on_secondary_color              ${dark_on_secondary};
+  @define-color secondary_container_color       ${dark_secondary_container};
+  @define-color on_secondary_container_color    ${dark_on_secondary_container};
+  @define-color tertiary_color                  ${dark_tertiary};
+  @define-color on_tertiary_color               ${dark_on_tertiary};
+  @define-color tertiary_container_color        ${dark_tertiary_container};
+  @define-color on_tertiary_container_color     ${dark_on_tertiary_container};
+  @define-color surface_container_lowest        ${dark_container_lowest};
+  @define-color surface_container_low           ${dark_container_low};
+  @define-color surface_container               ${dark_container};
+  @define-color surface_container_high          ${dark_container_high};
+  @define-color surface_container_highest       ${dark_container_highest};
 
-  /* CSS custom property re-declarations — these beat APPLICATION-level :root */
-  :root {
-    --window-bg-color:       ${bg};
-    --window-fg-color:       ${on_bg};
-    --view-bg-color:         ${surface};
-    --view-fg-color:         ${on_surface};
-    --headerbar-bg-color:    ${container_high};
-    --headerbar-fg-color:    ${on_surface};
-    --headerbar-border-color:${outline_variant};
-    --headerbar-backdrop-color:${container};
-    --headerbar-shade-color: ${outline_variant};
-    --sidebar-bg-color:      ${container_low};
-    --sidebar-fg-color:      ${on_surface};
-    --sidebar-backdrop-color:${bg};
-    --card-bg-color:         ${container};
-    --dialog-bg-color:       ${container_high};
-    --popover-bg-color:      ${container_highest};
+  :root,
+  window,
+  window.background,
+  .background {
+    --window-bg-color:            ${dark_bg};
+    --window-fg-color:            ${dark_on_bg};
+    --view-bg-color:              ${dark_surface};
+    --view-fg-color:              ${dark_on_surface};
+    --headerbar-bg-color:         ${dark_container_high};
+    --headerbar-fg-color:         ${dark_on_surface};
+    --headerbar-border-color:     ${dark_outline_variant};
+    --headerbar-backdrop-color:   ${dark_container};
+    --headerbar-shade-color:      ${dark_outline_variant};
+    --headerbar-darker-shade-color: ${dark_container_low};
+    --sidebar-bg-color:           ${dark_container_low};
+    --sidebar-fg-color:           ${dark_on_surface};
+    --sidebar-backdrop-color:     ${dark_bg};
+    --secondary-sidebar-bg-color: ${dark_container};
+    --secondary-sidebar-fg-color: ${dark_on_surface};
+    --card-bg-color:              ${dark_container};
+    --card-fg-color:              ${dark_on_surface};
+    --dialog-bg-color:            ${dark_container_high};
+    --dialog-fg-color:            ${dark_on_surface};
+    --popover-bg-color:           ${dark_container_highest};
+    --popover-fg-color:           ${dark_on_surface};
+    --thumbnail-bg-color:         ${dark_container};
+    --thumbnail-fg-color:         ${dark_on_surface};
+    --accent-color:               ${dark_primary};
+    --accent-bg-color:            ${dark_accent_bg};
+    --accent-fg-color:            ${dark_accent_fg};
+    --error-color:                ${dark_error};
+    --error-bg-color:             ${dark_error_container};
+    --error-fg-color:             ${dark_on_error_container};
   }
 
-  /* Force headerbar background using the 'background' shorthand so ALL
-   * background sub-properties are reset — not just background-color.
-   * This catches any case where a 'background: none' from libadwaita's
-   * compiled APPLICATION-level CSS is winning over our background-color. */
   headerbar,
   .titlebar,
   adw-header-bar,
@@ -2167,80 +2247,71 @@ richtext {
   toolbarview > .top-bar.raised,
   toolbarview .top-bar,
   .top-bar {
-    background: ${container_high} !important;
-    color: ${on_surface} !important;
+    background: ${dark_container_high} !important;
+    color: ${dark_on_surface} !important;
   }
   headerbar:backdrop,
   .titlebar:backdrop,
   adw-header-bar:backdrop,
   toolbarview > .top-bar:backdrop,
   .top-bar:backdrop {
-    background: ${container_low} !important;
-    color: ${on_surface_variant} !important;
+    background: ${dark_container_low} !important;
+    color: ${dark_on_surface_variant} !important;
   }
 
-  /* Content pane in dark media context */
   .content-pane {
-    background-color: ${bg} !important;
+    background-color: ${dark_bg} !important;
   }
   .content-pane toolbarview {
-    background-color: ${bg} !important;
+    background-color: ${dark_bg} !important;
   }
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- * MATERIA COMPATIBILITY — override hardcoded #8ab4f8 blue accent
- * Materia bakes its blue accent directly into keyframes and element rules.
- * These rules replace every occurrence with the system primary colour.
+ * MATERIA COMPATIBILITY
  * ════════════════════════════════════════════════════════════════════════════ */
 
-/* Ripple animations — redefine keyframes to use system primary */
 @keyframes ripple {
-  to { background-image: radial-gradient(circle, ${primary} 0%, transparent 0%); }
+  to { background-image: radial-gradient(circle, @primary_color 0%, transparent 0%); }
 }
 @keyframes ripple-on-slider {
-  to { background-image: radial-gradient(farthest-side, ${primary} 100%, transparent 100%); }
+  to { background-image: radial-gradient(farthest-side, @primary_color 100%, transparent 100%); }
 }
 @keyframes ripple-on-headerbar {
-  from { background-image: radial-gradient(farthest-side, ${primary} 0%, transparent 0%); }
-  to   { background-image: radial-gradient(farthest-side, ${primary} 100%, transparent 100%); }
+  from { background-image: radial-gradient(farthest-side, @primary_color 0%, transparent 0%); }
+  to   { background-image: radial-gradient(farthest-side, @primary_color 100%, transparent 100%); }
 }
 
-/* Caret / insertion cursor */
 entry, text, textview > text, searchentry, spinbutton {
-  caret-color: ${primary};
+  caret-color: @primary_color;
 }
 
-/* Selection highlight — fully opaque so it's readable on any background */
 selection {
-  background-color: ${selected_bg};
-  color: ${selected_fg};
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
-/* Entry / search selection — explicit to prevent libadwaita overriding colour */
 entry text selection,
 entry > text > selection,
 searchentry text selection,
 searchentry > text > selection,
 text selection {
-  background-color: ${selected_bg};
-  color: ${selected_fg};
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
 
-/* Selection-mode titlebar (Materia sets background to #8ab4f8) */
 .titlebar.selection-mode {
-  background-color: ${selected_bg};
-  color: ${selected_fg};
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
 }
-.titlebar.selection-mode button { color: ${selected_fg}; }
+.titlebar.selection-mode button { color: @theme_selected_fg_color; }
 
-/* Suggested-action — Materia hardcodes #8ab4f8 */
 button.suggested-action,
 .suggested-action > button {
-  background-color: ${accent_bg};
-  color: ${accent_fg};
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
 }
 
-/* Nautilus/headerbar controls — stop libadwaita/Materia blue-gray fallbacks */
+/* Headerbar controls — clean flat libadwaita style */
 headerbar,
 .titlebar,
 toolbarview > .top-bar,
@@ -2261,57 +2332,52 @@ window.nautilus-window .top-bar separator,
 window.nautilus-window .linked separator,
 window.nautilus-window pathbar separator,
 window.nautilus-window .path-bar-box separator {
-  background-color: alpha(${outline_variant}, 0.45) !important;
-  color: alpha(${outline_variant}, 0.45) !important;
+  background-color: alpha(@outline_variant_color, 0.45) !important;
+  color: alpha(@outline_variant_color, 0.45) !important;
   box-shadow: none !important;
 }
-headerbar button,
 headerbar button.flat,
 headerbar menubutton > button,
 headerbar splitbutton > button,
-.titlebar button,
 .titlebar button.flat,
 .titlebar menubutton > button,
 .titlebar splitbutton > button,
-toolbarview > .top-bar button,
+toolbarview > .top-bar button.flat,
 toolbarview > .top-bar menubutton > button,
 toolbarview > .top-bar splitbutton > button,
-window.nautilus-window headerbar button,
-window.nautilus-window .top-bar button {
-  background-color: ${container} !important;
+headerbar windowcontrols button,
+.titlebar windowcontrols button {
+  background-color: transparent !important;
   background-image: none !important;
-  border: 1.5px solid alpha(${outline_variant}, 0.75) !important;
-  border-radius: 8px !important;
-  color: ${on_surface} !important;
-  box-shadow: inset 0 1px 0 alpha(${on_surface}, 0.06),
-              0 1px 3px alpha(${outline_variant}, 0.18) !important;
+  border-color: transparent !important;
+  color: @on_surface !important;
+  box-shadow: none !important;
 }
-headerbar button:hover,
 headerbar button.flat:hover,
-.titlebar button:hover,
+headerbar menubutton > button:hover,
 .titlebar button.flat:hover,
-toolbarview > .top-bar button:hover,
-window.nautilus-window headerbar button:hover,
-window.nautilus-window .top-bar button:hover {
-  background-color: ${surface_bright} !important;
-  color: ${on_surface} !important;
+.titlebar menubutton > button:hover,
+toolbarview > .top-bar button.flat:hover,
+toolbarview > .top-bar menubutton > button:hover,
+headerbar windowcontrols button:hover,
+.titlebar windowcontrols button:hover {
+  background-color: alpha(@on_surface, 0.08) !important;
+  color: @on_surface !important;
 }
-headerbar button:active,
-headerbar button:checked,
-.titlebar button:active,
-.titlebar button:checked,
-toolbarview > .top-bar button:active,
-toolbarview > .top-bar button:checked,
-window.nautilus-window headerbar button:active,
-window.nautilus-window headerbar button:checked,
-window.nautilus-window .top-bar button:active,
-window.nautilus-window .top-bar button:checked {
-  background-color: ${primary_container} !important;
-  border-color: ${primary_container} !important;
-  color: ${on_primary_container} !important;
+headerbar button.flat:active,
+headerbar button.flat:checked,
+headerbar menubutton > button:active,
+headerbar menubutton > button:checked,
+.titlebar button.flat:active,
+.titlebar button.flat:checked,
+toolbarview > .top-bar button.flat:active,
+toolbarview > .top-bar button.flat:checked {
+  background-color: alpha(@primary_color, 0.18) !important;
+  border-color: transparent !important;
+  color: @on_surface !important;
 }
 
-/* Directory / location bar — blend with headerbar, soft border */
+/* Directory / location bar */
 .location-bar,
 .path-bar-box,
 .nautilus-path-bar,
@@ -2324,10 +2390,10 @@ window.nautilus-window .location-bar,
 window.nautilus-window .path-bar-box,
 window.nautilus-window .nautilus-path-bar,
 window.nautilus-window pathbar {
-  background-color: ${container} !important;
+  background-color: @surface_container !important;
   background-image: none !important;
-  border-color: alpha(${outline_variant}, 0.45) !important;
-  color: ${on_surface} !important;
+  border-color: alpha(@outline_variant_color, 0.45) !important;
+  color: @on_surface !important;
   box-shadow: none !important;
   outline: none !important;
 }
@@ -2354,12 +2420,12 @@ window.nautilus-window .top-bar entry.flat,
 window.nautilus-window .top-bar .linked > entry,
 window.nautilus-window .location-bar entry,
 window.nautilus-window .location-bar entry.flat {
-  background-color: ${container} !important;
+  background-color: @surface_container !important;
   background-image: none !important;
-  border: 1px solid alpha(${outline_variant}, 0.38) !important;
+  border: 1px solid alpha(@outline_variant_color, 0.38) !important;
   outline: none !important;
   outline-color: transparent !important;
-  color: ${on_surface} !important;
+  color: @on_surface !important;
   box-shadow: none !important;
 }
 .location-bar entry:focus-within,
@@ -2385,11 +2451,11 @@ window.nautilus-window .top-bar entry.flat:focus-within,
 window.nautilus-window .top-bar .linked > entry:focus-within,
 window.nautilus-window .location-bar entry:focus-within,
 window.nautilus-window .location-bar entry.flat:focus-within {
-  background-color: ${container} !important;
-  border: 1px solid ${primary_container} !important;
+  background-color: @surface_container !important;
+  border: 1px solid @primary_container_color !important;
   outline: none !important;
   outline-color: transparent !important;
-  box-shadow: 0 0 0 1px alpha(${primary}, 0.18) !important;
+  box-shadow: 0 0 0 1px alpha(@primary_color, 0.18) !important;
 }
 .location-bar entry > text,
 .path-bar-box entry > text,
@@ -2400,7 +2466,7 @@ toolbarview > .top-bar entry > text,
 window.nautilus-window headerbar entry > text,
 window.nautilus-window .top-bar entry > text,
 window.nautilus-window .location-bar entry > text {
-  color: ${on_surface} !important;
+  color: @on_surface !important;
 }
 .location-bar entry image,
 .path-bar-box entry image,
@@ -2411,7 +2477,7 @@ toolbarview > .top-bar entry image,
 window.nautilus-window headerbar entry image,
 window.nautilus-window .top-bar entry image,
 window.nautilus-window .location-bar entry image {
-  color: ${on_surface_variant} !important;
+  color: @on_surface_variant_color !important;
   -gtk-icon-shadow: none !important;
 }
 .location-bar,
@@ -2438,7 +2504,6 @@ window.nautilus-window .nautilus-path-bar * {
   -gtk-icon-shadow: none !important;
 }
 
-/* Path-bar breadcrumb buttons — flat, no hard outline */
 .path-bar-box .nautilus-path-bar button,
 .titlebar .path-bar button,
 pathbar.linked > button,
@@ -2447,82 +2512,272 @@ window.nautilus-window .nautilus-path-bar button {
   background-color: transparent;
   border-color: transparent;
   box-shadow: none;
-  color: ${on_surface};
+  color: @on_surface;
 }
 .path-bar-box .nautilus-path-bar button:hover,
 .titlebar .path-bar button:hover,
 pathbar.linked > button:hover,
 window.nautilus-window pathbar > button:hover,
 window.nautilus-window .nautilus-path-bar button:hover {
-  background-color: alpha(${on_surface}, 0.08);
+  background-color: alpha(@on_surface, 0.08);
 }
 .path-bar-box .nautilus-path-bar button:checked,
 .titlebar .path-bar button:checked,
 pathbar.linked > button:checked,
 window.nautilus-window pathbar > button:checked,
 window.nautilus-window .nautilus-path-bar button:checked {
-  background-color: alpha(${primary}, 0.18);
-  color: ${primary};
+  background-color: alpha(@primary_color, 0.18);
+  color: @primary_color;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- * SCROLL EDGE — replace near-black shade with warm background-tinted fade
- * libadwaita drives undershoot/overshoot via --shade-color (near-black).
- * Materia's overshoot uses rgba(138,180,248,0.24) (blue). Both replaced here.
+ * 35. SHOWTIME & MEDIA APPS (Loupe, Amberol, Decibels, Celluloid, Papers,
+ *     GNOME Text Editor)
  * ════════════════════════════════════════════════════════════════════════════ */
 
-/* Override libadwaita's --shade-color so undershoot shadows are warm */
-* { --shade-color: alpha(${outline_variant}, 0.3); }
+/* Showtime video HUD — transparent circular controls with crisp white icons */
+button.overlaid,
+button.highlighted,
+menubutton.overlaid > button,
+menubutton.highlighted > button,
+windowcontrols.overlaid > button,
+windowcontrols.overlaid > button > image {
+  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+  border-radius: 9999px;
+  color: #ffffff;
+}
+button.overlaid:hover,
+button.highlighted:hover,
+menubutton.overlaid > button:hover,
+menubutton.highlighted > button:hover,
+windowcontrols.overlaid > button:hover > image {
+  background-color: alpha(#ffffff, 0.16);
+  border-color: transparent;
+  box-shadow: none;
+}
+button.overlaid:active,
+button.highlighted:active,
+menubutton.overlaid > button:active,
+menubutton.highlighted > button:active,
+windowcontrols.overlaid > button:active > image {
+  background-color: alpha(#ffffff, 0.24);
+  border-color: transparent;
+  box-shadow: none;
+}
+image.overlaid,
+label.overlaid,
+spinner.overlaid,
+button.overlaid label,
+button.overlaid image,
+menubutton.overlaid image,
+menubutton.overlaid arrow,
+menubutton.overlaid label,
+windowcontrols.overlaid image {
+  color: #ffffff;
+}
 
-/* Overshoot indicators — transparent with subtle warm primary tint */
+/* Showtime resume / restart cards */
+#resume_button.overlaid,
+#restart_button.overlaid {
+  background-color: alpha(${dark_container_high}, 0.78);
+  border: 1px solid alpha(#ffffff, 0.16);
+  border-radius: 16px;
+  color: #ffffff;
+}
+#resume_button.overlaid:hover,
+#restart_button.overlaid:hover {
+  background-color: alpha(${dark_container_highest}, 0.90);
+}
+
+/* Showtime video seekbar — wallpaper-matched Material You accent */
+scale.overlaid trough {
+  background-color: alpha(#ffffff, 0.28);
+  min-height: 5px;
+}
+scale.overlaid trough > highlight,
+scale.overlaid trough > fill {
+  background-color: ${dark_primary};
+}
+scale.overlaid trough > slider {
+  background-color: ${dark_primary};
+  min-width: 16px;
+  min-height: 16px;
+  box-shadow: 0 1px 6px alpha(#000000, 0.45);
+}
+
+/* Showtime popovers & toggle groups */
+#video-page popover > contents {
+  color: ${dark_on_surface};
+}
+toggle-group button:checked,
+togglegroup button:checked {
+  background-color: @primary_container_color;
+  color: @on_primary_container_color;
+  border-color: transparent;
+}
+
+/* Floating OSD controls & toasts (Loupe, Celluloid, Papers, Showtime) */
+box.osd,
+toolbar.osd {
+  border-radius: 14px;
+}
+toast,
+.osd.circular,
+.osd.pill {
+  background-color: alpha(${dark_container_high}, 0.88);
+  color: ${dark_on_surface};
+  border: 1px solid alpha(${dark_outline_variant}, 0.45);
+  border-radius: 9999px;
+}
+.osd button,
+toast button {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: ${dark_on_surface};
+}
+.osd button:hover,
+toast button:hover {
+  background-color: alpha(${dark_on_surface}, 0.12);
+}
+
+/* Celluloid unified image & video viewer — Material You floating HUD */
+celluloid-video-area {
+  background-color: ${dark_bg};
+}
+headerbar.floating-header {
+  background: alpha(${dark_container_high}, 0.84);
+  background-color: alpha(${dark_container_high}, 0.84);
+  color: ${dark_on_surface};
+  border: 1px solid alpha(${dark_outline_variant}, 0.42);
+  border-radius: 9999px;
+  box-shadow: 0 4px 16px alpha(#000000, 0.35);
+}
+headerbar.floating-header windowtitle title,
+headerbar.floating-header windowtitle subtitle,
+headerbar.floating-header button,
+headerbar.floating-header menubutton > button {
+  color: ${dark_on_surface};
+}
+.control-box.osd.undocked {
+  background: alpha(${dark_container_high}, 0.88);
+  background-color: alpha(${dark_container_high}, 0.88);
+  color: ${dark_on_surface};
+  border: 1px solid alpha(${dark_outline_variant}, 0.42);
+  border-radius: 18px;
+  padding: 4px 8px;
+  box-shadow: 0 6px 20px alpha(#000000, 0.40);
+}
+.control-box.osd.docked {
+  background-color: ${dark_container};
+  color: ${dark_on_surface};
+  border-top: 1px solid alpha(${dark_outline_variant}, 0.35);
+}
+.control-box.osd button {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: ${dark_on_surface};
+  border-radius: 9999px;
+}
+.control-box.osd button:hover {
+  background-color: alpha(${dark_on_surface}, 0.12);
+}
+celluloid-seek-bar scale trough {
+  background-color: alpha(${dark_on_surface}, 0.24);
+  border-radius: 9999px;
+  min-height: 5px;
+}
+celluloid-seek-bar scale trough > highlight {
+  background-color: ${dark_primary};
+  border-radius: 9999px;
+}
+celluloid-seek-bar scale trough > slider {
+  background-color: ${dark_on_surface};
+  border: 2px solid ${dark_primary};
+  border-radius: 9999px;
+  min-width: 14px;
+  min-height: 14px;
+}
+
+/* Amberol — keep sliderless volume bar thumb hidden */
+.main-window volume > scale trough > slider {
+  opacity: 0;
+  min-width: 0;
+  min-height: 0;
+  box-shadow: none;
+}
+
+/* GNOME Text Editor — preserve theme selector swatches */
+window.org-gnome-TextEditor themeselector checkbutton.light {
+  background-color: #ffffff;
+}
+window.org-gnome-TextEditor themeselector checkbutton.dark {
+  background-color: #202020;
+}
+window.org-gnome-TextEditor themeselector checkbutton radio {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+ * SCROLL EDGE
+ * ════════════════════════════════════════════════════════════════════════════ */
+
+* { --shade-color: alpha(@outline_variant_color, 0.3); }
+
 overshoot.top,
 scrolledwindow > overshoot.top {
   background-color: transparent;
-  background-image: radial-gradient(farthest-side at top, alpha(${primary}, 0.12) 0%, transparent 100%);
+  background-image: radial-gradient(farthest-side at top, alpha(@primary_color, 0.12) 0%, transparent 100%);
   box-shadow: none;
 }
 overshoot.bottom,
 scrolledwindow > overshoot.bottom {
   background-color: transparent;
-  background-image: radial-gradient(farthest-side at bottom, alpha(${primary}, 0.12) 0%, transparent 100%);
+  background-image: radial-gradient(farthest-side at bottom, alpha(@primary_color, 0.12) 0%, transparent 100%);
   box-shadow: none;
 }
 overshoot.left,
 scrolledwindow > overshoot.left {
   background-color: transparent;
-  background-image: radial-gradient(farthest-side at left, alpha(${primary}, 0.12) 0%, transparent 100%);
+  background-image: radial-gradient(farthest-side at left, alpha(@primary_color, 0.12) 0%, transparent 100%);
   box-shadow: none;
 }
 overshoot.right,
 scrolledwindow > overshoot.right {
   background-color: transparent;
-  background-image: radial-gradient(farthest-side at right, alpha(${primary}, 0.12) 0%, transparent 100%);
+  background-image: radial-gradient(farthest-side at right, alpha(@primary_color, 0.12) 0%, transparent 100%);
   box-shadow: none;
 }
 
-/* Undershoot shadows — warm fade instead of near-black */
 undershoot.top,
 scrolledwindow > undershoot.top {
   background-color: transparent;
-  background-image: linear-gradient(to bottom, alpha(${outline_variant}, 0.2), transparent);
+  background-image: linear-gradient(to bottom, alpha(@outline_variant_color, 0.2), transparent);
   box-shadow: none;
 }
 undershoot.bottom,
 scrolledwindow > undershoot.bottom {
   background-color: transparent;
-  background-image: linear-gradient(to top, alpha(${outline_variant}, 0.2), transparent);
+  background-image: linear-gradient(to top, alpha(@outline_variant_color, 0.2), transparent);
   box-shadow: none;
 }
 undershoot.left,
 scrolledwindow > undershoot.left {
   background-color: transparent;
-  background-image: linear-gradient(to right, alpha(${outline_variant}, 0.2), transparent);
+  background-image: linear-gradient(to right, alpha(@outline_variant_color, 0.2), transparent);
   box-shadow: none;
 }
 undershoot.right,
 scrolledwindow > undershoot.right {
   background-color: transparent;
-  background-image: linear-gradient(to left, alpha(${outline_variant}, 0.2), transparent);
+  background-image: linear-gradient(to left, alpha(@outline_variant_color, 0.2), transparent);
   box-shadow: none;
 }
 
@@ -2584,6 +2839,63 @@ menuitem {
   padding: 2px 6px;
   margin: 1px 2px;
   border-radius: 6px;
+}
+
+popover > contents {
+  border-radius: 0;
+}
+
+notebook > stack,
+frame,
+.card {
+  border-radius: 8px;
+}
+
+/* Motion */
+button,
+modelbutton,
+menubutton > button,
+splitbutton > button {
+  transition: background-color 120ms cubic-bezier(0.4, 0, 0.2, 1),
+              box-shadow       120ms cubic-bezier(0.4, 0, 0.2, 1),
+              color            120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+entry,
+spinbutton {
+  transition: border-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+              box-shadow   150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+CSS
+)
+
+# ── GTK4-safe geometry CSS (preserves libadwaita pill/circular/HUD buttons) ──
+gtk4_geometry_css=$(cat <<'CSS'
+window.csd,
+window.csd.background,
+dialog.background,
+messagedialog.background {
+  border-radius: 12px;
+}
+
+headerbar,
+.titlebar {
+  min-height: 40px;
+}
+
+list row,
+listview row,
+columnview row,
+sidebar row,
+navigation-sidebar row {
+  margin: 1px 4px;
+  border-radius: 8px;
+}
+
+menu,
+.menu {
+  padding: 4px;
+  border-radius: 10px;
 }
 
 popover > contents {
@@ -2724,16 +3036,16 @@ dialog {
 
 /* GTK3 containers don't inherit background — set them explicitly so nothing
  * falls through to the theme's default grey. Specific widgets override below. */
-window > box,
-window > grid,
-window > stack,
-window > paned,
-window > box > box,
-window > box > grid,
-window > box > stack,
-window > box > paned,
-window > box > box > box,
-window > box > box > paned {
+window:not(.lunar):not(.lunar-dialog) > box,
+window:not(.lunar):not(.lunar-dialog) > grid,
+window:not(.lunar):not(.lunar-dialog) > stack,
+window:not(.lunar):not(.lunar-dialog) > paned,
+window:not(.lunar):not(.lunar-dialog) > box > box,
+window:not(.lunar):not(.lunar-dialog) > box > grid,
+window:not(.lunar):not(.lunar-dialog) > box > stack,
+window:not(.lunar):not(.lunar-dialog) > box > paned,
+window:not(.lunar):not(.lunar-dialog) > box > box > box,
+window:not(.lunar):not(.lunar-dialog) > box > box > paned {
   background-color: ${bg};
   color: ${on_surface};
 }
@@ -3424,7 +3736,7 @@ GTK3CSS
 } > "$gtk3_dir/quickshell/colors.css"
 printf '%s\n' "$colors_css"      > "$gtk4_dir/quickshell/colors.css"
 printf '%s\n' "$geometry_css" > "$gtk3_dir/quickshell/geometry.css"
-printf '%s\n' "$geometry_css" > "$gtk4_dir/quickshell/geometry.css"
+printf '%s\n' "$gtk4_geometry_css" > "$gtk4_dir/quickshell/geometry.css"
 
 # ── GTK3 entry point ──────────────────────────────────────────────────────────
 entry_css='/* Generated by Quickshell GTK bridge. */\n@import url("quickshell/colors.css");\n@import url("quickshell/geometry.css");'
@@ -3469,6 +3781,19 @@ _write_materialyou_theme() {
     for component in cinnamon gnome-shell gtk-2.0 gtk-3.0 gtk-4.0 metacity-1 plank unity xfwm4; do
       copy_whitesur_component "$component"
     done
+  fi
+
+  if [ -f "$materialyou_dir/gtk-4.0/gtk.gresource" ]; then
+    python3 "$SCRIPT_DIR/patch_gtk4_gresource.py" \
+      "$whitesur_theme_dir/gtk-4.0/gtk.gresource" \
+      "$materialyou_dir/gtk-4.0/gtk.gresource" \
+      "$STATE_DIR/user/generated/gresource-cache" || true
+  fi
+  if [ -f "$HOME/.themes/WhiteSur-Dark-matcolor/gtk-4.0/gtk.gresource" ]; then
+    python3 "$SCRIPT_DIR/patch_gtk4_gresource.py" \
+      "$HOME/.themes/WhiteSur-Dark-matcolor/gtk-4.0/gtk.gresource" \
+      "$HOME/.themes/WhiteSur-Dark-matcolor/gtk-4.0/gtk.gresource" \
+      "$STATE_DIR/user/generated/gresource-cache" || true
   fi
 
   cat > "$materialyou_dir/index.theme" << 'ITHEME'
@@ -3518,13 +3843,13 @@ ITHEME
     printf '@import url("resource:///org/gnome/theme/gtk.css");\n\n'
     printf '/* Material You overrides — generated by applygtk.sh */\n\n'
     printf '%s\n' "$colors_css"   | sed 's/ !important//g'
-    printf '\n%s\n' "$geometry_css" | sed 's/ !important//g'
+    printf '\n%s\n' "$gtk4_geometry_css" | sed 's/ !important//g'
   } > "$materialyou_dir/gtk-4.0/gtk.css"
   {
     printf '@import url("resource:///org/gnome/theme/gtk-dark.css");\n\n'
     printf '/* Material You dark overrides — generated by applygtk.sh */\n\n'
     printf '%s\n' "$colors_css"   | sed 's/ !important//g'
-    printf '\n%s\n' "$geometry_css" | sed 's/ !important//g'
+    printf '\n%s\n' "$gtk4_geometry_css" | sed 's/ !important//g'
   } > "$materialyou_dir/gtk-4.0/gtk-dark.css"
 }
 
@@ -3540,7 +3865,7 @@ write_gtk4_useronly() {
   # beats application CSS priority 600, so !important is not needed and causes
   # parse errors that silently drop the entire declaration).
   printf '%s\n' "$colors_css"   | sed 's/ !important//g' >> "$tmp_target"
-  printf '\n%s\n' "$geometry_css" | sed 's/ !important//g' >> "$tmp_target"
+  printf '\n%s\n' "$gtk4_geometry_css" | sed 's/ !important//g' >> "$tmp_target"
   # Chromium/Brave separator fixes — must live in user CSS (priority 800) to outrank
   # theme CSS (priority 200) regardless of specificity.
   #
@@ -3683,14 +4008,16 @@ apply_qtct() {
   local a_btn=$(argb  "$container_high")      # Button bg
   local a_lgt=$(argb  "$surface_bright")      # Light (lighter than button)
   local a_mlt=$(argb  "$container_highest")   # Midlight
-  local a_drk=$(argb  "$surface_lowest")      # Dark (darker than button)
+  local dark_role="$surface_lowest"
+  [ "$darkmode" = "true" ] || dark_role="$outline_variant"
+  local a_drk=$(argb  "$dark_role")           # Dark (darker than button; never white in light mode)
   local a_mid=$(argb  "$container_low")       # Mid
   local a_txt=$(argb  "$on_surface")          # Text (in views)
   local a_brt=$(argb  "#ffffff")              # BrightText (high-contrast white)
-  local a_btt=$(argb  "$on_surface_variant")  # ButtonText
+  local a_btt=$(argb  "$on_surface")          # ButtonText (full-contrast foreground)
   local a_bas=$(argb  "$surface")             # Base (view bg)
   local a_win=$(argb  "$container")           # Window bg
-  local a_shd=$(argb  "$container_lowest")    # Shadow
+  local a_shd=$(argb  "#000000")              # Shadow (always black, never white)
   local a_hl=$(argb   "$selected_bg")         # Highlight (tonal in dark mode)
   local a_hlt=$(argb  "$selected_fg")         # HighlightedText
   local a_lnk=$(argb  "$primary")             # Link
@@ -3971,9 +4298,10 @@ sync_gtk_settings() {
   # applications inherit the system mode through settings.ini/GSettings.
   local gtk_env_file="$XDG_CONFIG_HOME/environment.d/90-gtk-theme.conf"
   rm -f -- "$gtk_env_file"
-  # An empty value also masks a value retained by a running user manager from
-  # an earlier environment.d generation. GTK treats it as no override.
-  systemctl --user set-environment GTK_THEME= 2>/dev/null || true
+  # GTK_THEME="" causes GTK4/libadwaita to re-parse ~/.themes/MaterialYou/gtk-4.0/gtk.css
+  # without loading its GResource, emitting a Failed to import warning. Unset it completely.
+  unset GTK_THEME
+  systemctl --user unset-environment GTK_THEME 2>/dev/null || true
 }
 
 sync_gtk_settings

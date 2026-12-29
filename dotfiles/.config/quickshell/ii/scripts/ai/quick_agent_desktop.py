@@ -94,11 +94,12 @@ APP_SPECS: dict[str, dict[str, Any]] = {
         "launch": ["antigravity"],
     },
     "file_explorer": {
-        "label": "Dolphin",
-        "class_regex": r"^(org\.kde\.dolphin|dolphin|org\.gnome\.Nautilus|nautilus|thunar|nemo|pcmanfm-qt)$",
-        "classes": {"org.kde.dolphin", "dolphin", "org.gnome.nautilus", "nautilus", "thunar", "nemo", "pcmanfm-qt"},
+        "label": "Lunar",
+        "class_regex": r"^(lunar|org\.kde\.dolphin|dolphin|org\.gnome\.Nautilus|nautilus|thunar|nemo|pcmanfm-qt)$",
+        "classes": {"lunar", "org.kde.dolphin", "dolphin", "org.gnome.nautilus", "nautilus", "thunar", "nemo", "pcmanfm-qt"},
         "launch": [
-            str(LAUNCH_FIRST),
+            str(Path.home() / ".config/hypr/hyprland/scripts/launch_file_manager.sh"),
+            "lunar",
             "dolphin",
             "org.kde.dolphin",
             "nautilus --new-window",

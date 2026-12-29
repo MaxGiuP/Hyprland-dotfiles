@@ -5,6 +5,7 @@ hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 
 -- Applications
 hl.env("XDG_DATA_DIRS", "/usr/local/share:/usr/share:/var/lib/flatpak/exports/share:" .. h.expand("$HOME/.local/share/flatpak/exports/share"))
+hl.env("XDG_MENU_PREFIX", "arch-")
 
 -- Themes
 hl.env("QT_QPA_PLATFORM", "wayland")

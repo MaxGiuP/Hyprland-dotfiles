@@ -1,0 +1,662 @@
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::SystemTime;
+
+use gtk::gio;
+use gtk::glib;
+use gtk::prelude::*;
+
+use crate::model::{self, file_name, parent};
+
+#[derive(Clone, Debug)]
+pub struct Cfg {
+    pub glass: f64,
+    pub hidden: bool,
+    pub link: bool,
+    pub details: bool,
+    pub terminal: bool,
+    pub views: Vec<(String, String)>,
+    pub zoom: [f64; 3],
+    pub collapsed: Vec<String>,
+    /// Programs (executable names) whose file dialogs Lunar answers; the rest get the GTK dialog.
+    pub picker_apps: Vec<String>,
+    /// Where the last pick happened.
+    pub pick_dir: Option<String>,
+}
+
+pub const PICKER_APPS: [&str; 6] = ["brave", "chrome", "chromium", "code", "antigravity", "antigravity-ide"];
+
+impl Default for Cfg {
+    fn default() -> Self {
+        Cfg {
+            glass: 0.94,
+            hidden: false,
+            link: true,
+            details: true,
+            terminal: false,
+            views: vec![],
+            zoom: [1.0, 1.0, 1.0],
+            collapsed: vec![],
+            picker_apps: PICKER_APPS.iter().map(|s| s.to_string()).collect(),
+            pick_dir: None,
+        }
+    }
+}
+
+thread_local! {
+    static CFG: RefCell<Cfg> = RefCell::new(load_cfg());
+}
+
+fn cfg_path() -> PathBuf {
+    glib::user_config_dir().join("lunar.json")
+}
+
+fn load_cfg() -> Cfg {
+    let mut c = Cfg::default();
+    let Ok(s) = fs::read_to_string(cfg_path()) else { return c };
+    let Ok(serde_json::Value::Object(d)) = serde_json::from_str::<serde_json::Value>(&s) else { return c };
+    if let Some(v) = d.get("glass").and_then(|v| v.as_f64()) {
+        c.glass = v;
+    }
+    for (k, slot) in [("hidden", &mut c.hidden), ("link", &mut c.link), ("details", &mut c.details), ("terminal", &mut c.terminal)] {
+        if let Some(v) = d.get(k).and_then(|v| v.as_bool()) {
+            *slot = v;
+        }
+    }
+    if let Some(serde_json::Value::Object(v)) = d.get("views") {
+        c.views = v.iter().filter_map(|(k, m)| m.as_str().map(|m| (k.clone(), m.to_string()))).collect();
+    }
+    match d.get("zoom") {
+        Some(serde_json::Value::Object(z)) => {
+            for (i, (k, lo, hi)) in [("details", 0.70, 2.00), ("icons", 0.50, 2.50), ("media", 0.45, 2.50)].into_iter().enumerate() {
+                if let Some(v) = z.get(k).and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                    c.zoom[i] = v.clamp(lo, hi);
+                }
+            }
+        }
+        Some(v) => {
+            if let Some(z) = v.as_f64().filter(|v| v.is_finite()) {
+                c.zoom = [z.clamp(0.70, 2.00), z.clamp(0.50, 2.50), z.clamp(0.45, 2.50)];
+            }
+        }
+        None => {}
+    }
+    if let Some(serde_json::Value::Array(v)) = d.get("collapsed") {
+        c.collapsed = v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    }
+    if let Some(serde_json::Value::Array(v)) = d.get("picker_apps") {
+        c.picker_apps = v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    }
+    c.pick_dir = d.get("pick_dir").and_then(|v| v.as_str()).map(str::to_string);
+    c
+}
+
+pub fn cfg() -> Cfg {
+    CFG.with(|c| c.borrow().clone())
+}
+
+pub fn cfg_get<R>(f: impl FnOnce(&Cfg) -> R) -> R {
+    CFG.with(|c| f(&c.borrow()))
+}
+
+pub fn cfg_set_mem(f: impl FnOnce(&mut Cfg)) {
+    CFG.with(|c| f(&mut c.borrow_mut()));
+}
+
+pub fn cfg_save() {
+    let c = cfg();
+    let mut views = serde_json::Map::new();
+    for (k, v) in &c.views {
+        views.insert(k.clone(), v.clone().into());
+    }
+    let mut zoom = serde_json::Map::new();
+    zoom.insert("details".into(), c.zoom[0].into());
+    zoom.insert("icons".into(), c.zoom[1].into());
+    zoom.insert("media".into(), c.zoom[2].into());
+    let mut d = serde_json::Map::new();
+    d.insert("glass".into(), c.glass.into());
+    d.insert("hidden".into(), c.hidden.into());
+    d.insert("link".into(), c.link.into());
+    d.insert("details".into(), c.details.into());
+    d.insert("terminal".into(), c.terminal.into());
+    d.insert("views".into(), views.into());
+    d.insert("zoom".into(), zoom.into());
+    d.insert("collapsed".into(), c.collapsed.clone().into());
+    d.insert("picker_apps".into(), c.picker_apps.clone().into());
+    if let Some(p) = &c.pick_dir {
+        d.insert("pick_dir".into(), p.clone().into());
+    }
+    if std::env::var_os("LUNAR_SNAPSHOT").is_some_and(|v| !v.is_empty()) {
+        return;
+    }
+    if let Ok(s) = serde_json::to_string_pretty(&serde_json::Value::Object(d)) {
+        let (path, tmp) = (cfg_path(), cfg_path().with_extension("json.tmp"));
+        if fs::write(&tmp, s).is_ok() && fs::rename(&tmp, &path).is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+}
+
+pub fn cfg_set(f: impl FnOnce(&mut Cfg)) {
+    cfg_set_mem(f);
+    cfg_save();
+}
+
+pub fn quote(p: &str) -> String {
+    glib::shell_quote(p).to_string_lossy().into_owned()
+}
+
+pub fn quote_path(p: &Path) -> String {
+    quote(&p.to_string_lossy())
+}
+
+pub fn spawn(argv: &[String], cwd: Option<&Path>) -> std::io::Result<()> {
+    let (exe, rest) = argv.split_first().ok_or_else(|| std::io::Error::other("nothing to run"))?;
+    let mut c = Command::new(exe);
+    c.args(rest).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(d) = cwd {
+        c.current_dir(d);
+    }
+    use std::os::unix::process::CommandExt;
+    unsafe {
+        c.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut ch = c.spawn()?;
+    std::thread::spawn(move || {
+        let _ = ch.wait();
+    });
+    Ok(())
+}
+
+const WEB_TYPES: &[&str] = &["text/html", "application/xhtml+xml", "application/x-mswinurl", "text/x-uri"];
+const OFFICE_HINTS: &[&str] = &["officedocument", "opendocument", "msword", "ms-excel", "ms-powerpoint", "rtf", "text/csv", "spreadsheet"];
+
+thread_local! {
+    static EXPLICIT: RefCell<(Vec<Option<SystemTime>>, HashMap<String, Vec<String>>)> = RefCell::new((vec![], HashMap::new()));
+}
+
+fn explicit_defaults(mime: &str) -> Vec<String> {
+    let cfgd = glib::user_config_dir();
+    let desk = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().split(':').next().unwrap_or("").to_lowercase();
+    let mut files = vec![];
+    if !desk.is_empty() {
+        files.push(cfgd.join(format!("{desk}-mimeapps.list")));
+    }
+    files.push(cfgd.join("mimeapps.list"));
+    files.push(glib::user_data_dir().join("applications").join("mimeapps.list"));
+    let stamp: Vec<Option<SystemTime>> = files.iter().map(|f| fs::metadata(f).and_then(|m| m.modified()).ok()).collect();
+    EXPLICIT.with(|e| {
+        let mut e = e.borrow_mut();
+        if e.0 != stamp {
+            let mut out: HashMap<String, Vec<String>> = HashMap::new();
+            for f in files.iter().rev() {
+                let Ok(s) = fs::read_to_string(f) else { continue };
+                let mut section = "";
+                for ln in s.lines() {
+                    let ln = ln.trim();
+                    if ln.starts_with('[') {
+                        section = ln;
+                    } else if section == "[Default Applications]" {
+                        if let Some((k, v)) = ln.split_once('=') {
+                            out.insert(k.trim().to_string(), v.split(';').filter(|a| !a.is_empty()).map(str::to_string).collect());
+                        }
+                    }
+                }
+            }
+            *e = (stamp, out);
+        }
+        e.1.get(mime).cloned().unwrap_or_default()
+    })
+}
+
+pub fn app_meta(app: &gio::AppInfo) -> (String, bool) {
+    match app.downcast_ref::<gio::DesktopAppInfo>() {
+        Some(d) => (d.categories().map(|s| s.to_string()).unwrap_or_default(), d.boolean("Terminal")),
+        None => (String::new(), false),
+    }
+}
+
+pub fn is_web_mime(mime: &str) -> bool {
+    WEB_TYPES.contains(&mime)
+}
+
+pub fn ranked_apps(mime: &str) -> Vec<gio::AppInfo> {
+    let mut seen = std::collections::HashSet::new();
+    let mut seen_apps = std::collections::HashSet::new();
+    let mut apps: Vec<gio::AppInfo> = vec![];
+    let all = gio::AppInfo::default_for_type(mime, false)
+        .into_iter()
+        .chain(gio::AppInfo::recommended_for_type(mime))
+        .chain(gio::AppInfo::all_for_type(mime));
+    for a in all {
+        let id = a.id().map(|s| s.to_string()).unwrap_or_default();
+        let key = (a.display_name().to_lowercase(), a.executable());
+        if seen.insert(id) && seen_apps.insert(key) {
+            apps.push(a);
+        }
+    }
+    let explicit = explicit_defaults(mime);
+    let textish = gio::content_type_is_a(mime, "text/plain");
+    let office = OFFICE_HINTS.iter().any(|h| mime.contains(h));
+    let mut scored: Vec<(f64, gio::AppInfo)> = apps
+        .into_iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let (cats, term) = app_meta(&a);
+            let aid = a.id().map(|s| s.to_string()).unwrap_or_default();
+            let mut s = -(i as f64) * 0.01;
+            if cats.contains("WebBrowser") && !is_web_mime(mime) {
+                s -= 100.0;
+            }
+            if explicit.contains(&aid) {
+                s += 50.0;
+            }
+            if textish && cats.contains("TextEditor") {
+                s += 6.0;
+            }
+            if aid.starts_with("libreoffice") {
+                s += if office { 4.0 } else { -8.0 };
+            }
+            if cats.contains("Viewer") {
+                s += 3.0;
+            }
+            if term {
+                s -= 3.0;
+            }
+            (s, a)
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    scored.into_iter().map(|(_, a)| a).collect()
+}
+
+pub fn open_with_apps(mime: &str, max_extra: usize) -> Vec<gio::AppInfo> {
+    let mut apps = ranked_apps(mime);
+    if !is_web_mime(mime) && mime != "application/pdf" {
+        let has_non_browser = apps.iter().any(|a| !app_meta(a).0.contains("WebBrowser"));
+        if has_non_browser {
+            apps.retain(|a| !app_meta(a).0.contains("WebBrowser"));
+        }
+    }
+    apps.truncate(1 + max_extra);
+    apps
+}
+
+pub fn best_app_id(mime: &str) -> Option<String> {
+    ranked_apps(mime).first().and_then(|a| a.id()).map(|s| s.to_string())
+}
+
+#[derive(Clone, Debug)]
+pub struct Action {
+    pub name: String,
+    pub icon: String,
+    pub command: String,
+    pub patterns: Vec<String>,
+    pub types: Vec<&'static str>,
+    pub case: bool,
+    pub range: (usize, usize),
+    pub submenu: String,
+}
+
+const UCA_TYPES: &[&str] = &["directories", "audio-files", "image-files", "text-files", "video-files", "other-files"];
+
+fn uca_path() -> PathBuf {
+    glib::user_config_dir().join("lunar").join("actions.xml")
+}
+
+pub fn import_legacy_actions() {
+    let legacy = glib::user_config_dir().join("Thunar").join("uca.xml");
+    let p = uca_path();
+    if p.exists() || !legacy.exists() {
+        return;
+    }
+    let _ = fs::create_dir_all(parent(&p));
+    let _ = fs::copy(legacy, p);
+}
+
+thread_local! {
+    static UCA: RefCell<(Option<SystemTime>, Vec<Action>)> = RefCell::new((None, vec![]));
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+fn tag_text(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}");
+    let mut from = 0;
+    while let Some(i) = block[from..].find(&open) {
+        let i = from + i;
+        let after = &block[i + open.len()..];
+        let c = after.chars().next()?;
+        if c == '>' {
+            let body = &after[1..];
+            let end = body.find(&format!("</{tag}>"))?;
+            return Some(unescape(body[..end].trim()));
+        }
+        if c == '/' || c.is_whitespace() {
+            let close = after.find('>')?;
+            if after[..close].trim_end().ends_with('/') {
+                return Some(String::new());
+            }
+            let body = &after[close + 1..];
+            let end = body.find(&format!("</{tag}>"))?;
+            return Some(unescape(body[..end].trim()));
+        }
+        from = i + open.len();
+    }
+    None
+}
+
+pub fn uca_actions() -> Vec<Action> {
+    let p = uca_path();
+    let Ok(m) = fs::metadata(&p).and_then(|m| m.modified()) else { return vec![] };
+    UCA.with(|u| {
+        let mut u = u.borrow_mut();
+        if u.0 == Some(m) {
+            return u.1.clone();
+        }
+        let Ok(xml) = fs::read_to_string(&p) else { return vec![] };
+        let mut acts = vec![];
+        for block in xml.split("<action>").skip(1) {
+            let block = block.split("</action>").next().unwrap_or("");
+            let rng = tag_text(block, "range").unwrap_or_default();
+            let (mut lo, mut hi) = (1usize, usize::MAX);
+            if !rng.is_empty() {
+                let parts: Vec<&str> = rng.split('-').collect();
+                let num = |s: &str, d: usize| if s.is_empty() || s == "*" { Some(d) } else { s.parse().ok() };
+                match (num(parts[0], 1), parts.get(1).map(|p| num(p, usize::MAX))) {
+                    (Some(a), Some(Some(b))) => (lo, hi) = (a, b),
+                    (Some(a), None) => (lo, hi) = (a, a),
+                    _ => {}
+                }
+            }
+            acts.push(Action {
+                name: tag_text(block, "name").filter(|s| !s.is_empty()).unwrap_or_else(|| "Action".into()),
+                icon: tag_text(block, "icon").unwrap_or_default(),
+                command: tag_text(block, "command").unwrap_or_default(),
+                patterns: tag_text(block, "patterns")
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "*".into())
+                    .split(';')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+                types: UCA_TYPES.iter().copied().filter(|t| tag_text(block, t).is_some()).collect(),
+                case: tag_text(block, "match-case").is_some(),
+                range: (lo, hi),
+                submenu: tag_text(block, "submenu").unwrap_or_default(),
+            });
+        }
+        *u = (Some(m), acts.clone());
+        acts
+    })
+}
+
+fn uca_type(path: &Path, is_dir: bool) -> &'static str {
+    if is_dir {
+        return "directories";
+    }
+    let m = model::mime_of(path, false);
+    if m.starts_with("audio/") {
+        "audio-files"
+    } else if m.starts_with("image/") {
+        "image-files"
+    } else if m.starts_with("video/") {
+        "video-files"
+    } else if gio::content_type_is_a(&m, "text/plain") {
+        "text-files"
+    } else {
+        "other-files"
+    }
+}
+
+pub fn fnmatch(name: &str, pat: &str) -> bool {
+    fn go(n: &[char], p: &[char]) -> bool {
+        match p.first() {
+            None => n.is_empty(),
+            Some('*') => (0..=n.len()).any(|i| go(&n[i..], &p[1..])),
+            Some('?') => !n.is_empty() && go(&n[1..], &p[1..]),
+            Some('[') => {
+                let Some(end) = p.iter().skip(2).position(|&c| c == ']').map(|i| i + 2) else {
+                    return n.first() == Some(&'[') && go(&n[1..], &p[1..]);
+                };
+                let Some(&c) = n.first() else { return false };
+                let mut set = &p[1..end];
+                let neg = matches!(set.first(), Some('!') | Some('^'));
+                if neg {
+                    set = &set[1..];
+                }
+                let mut hit = false;
+                let mut i = 0;
+                while i < set.len() {
+                    if i + 2 < set.len() && set[i + 1] == '-' {
+                        hit |= set[i] <= c && c <= set[i + 2];
+                        i += 3;
+                    } else {
+                        hit |= set[i] == c;
+                        i += 1;
+                    }
+                }
+                hit != neg && go(&n[1..], &p[end + 1..])
+            }
+            Some(&c) => n.first() == Some(&c) && go(&n[1..], &p[1..]),
+        }
+    }
+    go(&name.chars().collect::<Vec<_>>(), &pat.chars().collect::<Vec<_>>())
+}
+
+pub fn uca_match(files: &[(PathBuf, bool)]) -> Vec<Action> {
+    let n = files.len();
+    uca_actions()
+        .into_iter()
+        .filter(|a| {
+            !files.is_empty()
+                && a.range.0 <= n
+                && n <= a.range.1
+                && files.iter().all(|(p, d)| {
+                    a.types.contains(&uca_type(p, *d)) && {
+                        let name = file_name(p);
+                        if a.case {
+                            a.patterns.iter().any(|pt| fnmatch(&name, pt))
+                        } else {
+                            let ln = name.to_lowercase();
+                            a.patterns.iter().any(|pt| fnmatch(&ln, &pt.to_lowercase()))
+                        }
+                    }
+                })
+        })
+        .collect()
+}
+
+pub fn uca_expand(cmd: &str, paths: &[PathBuf]) -> String {
+    let q = |p: &Path| quote_path(p);
+    let all = |f: &dyn Fn(&Path) -> String| paths.iter().map(|p| f(p)).collect::<Vec<_>>().join(" ");
+    let mut out = String::new();
+    let mut it = cmd.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '%' {
+            if let Some(&n) = it.peek() {
+                it.next();
+                let first = paths.first();
+                out.push_str(&match n {
+                    'f' => first.map(|p| q(p)).unwrap_or_default(),
+                    'F' => all(&|p| q(p)),
+                    'u' => first.map(|p| quote(&model::uri(p))).unwrap_or_default(),
+                    'U' => all(&|p| quote(&model::uri(p))),
+                    'd' => first.map(|p| q(&parent(p))).unwrap_or_default(),
+                    'D' => all(&|p| q(&parent(p))),
+                    'n' => first.map(|p| quote(&file_name(p))).unwrap_or_default(),
+                    'N' => all(&|p| quote(&file_name(p))),
+                    '%' => "%".into(),
+                    _ => String::new(),
+                });
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+pub fn sendto_apps() -> Vec<gio::DesktopAppInfo> {
+    let dir = glib::user_data_dir().join("lunar").join("sendto");
+    let Ok(rd) = fs::read_dir(&dir) else { return vec![] };
+    let mut names: Vec<PathBuf> = rd.flatten().map(|d| d.path()).filter(|p| p.extension().is_some_and(|e| e == "desktop")).collect();
+    names.sort();
+    names.into_iter().filter_map(|p| gio::DesktopAppInfo::from_filename(p)).filter(|a| !a.is_hidden()).collect()
+}
+
+#[derive(Clone)]
+pub struct Cloud {
+    pub name: String,
+    pub app: gio::AppInfo,
+    pub wmclass: Option<String>,
+}
+
+pub fn cloud_apps() -> Vec<Cloud> {
+    static RX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let rx = RX.get_or_init(|| regex::Regex::new(r"(?i)google drive|google photos|youtube music|google docs|google sheets|google slides|documenti|whatsapp|nextcloud|dropbox|onedrive|\bmega\b|proton drive|icloud").unwrap());
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<Cloud> = gio::AppInfo::all()
+        .into_iter()
+        .filter_map(|a| {
+            let n = a.display_name().to_string();
+            if !rx.is_match(&n) || !a.should_show() || !seen.insert(n.clone()) {
+                return None;
+            }
+            let wmclass = a.downcast_ref::<gio::DesktopAppInfo>().and_then(|d| d.startup_wm_class()).map(|s| s.to_string());
+            Some(Cloud { name: n, app: a, wmclass })
+        })
+        .collect();
+    out.sort_by_key(|c| c.name.to_lowercase());
+    out
+}
+
+#[derive(Clone, PartialEq)]
+pub struct NetMount {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+pub fn network_mounts() -> Vec<NetMount> {
+    gio::VolumeMonitor::get()
+        .mounts()
+        .into_iter()
+        .filter_map(|m| {
+            let root = m.root();
+            let scheme = root.uri_scheme().map(|s| s.to_string()).unwrap_or_default();
+            if scheme.is_empty() || scheme == "file" {
+                return None;
+            }
+            Some(NetMount { name: m.name().to_string(), path: root.path()? })
+        })
+        .collect()
+}
+
+pub fn hypr_clients() -> Vec<serde_json::Value> {
+    Command::new("hyprctl")
+        .args(["clients", "-j"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+}
+
+pub fn window_classes() -> std::collections::HashSet<String> {
+    let mut s = std::collections::HashSet::new();
+    for c in hypr_clients() {
+        for k in ["class", "initialClass"] {
+            if let Some(v) = c.get(k).and_then(|v| v.as_str()) {
+                s.insert(v.to_string());
+            }
+        }
+    }
+    s
+}
+
+pub fn hypr(args: &[&str]) {
+    let _ = Command::new("hyprctl").arg("dispatch").args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
+pub fn own_workspace() -> Option<i64> {
+    let mut mine: Vec<serde_json::Value> = hypr_clients()
+        .into_iter()
+        .filter(|c| c.get("class").and_then(|v| v.as_str()) == Some("lunar") && c.get("title").and_then(|v| v.as_str()) == Some("lunar"))
+        .collect();
+    mine.sort_by_key(|c| c.get("focusHistoryID").and_then(|v| v.as_i64()).unwrap_or(99));
+    mine.first().and_then(|c| c.get("workspace")?.get("id")?.as_i64())
+}
+
+pub const BROWSERS: &[&str] = &[
+    "opera-gx", "opera", "brave", "brave-browser", "google-chrome-stable", "google-chrome", "chromium",
+    "microsoft-edge-stable", "vivaldi", "firefox", "zen", "zen-browser",
+];
+
+pub fn cloud_command(app: &gio::AppInfo) -> Option<Vec<String>> {
+    let cmd = app.commandline()?;
+    let argv = glib::shell_parse_argv(cmd.as_os_str()).ok()?;
+    let mut argv: Vec<String> = argv
+        .into_iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .filter(|a| !(a.len() == 2 && a.starts_with('%') && a.chars().nth(1).is_some_and(|c| c.is_ascii_alphabetic())))
+        .collect();
+    if argv.is_empty() {
+        return None;
+    }
+    let exe = file_name(Path::new(&argv[0]));
+    if BROWSERS.contains(&exe.as_str()) && !argv.iter().any(|a| a.starts_with("--app") || a.starts_with("--new-window") || a.starts_with("--new-tab")) {
+        argv.insert(1, "--new-window".into());
+    }
+    Some(argv)
+}
+
+pub fn bookmarks_file() -> PathBuf {
+    glib::user_config_dir().join("gtk-3.0").join("bookmarks")
+}
+
+pub fn read_bookmarks() -> Vec<(String, PathBuf)> {
+    let Ok(s) = fs::read_to_string(bookmarks_file()) else { return vec![] };
+    s.lines()
+        .filter(|l| l.starts_with("file://"))
+        .filter_map(|l| {
+            let (u, name) = l.split_once(' ').unwrap_or((l, ""));
+            let p = gio::File::for_uri(u).path()?;
+            p.is_dir().then(|| (if name.is_empty() { file_name(&p) } else { name.to_string() }, p))
+        })
+        .collect()
+}
+
+pub fn start_for(arg: &str) -> (PathBuf, Option<String>) {
+    if arg.is_empty() {
+        return (model::home(), None);
+    }
+    let p = if arg.starts_with("file://") {
+        match gio::File::for_uri(arg).path() {
+            Some(p) => p,
+            None => return (model::home(), None),
+        }
+    } else if let Some(rest) = arg.strip_prefix('~') {
+        PathBuf::from(format!("{}{}", model::home().display(), rest))
+    } else {
+        PathBuf::from(arg)
+    };
+    let p = if p.is_absolute() { p } else { std::env::current_dir().unwrap_or_default().join(p) };
+    if p.is_dir() {
+        (p, None)
+    } else if p.exists() || fs::symlink_metadata(&p).is_ok() {
+        (parent(&p), Some(file_name(&p)))
+    } else {
+        (model::home(), None)
+    }
+}

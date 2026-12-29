@@ -1,0 +1,35 @@
+[Desktop Entry]
+Type=Application
+Name=Phone Link
+Comment=Native Pixel 10 Mirroring, Quick Share, Messages, Photos & Find Phone
+Exec=phonelink
+Icon=phone
+Terminal=false
+Categories=Utility;Network;Telephony;
+Keywords=Phone;Pixel;Android;Quick Share;SMS;Messages;Mirror;Battery;
+StartupWMClass=io.linmax.phonelink
+Actions=QuickShare;Messages;Photos;FindPhone;Contacts;Mirror;
+
+[Desktop Action QuickShare]
+Name=Home & Quick Share
+Exec=phonelink --tab quickshare
+
+[Desktop Action Messages]
+Name=Messages
+Exec=phonelink --tab messages
+
+[Desktop Action Photos]
+Name=Photos
+Exec=phonelink --tab photos
+
+[Desktop Action FindPhone]
+Name=Find Phone
+Exec=phonelink --tab find
+
+[Desktop Action Contacts]
+Name=Contacts
+Exec=phonelink --tab contacts
+
+[Desktop Action Mirror]
+Name=Mirror Screen
+Exec=phonelinkctl mirror

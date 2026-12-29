@@ -91,6 +91,10 @@ Item {
    verify(all(bar,x=>String(x).indexOf("UtilButtons_QML")>=0)[0].visible);
    verify(all(bar,x=>String(x).indexOf("SysTray_QML")>=0)[0].visible);
    verify(all(bar,x=>String(x).indexOf("Resources_QML")>=0).length>0);
+   let wsWide=all(bar,x=>String(x).indexOf("Workspaces_QML")>=0)[0];
+   let wsWideStart=wsWide.mapToItem(bar,0,0).x;
+   let wsWideEnd=wsWide.mapToItem(bar,wsWide.width,0).x;
+   verify(Math.abs((wsWideStart+wsWideEnd)/2-bar.width/2)<=1,"Workspaces midpoint centered on wide bar");
    BarLayouts.save("",BarLayouts.starter()); wait(30); verify(bar.customLayout!==null);
    BarLayouts.reset(""); wait(30); compare(bar.customLayout,null); verify(all(bar,x=>String(x).indexOf("Media_QML")>=0)[0].visible);
   }
@@ -111,6 +115,33 @@ Item {
    compare(bar.customLayout.fontScale,1.2); compare(bar.customLayout.spacing,9);
    bar.screen={name:"DP-2",width:1280}; wait(30); compare(bar.customLayout,null);
    bar.screen={name:"DP-1",width:1920}; bar.width=1920;
+  }
+  function test_compact_bar_keeps_full_utilities_without_overlap() {
+   bar.screen={name:"HDMI-A-1",width:1080}; bar.width=1080; wait(30);
+   verify(bar.compactBar,"compactBar active on 1080px portrait monitor");
+   let util=all(bar,x=>String(x).indexOf("UtilButtons_QML")>=0)[0];
+   let ws=all(bar,x=>String(x).indexOf("Workspaces_QML")>=0)[0];
+   let res=all(bar,x=>String(x).indexOf("Resources_QML")>=0)[0];
+   let leftBtn=all(bar,x=>String(x).indexOf("LeftSidebarButton_QML")>=0)[0];
+   let rightBtn=all(bar,x=>String(x).indexOf("RippleButton_QML")>=0)[0];
+   verify(util.visible,"UtilButtons stays visible on compactBar");
+   compare(util.barHideOnly,false,"UtilButtons keeps all buttons on compactBar");
+   let wsDefaultStart=ws.mapToItem(bar,0,0).x;
+   let wsDefaultEnd=ws.mapToItem(bar,ws.width,0).x;
+   verify(Math.abs((wsDefaultStart+wsDefaultEnd)/2-bar.width/2)<=1,"Workspaces midpoint centered on compactBar default");
+   let origUtilW=util.implicitWidth, origWsW=ws.implicitWidth, origResW=res.implicitWidth;
+   util.implicitWidth=280; ws.implicitWidth=260; res.implicitWidth=180; wait(30);
+   let leftEdge=leftBtn.mapToItem(bar,leftBtn.width,0).x;
+   let rightEdge=rightBtn.mapToItem(bar,0,0).x;
+   let utilStart=util.mapToItem(bar,0,0).x;
+   let utilEnd=util.mapToItem(bar,util.width,0).x;
+   let wsStart=ws.mapToItem(bar,0,0).x;
+   let wsEnd=ws.mapToItem(bar,ws.width,0).x;
+   verify(utilStart>=leftEdge && utilEnd<=rightEdge,"UtilButtons contained between side buttons");
+   verify(wsStart>=leftEdge && wsEnd<=rightEdge,"Workspaces contained between side buttons");
+   verify(Math.abs((wsStart+wsEnd)/2-bar.width/2)<=1,"Workspaces midpoint centered on compactBar widened");
+   util.implicitWidth=origUtilW; ws.implicitWidth=origWsW; res.implicitWidth=origResW;
+   bar.width=1920; bar.screen={name:"DP-1",width:1920}; wait(30);
   }
  }
 }''')

@@ -48,7 +48,7 @@ ScrollView {
         {id:"calculator", title:Translation.tr("Calculator"), icon:"calculate", inline:true},
         {id:"finance", title:Translation.tr("Finance & IBKR"), icon:"currency_exchange", inline:true},
         {id:"recall", title:Translation.tr("Screen recall"), icon:"history_edu", inline:true},
-        {id:"kde-connect", title:Translation.tr("KDE Connect"), icon:"devices", inline:true},
+        {id:"kde-connect", title:Translation.tr("Phone Link"), icon:"phonelink", inline:true},
         {id:"clipboard", title:Translation.tr("Clipboard"), icon:"content_paste"},
         {id:"audio-scenes", title:Translation.tr("Audio scenes"), icon:"speaker_group"},
         {id:"presets", title:Translation.tr("Desktop presets"), icon:"palette"},

@@ -41,6 +41,7 @@ RSYNC_ARGS=(
     --exclude=installed_listfile
     --exclude=dotfiles-repo-path
     --exclude=proc-manager/proc-manager
+    --exclude=agent-desk/agent-desk
     --exclude=tv-home/
     --exclude=scripts/tv_mode/
     --exclude=start_input_remapper_mechlands_m75.sh
@@ -190,6 +191,7 @@ import sys
 repo = Path(sys.argv[1])
 home = sys.argv[2]
 for rel in (
+    "dotfiles/.config/dunst/dunstrc",
     "dotfiles/.config/gtk-3.0/quickshell/colors.css",
     "dotfiles/.config/gtk-4.0/gtk.css",
     "dotfiles/.config/gtk-4.0/gtk-dark.css",

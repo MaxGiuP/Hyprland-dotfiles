@@ -8,7 +8,13 @@ import sys
 import time
 
 
-EVENT_PREFIXES = (b"workspace>>", b"workspacev2>>", b"focusedmon>>")
+EVENT_PREFIXES = (
+    b"workspace>>",
+    b"workspacev2>>",
+    b"focusedmon>>",
+    b"focusedmonv2>>",
+    b"activewindowv2>>",
+)
 INITIAL_BACKOFF_SECONDS = 0.25
 MAX_BACKOFF_SECONDS = 15.0
 CONNECT_TIMEOUT_SECONDS = 5.0

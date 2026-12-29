@@ -37,6 +37,17 @@ Singleton {
     property var activeWorkspaceIdsByMonitor: ({})
     property var workspaceEventTimesByMonitor: ({})
     property string eventFocusedMonitorName: ""
+    readonly property string focusedMonitorName: {
+        const normalized = root.normalizeActiveWindowAddress(root.lastActiveWindowAddress);
+        const activeWin = normalized ? root.windowByAddress[`0x${normalized}`] : null;
+        const activeWinMonitor = root.monitorNameForId(activeWin?.monitor);
+        return root.eventFocusedMonitorName
+            || activeWinMonitor
+            || root.monitors.find(m => m.focused)?.name
+            || Hyprland.focusedMonitor?.name
+            || Quickshell.screens[0]?.name
+            || "";
+    }
     property double lastNativeHyprlandActivityAt: Date.now()
     property int workspaceEventSocketFailureCount: 0
     property double workspaceEventSocketStartedAt: 0
@@ -49,9 +60,31 @@ Singleton {
 
     // Convenient stuff
 
+    function monitorNameForId(monitorId) {
+        if (monitorId == null)
+            return "";
+        return root.monitors.find(m => m.id === monitorId)?.name
+            ?? Hyprland.monitors.values.find(m => m.id === monitorId)?.name
+            ?? "";
+    }
+
+    function syncFocusedMonitorFromWindowAddress(normalizedAddress) {
+        const normalized = root.normalizeActiveWindowAddress(normalizedAddress);
+        if (!normalized)
+            return;
+        const win = root.windowByAddress[`0x${normalized}`];
+        const monName = root.monitorNameForId(win?.monitor);
+        if (monName && root.eventFocusedMonitorName !== monName) {
+            root.eventFocusedMonitorName = monName;
+            Hyprland.refreshMonitors();
+            root.scheduleWorkspaceStateRefresh();
+        }
+    }
+
     function toplevelAddress(toplevel) {
         const rawAddress = toplevel?.HyprlandToplevel?.address;
-        return rawAddress == null ? "" : `0x${rawAddress}`;
+        const normalized = root.normalizeActiveWindowAddress(rawAddress);
+        return normalized ? `0x${normalized}` : "";
     }
 
     function windowHasValidSize(win) {
@@ -88,7 +121,7 @@ Singleton {
         if (!address) {
             return null;
         }
-        return root.windowByAddress[address];
+        return root.windowByAddress[address] ?? null;
     }
 
     function isTrackedBrowserWindow(win) {
@@ -187,7 +220,19 @@ Singleton {
         const name = event.name;
         const parts = `${event.data ?? ""}`.split(",");
 
-        if (name === "focusedmon") {
+        if (name === "activewindowv2") {
+            const address = root.normalizeActiveWindowAddress(event.data);
+            if (address !== root.lastActiveWindowAddress) {
+                root.lastActiveWindowAddress = address;
+                root.syncFocusedMonitorFromWindowAddress(address);
+                root.scheduleWindowStateRefresh();
+            } else if (address) {
+                root.syncFocusedMonitorFromWindowAddress(address);
+            }
+            return;
+        }
+
+        if (name === "focusedmon" || name === "focusedmonv2") {
             const monitorName = parts.shift() ?? "";
             root.eventFocusedMonitorName = monitorName;
             root.setEventWorkspace(monitorName, root.workspaceIdFromEvent(parts.join(",")));
@@ -314,6 +359,8 @@ Singleton {
         updateMonitors();
         updateLayers();
         updateWorkspaces();
+        if (!getActiveWindow.running)
+            getActiveWindow.running = true;
     }
 
     function biggestWindowForWorkspace(workspaceId) {
@@ -409,15 +456,18 @@ Singleton {
                 const address = root.normalizeActiveWindowAddress(event.data);
                 if (address !== root.lastActiveWindowAddress) {
                     root.lastActiveWindowAddress = address;
+                    root.syncFocusedMonitorFromWindowAddress(address);
                     root.scheduleWindowStateRefresh();
                 } else {
+                    if (address)
+                        root.syncFocusedMonitorFromWindowAddress(address);
                     // Hyprland also emits activewindowv2 for title-only changes.
                     root.scheduleWindowMetadataRefresh();
                 }
                 return;
             }
 
-            if (["workspace", "workspacev2", "focusedmon", "activespecial",
+            if (["workspace", "workspacev2", "focusedmon", "focusedmonv2", "activespecial",
                     "moveworkspace", "moveworkspacev2", "createworkspace",
                     "createworkspacev2", "destroyworkspace", "destroyworkspacev2",
                     "renameworkspace"].includes(name)) {
@@ -583,9 +633,17 @@ Singleton {
                     tempWinByAddress[win.address] = win;
                 }
                 root.syncBrowserFullscreenStates(previousByAddress, tempWinByAddress);
+                for (let j = 0; j < root.windowList.length; ++j) {
+                    const w = root.windowList[j];
+                    const normKey = root.normalizeActiveWindowAddress(w.address);
+                    if (normKey && `0x${normKey}` !== w.address)
+                        tempWinByAddress[`0x${normKey}`] = w;
+                }
                 root.windowByAddress = tempWinByAddress;
                 root.addresses = root.windowList.map(win => win.address);
                 root.clientsReady = true;
+                if (root.lastActiveWindowAddress)
+                    root.syncFocusedMonitorFromWindowAddress(root.lastActiveWindowAddress);
             }
         }
     }
@@ -668,6 +726,24 @@ Singleton {
             id: activeWorkspaceCollector
             onStreamFinished: {
                 root.activeWorkspace = JSON.parse(activeWorkspaceCollector.text);
+            }
+        }
+    }
+
+    Process {
+        id: getActiveWindow
+        command: ["hyprctl", "activewindow", "-j"]
+        stdout: StdioCollector {
+            id: activeWindowCollector
+            onStreamFinished: {
+                try {
+                    const active = JSON.parse(activeWindowCollector.text);
+                    const addr = root.normalizeActiveWindowAddress(active?.address);
+                    if (addr) {
+                        root.lastActiveWindowAddress = addr;
+                        root.syncFocusedMonitorFromWindowAddress(addr);
+                    }
+                } catch (_) {}
             }
         }
     }

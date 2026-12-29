@@ -29,11 +29,13 @@ function isKdeConnectNotification(notif) {
     const summary = normalize(plainText(notif.summary));
     return desktopEntry.startsWith("org.kde.kdeconnect")
         || desktopEntry === "kdeconnect"
+        || desktopEntry === "phonelink"
         || appName === "kde connect"
         || appName === "kdeconnect"
+        || appName === "phone link"
         || appIcon === "kdeconnect"
         || ((appName === "notify-send" || appName === "shell" || appName === "")
-            && (summary === "kde connect" || summary === "kdeconnect"));
+            && (summary === "kde connect" || summary === "kdeconnect" || summary === "phone link"));
 }
 
 var MAIL_CLIENT_DESKTOP_IDS = [
@@ -174,7 +176,11 @@ function bridgedDesktopCandidatesFor(appName) {
         "teams": ["teams-for-linux", "com.github.IsmaelMartinez.teams_for_linux"],
         "tradingview": ["tradingview", "com.tradingview.tradingview"],
         "interactive brokers": ["tws", "ibkr"],
-        "ibkr": ["tws", "ibkr"]
+        "ibkr": ["tws", "ibkr"],
+        "google messages": ["phonelink", "io.linmax.phonelink"],
+        "google photos": ["phonelink", "io.linmax.phonelink"],
+        "google find hub": ["phonelink", "io.linmax.phonelink"],
+        "google quick share": ["phonelink", "io.linmax.phonelink"]
     };
     return map[norm] || [String(appName ?? "").trim()];
 }

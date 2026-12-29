@@ -22,8 +22,8 @@ returns to it, and Close closes the foreground TV app and returns home. Desktop
 hides TV mode without terminating games or browsers. Unplugging the TV hides the
 home screen and preserves apps; reconnect it and use the shortcut to resume.
 
-**Phone remote** in the header opens the existing authenticated remote and sends
-its link through the already-paired KDE Connect device. The phone and PC must
+**Phone remote** in the header opens the existing authenticated remote and shares
+its link through Phone Link. The phone and PC must
 be able to reach each other on the network. If the remote is already open when
 upgrading, restart that remote server and refresh its page to get the new buttons.
 The existing volume, audio-output picker, keyboard and scrolling remain available.

@@ -348,9 +348,9 @@ bind([[]], [[XF86AudioPause]], [[exec]], [[playerctl play-pause]], { locked = tr
 bind([[Super]], [[Return]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "kitty -1" "foot" "alacritty" "wezterm" "konsole" "kgx" "uxterm" "xterm"]], nil) -- Terminal
 bind([[Super]], [[T]], [[exec]], [[gnome-text-editor]], { description = [[Open text editor]] })
 bind([[Ctrl+Alt]], [[T]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "kitty -1" "foot" "alacritty" "wezterm" "konsole" "kgx" "uxterm" "xterm"]], nil) -- [hidden] Kitty (for Ubuntu people)
-bind([[Super]], [[E]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "dolphin" "org.kde.dolphin" "nautilus --new-window" "pcmanfm-qt" "nemo" "thunar" "kitty -1 fish -c yazi"]], nil) -- File manager
+bind([[Super]], [[E]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_file_manager.sh]], nil) -- File manager
 bind([[Super]], [[W]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "brave" "google-chrome-stable" "zen-browser" "firefox" "chromium" "microsoft-edge-stable" "opera" "librewolf"]], nil) -- Browser
-bind([[Super]], [[C]], [[exec]], [[gtk-launch nvim]], { description = [[Open Neovim]] })
+bind([[Super]], [[C]], [[exec]], [[kitty -1 nvim]], { description = [[Open Neovim]] })
 bind([[Super+Shift]], [[W]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "wps" "onlyoffice-desktopeditors"]], nil) -- Office software
 bind([[Super]], [[X]], [[exec]], [[code]], { description = [[Open VS Code]] })
 bind([[Ctrl+Super]], [[V]], [[exec]], [[~/.config/hypr/hyprland/scripts/launch_first_available.sh "pavucontrol-qt" "pavucontrol"]], nil) -- Volume mixer

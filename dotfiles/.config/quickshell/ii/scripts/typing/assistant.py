@@ -7,6 +7,8 @@ from gi.repository import GLib
 
 from session import Writing
 
+_GTK_KINDS = ('gtk', 'gtk-entry')
+
 
 class Assistant:
     def __init__(self):
@@ -16,16 +18,21 @@ class Assistant:
         self.revision = 0
         self.serial = 0
         self.kind = ''
+        self._focus_key = None
         self.ime = None
         if os.getenv('WAYLAND_DISPLAY'):
             try:
                 from wayland_ime import Wayland
-                self.ime = Wayland(self.changed, self.native_reset)
+                self.ime = Wayland(self.changed, self.native_reset, self.geometry_changed)
             except (ImportError, OSError, RuntimeError):
                 print('Native text input unavailable', file=sys.stderr)
 
+    def geometry_changed(self):
+        if self.scope is not None and self.kind:
+            self.show()
+
     def native_reset(self):
-        if self.kind not in ('shell', 'gtk', '') and self.writer.span:
+        if self.kind not in ('shell', *_GTK_KINDS, '') and self.writer.span:
             self.reset()
 
     def send(self, **payload):
@@ -35,7 +42,10 @@ class Assistant:
         self.serial += 1
         self.send(suggestions=self.writer.options, undo=self.writer.can_undo, serial=self.serial,
                   autofill=bool(self.writer.automatic and self.writer.correction),
-                  native=bool(self.ime and self.ime.method))
+                  native=bool(self.ime and self.ime.method),
+                  waylandCaret=([self.ime.dist_right, self.ime.dist_bottom, self.ime.caret_width, self.ime.caret_height]
+                                if (self.ime and self.ime.has_caret) else None),
+                  windowCaret=(self.watcher.caret_rect if self.watcher else None))
 
     def reset(self):
         self.writer.clear()
@@ -58,17 +68,22 @@ class Assistant:
     def receive(self, request):
         op = request['op']
         if op == 'focus':
+            self.scope = request['scope']
+            self.writer.automatic = request.get('automatic', False)
+            focus_key = (request['kind'], request['pid'], request.get('target', ''))
+            if focus_key == self._focus_key and (request['kind'] not in _GTK_KINDS or self.watcher is not None):
+                self.show()
+                return
+            self._focus_key = focus_key
             if self.watcher:
                 self.watcher.close()
                 self.watcher = None
             self.kind = request['kind']
-            self.scope = request['scope']
             if self.ime:
                 self.ime.focus(self.kind)
             self.revision = 0
-            self.writer.automatic = request.get('automatic', False)
             self.reset()
-            if request['kind'] == 'gtk' and request['pid'] > 0:
+            if request['kind'] in _GTK_KINDS and request['pid'] > 0:
                 from fields import Watcher
                 self.watcher = Watcher(request['pid'], request['kind'], self.changed, self.reset)
             return

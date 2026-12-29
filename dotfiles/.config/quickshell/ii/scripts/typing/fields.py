@@ -4,9 +4,12 @@ import gi
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib
 
-_APPS = {"org.xfce.mousepad", "org.gnome.gedit"}
+_APPS = {"org.xfce.mousepad", "mousepad", "org.gnome.gedit", "gedit"}
+_ENTRY_APPS = {"lunar", "org.lunar.Lunar"}
 _CARET = "object:text-caret-moved"
 _FOCUS = "object:state-changed:focused"
+_REQUIRED_BASE = (Atspi.StateType.FOCUSED, Atspi.StateType.EDITABLE,
+                  Atspi.StateType.SHOWING, Atspi.StateType.VISIBLE, Atspi.StateType.ENABLED)
 _REQUIRED = (Atspi.StateType.FOCUSED, Atspi.StateType.EDITABLE, Atspi.StateType.MULTI_LINE,
              Atspi.StateType.SHOWING, Atspi.StateType.VISIBLE, Atspi.StateType.ENABLED)
 _ERRORS = (GLib.Error, RuntimeError, TypeError, ValueError)
@@ -17,13 +20,15 @@ class Watcher:
 
     def __init__(self, pid, kind, changed, reset):
         self._pid = pid
+        self._kind = kind
         self._changed = changed
         self._reset = reset
         self._closed = False
         self._source = self._app = self._listener = None
         self._registered = []
         self._retry = self._attempts = 0
-        if kind == "gtk" and pid > 0:
+        self._caret_rect = None
+        if kind in ("gtk", "gtk-entry") and pid > 0:
             Atspi.init()
             Atspi.set_timeout(250, 500)
             self._listener = Atspi.EventListener.new(self._event)
@@ -33,11 +38,12 @@ class Watcher:
 
     def _attach(self):
         self._attempts += 1
+        allowed_apps = _ENTRY_APPS if self._kind == "gtk-entry" else _APPS
         try:
             desktop = Atspi.get_desktop(0)
             for i in range(desktop.get_child_count()):
                 app = desktop.get_child_at_index(i)
-                if not app or app.get_process_id() != self._pid or app.get_name() not in _APPS:
+                if not app or app.get_process_id() != self._pid or app.get_name() not in allowed_apps:
                     continue
                 self._app = app
                 for event in (_CARET, _FOCUS):
@@ -65,26 +71,36 @@ class Watcher:
         self._registered.clear()
         self._app = None
 
+    @property
+    def caret_rect(self):
+        return self._caret_rect
+
     def close(self):
         self._closed = True
         if self._retry:
             GLib.source_remove(self._retry)
             self._retry = 0
         self._detach()
-        self._listener = self._source = None
+        self._listener = self._source = self._caret_rect = None
 
     def _eligible(self, source):
         if (self._closed or not source or not self._app or source.get_application() != self._app
                 or source.get_role() != Atspi.Role.TEXT or not source.is_editable_text()):
             return False
         states = source.get_state_set()
-        return (all(states.contains(state) for state in _REQUIRED)
+        if self._kind == "gtk-entry":
+            required_ok = (all(states.contains(state) for state in _REQUIRED_BASE)
+                           and (states.contains(Atspi.StateType.SINGLE_LINE)
+                                or states.contains(Atspi.StateType.MULTI_LINE)))
+        else:
+            required_ok = all(states.contains(state) for state in _REQUIRED)
+        return (required_ok
                 and not states.contains(Atspi.StateType.READ_ONLY)
                 and not states.contains(Atspi.StateType.DEFUNCT)
                 and Atspi.Text.get_n_selections(source) == 0)
 
     def _clear(self):
-        self._source = None
+        self._source = self._caret_rect = None
         self._reset()
 
     def _event(self, event):
@@ -109,6 +125,16 @@ class Watcher:
                 self._clear()
                 return
             self._source = source
+            rect = None
+            try:
+                ext = Atspi.Text.get_character_extents(source, max(0, pos - 1), Atspi.CoordType.WINDOW)
+                if ext.height <= 0:
+                    ext = Atspi.Component.get_extents(source, Atspi.CoordType.WINDOW)
+                if ext.height > 0:
+                    rect = [int(ext.x), int(ext.y), max(1, int(ext.width)), max(1, int(ext.height))]
+            except _ERRORS:
+                rect = None
+            self._caret_rect = rect
         except _ERRORS:
             self._clear()
             return

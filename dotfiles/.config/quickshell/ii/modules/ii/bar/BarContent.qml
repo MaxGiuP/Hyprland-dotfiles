@@ -187,20 +187,33 @@ Item { // Bar content region
         id: middleSection
         readonly property real groupPadding: 5
         readonly property real contentSpacing: 4
+        readonly property real naturalWidth: centerSectionRow.implicitWidth + groupPadding * 2
+        readonly property real screenMidX: (parent?.width ?? 0) / 2
+        readonly property real wsCenterUnscaled: workspacesWidget.x + workspacesWidget.width / 2
+        readonly property real rightSpanUnscaled: Math.max(0, centerSectionRow.implicitWidth - wsCenterUnscaled)
+        readonly property real compactLeftLimit: Appearance.rounding.screenRounding + (leftSidebarButton.visible ? leftSidebarButton.implicitWidth : 0) + 8
+        readonly property real compactRightLimit: (parent?.width ?? 0) - rightSidebarButton.implicitWidth - Appearance.rounding.screenRounding - 8
+        readonly property real availLeftFromCenter: Math.max(1, screenMidX - compactLeftLimit - groupPadding)
+        readonly property real availRightFromCenter: Math.max(1, compactRightLimit - screenMidX - groupPadding)
+        readonly property real contentScale: (root.compactBar && (parent?.width ?? 0) > 0)
+            ? Math.max(0.5, Math.min(1, availLeftFromCenter / Math.max(1, wsCenterUnscaled), availRightFromCenter / Math.max(1, rightSpanUnscaled)))
+            : 1
+        readonly property real wsCenterOffset: centerSectionRow.x + wsCenterUnscaled * contentScale
         anchors {
             top: parent.top
             bottom: parent.bottom
         }
-        width: centerSectionRow.implicitWidth + groupPadding * 2
+        width: root.compactBar && contentScale < 1
+            ? (centerSectionRow.implicitWidth * contentScale + groupPadding * 2)
+            : naturalWidth
         x: {
+            const centeredX = screenMidX - wsCenterOffset
             if (root.compactBar) {
-                const leftEnd = Appearance.rounding.screenRounding + leftSidebarButton.implicitWidth
-                const rightStart = (parent?.width ?? 0) - rightSidebarButton.implicitWidth - Appearance.rounding.screenRounding
-                const minX = leftEnd + 8
-                const maxX = Math.max(minX, rightStart - width - 8)
-                return Math.max(minX, Math.min(maxX, leftEnd + (rightStart - leftEnd - width) / 2))
+                const minX = compactLeftLimit
+                const maxX = Math.max(minX, compactRightLimit - width)
+                return Math.max(minX, Math.min(maxX, centeredX))
             }
-            return (parent?.width ?? 0) / 2 - (centerSectionRow.x + workspacesWidget.x + workspacesWidget.width / 2)
+            return centeredX
         }
 
         Rectangle {
@@ -217,13 +230,17 @@ Item { // Bar content region
 
         RowLayout {
             id: centerSectionRow
-            anchors {
-                verticalCenter: parent.verticalCenter
-                left: parent.left
-                right: parent.right
-                margins: middleSection.groupPadding
-            }
+            x: middleSection.groupPadding
+            width: implicitWidth
+            height: implicitHeight
+            anchors.verticalCenter: parent.verticalCenter
             spacing: middleSection.contentSpacing
+            transform: Scale {
+                origin.x: 0
+                origin.y: centerSectionRow.height / 2
+                xScale: middleSection.contentScale
+                yScale: middleSection.contentScale
+            }
 
             Resources {
                 alwaysShowAllResources: root.useShortenedForm === 2
@@ -250,8 +267,8 @@ Item { // Bar content region
             }
 
             UtilButtons {
-                visible: Config.options.bar.verbose && (root.useShortenedForm === 0 || (root.compactBar && Config.options.bar.utilButtons.showBarHideToggle))
-                barHideOnly: root.compactBar
+                visible: Config.options.bar.verbose
+                barHideOnly: false
                 Layout.alignment: Qt.AlignVCenter
             }
 

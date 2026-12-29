@@ -13,8 +13,7 @@ has_tv_mode() {
 
 services=(
     quickshell.service
-    kdeconnect-bridge.service
-    kdeconnect-cursor-sync.service
+    phonelinkd.service
 )
 if has_tv_mode; then
     services+=(tv-mode-daemon.service)

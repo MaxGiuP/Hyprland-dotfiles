@@ -142,12 +142,15 @@ class InputTest(unittest.TestCase):
     def test_generic_web_without_writing_context(self):
         self.state.focus('chromium')
         self.state.content(4,0)
-        self.feed('teh')
-        self.feed('teh ')
+        self.feed('Arianna')
+        self.feed('Arianna ')
         self.assertFalse(self.sent)
+        self.feed('im')
+        self.feed('im ')
+        self.assertEqual(self.sent, [(4,3,"I'm ")])
         self.feed('I am typing teh')
         self.feed('I am typing teh ')
-        self.assertEqual(self.sent, [(4,4,'the ')])
+        self.assertEqual(self.sent[-1], (6,4,'the '))
 
     def test_defer_browser_edit_across_immediate_focus_switch(self):
         from wayland_ime import Wayland
@@ -218,19 +221,151 @@ class InputTest(unittest.TestCase):
         self.state.focus('chromium')
         self.state.activate()
         self.state.content(0, 0)
+        self.feed('Arianna')
+        self.feed('Arianna ')
+        self.assertFalse(self.sent)
         self.feed('teh')
         self.feed('teh ')
-        self.assertFalse(self.sent)
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[-1][1:], (4, 'the '))
         self.feed('I am typing teh')
         self.feed('I am typing teh ')
-        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(len(self.sent), 2)
         self.feed('I am typing the ')
         self.feed('I am typing the  ')
-        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(len(self.sent), 3)
         self.assertEqual(self.sent[-1][1:], (2, '. '))
         self.state.activate()
         self.state.content(0, 0)
         self.feed('I am typing teh')
         self.feed('I am typing teh.')
-        self.assertEqual(len(self.sent), 3)
+        self.assertEqual(len(self.sent), 4)
         self.assertEqual(self.sent[-1][1:], (4, 'the.'))
+
+    def test_activate_without_content_type_defaults_to_normal_on_done(self):
+        for kind in ('chromium-writing', 'prose'):
+            self.sent.clear()
+            self.state.focus(kind)
+            self.state.activate()
+            self.state.done()
+            self.assertTrue(self.state.allowed, kind)
+            self.assertEqual(self.state.content_type, (0, 0), kind)
+            self.state.focus(kind)
+            self.state.activate()
+            self.feed('teh')
+            self.assertIn('the', self.writer.options, kind)
+            self.feed('teh ')
+            self.assertEqual(self.sent[-1][1:], (4, 'the '), kind)
+        self.state.focus('native')
+        self.state.activate()
+        self.state.done()
+        self.assertFalse(self.state.allowed)
+
+    def test_focus_dedup_preserves_state(self):
+        from assistant import Assistant
+        from unittest.mock import patch
+        assistant = Assistant.__new__(Assistant)
+        assistant.writer = Writing(lambda *args: True)
+        assistant.watcher = None
+        assistant.scope = 1
+        assistant.revision = 0
+        assistant.serial = 0
+        assistant.kind = ''
+        assistant._focus_key = None
+        assistant.ime = None
+        with patch.object(assistant, 'send'):
+            assistant.receive({'op': 'focus', 'kind': 'chromium-writing', 'pid': 123, 'target': 'chromium-writing:123@aa11', 'scope': 1, 'automatic': True})
+            assistant.changed('shell', 3, 3, 'teh', '')
+            saved_span = assistant.writer.span
+            saved_options = list(assistant.writer.options)
+            self.assertIsNotNone(saved_span)
+            self.assertIn('the', saved_options)
+            assistant.receive({'op': 'focus', 'kind': 'chromium-writing', 'pid': 123, 'target': 'chromium-writing:123@aa11', 'scope': 2, 'automatic': True})
+            self.assertEqual(assistant.scope, 2)
+            self.assertEqual(assistant.writer.span, saved_span)
+            self.assertEqual(assistant.writer.options, saved_options)
+            assistant.receive({'op': 'focus', 'kind': 'chromium-writing', 'pid': 456, 'target': 'chromium-writing:456@bb22', 'scope': 3, 'automatic': True})
+            self.assertIsNone(assistant.writer.span)
+            self.assertEqual(assistant.writer.options, [])
+
+    def test_2d_popup_probe_measures_caret_and_ignores_fallback(self):
+        from wayland_ime import Wayland
+        from unittest.mock import Mock
+
+        adapter = Wayland.__new__(Wayland)
+        adapter._probe_timer = 0
+        adapter._reset_caret()
+        adapter.method = None
+        adapter.geometry_changed = Mock()
+        adapter._y_surface = Mock()
+        adapter._y_bufs = {h: Mock() for h in range(8, 2241, 8)}
+        adapter.display = Mock()
+        adapter._y_batch_seq = 0
+        sync_cbs = []
+
+        def fake_sync():
+            cb = Mock()
+            cb.dispatcher = {}
+            sync_cbs.append(cb)
+            return cb
+
+        adapter.display.sync.side_effect = fake_sync
+
+        # Helper to drive pending Y batch against a simulated dist_bottom.
+        def run_y_batch(true_dist_bottom):
+            while adapter._y_batch is not None:
+                batch = adapter._y_batch
+                cb = sync_cbs[-1]
+                for h in list(batch['pending']):
+                    ry = h if true_dist_bottom < h else -22
+                    adapter._on_y_rect(None, 0, ry, 2, 22)
+                cb.dispatcher['done'](cb, 0)
+
+        # Fallback 500x500 placeholder from Hyprland is ignored before any valid caret.
+        adapter._on_x_rect(None, 0, -500, 500, 500)
+        self.assertFalse(adapter.has_caret)
+        self.assertEqual(adapter.geometry_changed.call_count, 0)
+
+        # Exact X probe (dist_right = 3840 - rx) + coarse/fine 8px Y probe (±4px accuracy).
+        true_dist_bottom = 612
+        adapter._on_x_rect(None, 2940, 0, 2, 24)
+        self.assertTrue(adapter.has_caret)
+        self.assertEqual(adapter.dist_right, 900)
+        self.assertEqual(adapter.caret_width, 2)
+        self.assertEqual(adapter.caret_height, 24)
+
+        adapter._start_y_batch('coarse', list(range(160, 2081, 160)), flush=False)
+        run_y_batch(true_dist_bottom)
+        self.assertLessEqual(abs(adapter.dist_bottom - true_dist_bottom), 4)
+        self.assertEqual(adapter.geometry_changed.call_count, 1)
+
+        # Fast bracket confirmation when caret stays on the same line.
+        lo_h = max(8, ((adapter._known_y - 20) // 8) * 8)
+        hi_h = min(2240, ((adapter._known_y + 20 + 7) // 8) * 8)
+        prev_y = adapter.dist_bottom
+        adapter._start_y_batch('bracket', [lo_h, hi_h], flush=False)
+        run_y_batch(true_dist_bottom + 4)
+        self.assertEqual(adapter.dist_bottom, prev_y)
+        self.assertEqual(adapter.geometry_changed.call_count, 1)
+
+        # Transient (500, 500) / rh==0 preserves the last known caret during an active session.
+        adapter._on_x_rect(None, 0, -500, 500, 500)
+        adapter._on_y_rect(None, 0, -500, 500, 500)
+        adapter._on_x_rect(None, 0, 0, 0, 0)
+        self.assertTrue(adapter.has_caret)
+        self.assertEqual(adapter.dist_right, 900)
+        self.assertEqual(adapter.dist_bottom, prev_y)
+        self.assertEqual(adapter.geometry_changed.call_count, 1)
+
+        # Bracket miss triggers fresh coarse+fine search to a bottom-of-screen caret.
+        new_dist_bottom = 42
+        adapter._start_y_batch('bracket', [lo_h, hi_h], flush=False)
+        run_y_batch(new_dist_bottom)
+        self.assertLessEqual(abs(adapter.dist_bottom - new_dist_bottom), 4)
+        self.assertEqual(adapter.geometry_changed.call_count, 2)
+
+        # _reset_caret() (called on focus/deactivate) clears cached caret.
+        adapter._reset_caret()
+        self.assertFalse(adapter.has_caret)
+        self.assertEqual(adapter.dist_right, 0)
+        self.assertEqual(adapter.dist_bottom, 0)

@@ -68,7 +68,7 @@ Singleton {
     function runAction(args) {
         actionProc.running = false;
         root.lastError = "";
-        actionProc.command = ["kdeconnect-cli", ...args];
+        actionProc.command = [`${Quickshell.env("HOME")}/.local/bin/phonelinkctl`, "compat", ...args];
         actionProc.running = true;
     }
 
@@ -96,7 +96,7 @@ Singleton {
         }
         onLoadFailed: error => {
             if (error !== FileViewError.FileNotFound)
-                root.lastError = `Could not load KDE Connect state: ${error}`;
+                root.lastError = `Could not load Phone Link state: ${error}`;
             root.loading = false;
         }
     }
@@ -115,7 +115,7 @@ Singleton {
 
         onExited: exitCode => {
             if (exitCode !== 0) {
-                root.lastError = actionErr.text.trim() || actionOut.text.trim() || `kdeconnect-cli failed with code ${exitCode}`;
+                root.lastError = actionErr.text.trim() || actionOut.text.trim() || `phonelinkctl failed with code ${exitCode}`;
             }
             root.refresh();
         }

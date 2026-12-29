@@ -70,7 +70,11 @@ power-profiles-daemon
 networkmanager
 bluez
 bluez-utils
-kdeconnect
+android-tools
+scrcpy
+gtk3
+librsvg
+vte3
 udiskie
 udisks2
 gnome-keyring

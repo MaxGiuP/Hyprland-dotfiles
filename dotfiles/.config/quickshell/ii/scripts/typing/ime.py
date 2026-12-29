@@ -11,6 +11,7 @@ CLIENTS = ('native', 'prose', *BROWSERS)
 # Browser fields can claim auto-capitalisation even inside an editor or form.
 # In ambiguous contexts require a phrase before offering word completions.
 PHRASE = re.compile(r"(?:^|\s)[^\W\d_]{1,30}[,.:!?]?\s+[^\W\d_’']*['’]?[^\W\d_]*(?:[ \xa0]{1,2}|[.,!?;:][ \xa0]?)?$")
+_FIRST_LOWER = re.compile(r"^[a-zäöüßàèéìòù'’]{1,32}[ \xa0.,!?;:]?$")
 
 
 class InputState:
@@ -93,6 +94,8 @@ class InputState:
 
     def done(self):
         self.serial = (self.serial + 1) & 0xffffffff
+        if self.active and self.content_type is None:
+            self.content_type = (0, 0)
         if not self.waiting:
             return
         sample, self.pending, self.waiting = self.pending, None, False
@@ -109,7 +112,7 @@ class InputState:
                 return
             self.deletion = None
         if (self.kind in ('chromium', 'firefox') and not self.content_type[0] & PROSE
-                and not PHRASE.search(sample[2])):
+                and not PHRASE.search(sample[2]) and not _FIRST_LOWER.match(sample[2])):
             self.invalidate()
             return
         if sample != self.current:

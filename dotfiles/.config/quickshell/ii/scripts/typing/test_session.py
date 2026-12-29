@@ -178,6 +178,67 @@ class WritingTest(unittest.TestCase):
         self.feed('First; teh ')
         self.assertEqual(self.edits[-1][-2:], ('teh ', 'the '))
 
+    def test_im_replaces_on_space_except_in_german_context(self):
+        self.feed('im')
+        self.feed('im ')
+        self.assertEqual(self.edits, [('a', 3, 3, 'im ', "I'm ")])
+
+        self.setUp()
+        self.feed('hello im')
+        self.feed('hello im ')
+        self.assertEqual(self.edits, [('a', 9, 9, 'im ', "I'm ")])
+
+        self.setUp()
+        self.feed('ich bin im')
+        self.feed('ich bin im ')
+        self.assertFalse(self.edits)
+
+    def test_fast_cross_space_catchup(self):
+        self.feed('im')
+        self.feed('im g')
+        self.assertEqual(self.edits, [('a', 4, 4, 'im g', "I'm g")])
+        self.assertTrue(self.model.can_undo)
+
+    def test_multilingual_italian_and_german_sentences(self):
+        self.feed("ciao, vado all'universita")
+        self.feed("ciao, vado all'universita ")
+        self.assertEqual(self.edits[-1][-2:], ("all'universita ", "all'università "))
+
+        self.setUp()
+        self.feed("non c'e")
+        self.feed("non c'e ")
+        self.assertEqual(self.edits[-1][-2:], ("c'e ", "c'è "))
+
+        self.setUp()
+        self.feed("ciao, oggi ho visto i")
+        self.feed("ciao, oggi ho visto i ")
+        self.assertFalse(self.edits)
+
+        self.setUp()
+        self.feed("ich moechte")
+        self.feed("ich moechte ")
+        self.assertEqual(self.edits[-1][-2:], ("moechte ", "möchte "))
+
+        self.setUp()
+        self.feed("ich möchte natuerlich")
+        self.feed("ich möchte natuerlich ")
+        self.assertEqual(self.edits[-1][-2:], ("natuerlich ", "natürlich "))
+
+        self.setUp()
+        self.feed("in der Strasse")
+        self.feed("in der Strasse ")
+        self.assertEqual(self.edits[-1][-2:], ("Strasse ", "Straße "))
+
+        self.setUp()
+        self.feed("du weißt")
+        self.feed("du weißt ")
+        self.assertFalse(self.edits)
+
+        self.setUp()
+        self.feed("come on im")
+        self.feed("come on im ")
+        self.assertEqual(self.edits[-1][-2:], ("im ", "I'm "))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Phone Screen Mirror
+Comment=Low-latency Pixel 10 screen mirroring via scrcpy
+Exec=phonelinkctl mirror
+Icon=phone
+Terminal=false
+Categories=Utility;Telephony;
+Keywords=Mirror;Screen;scrcpy;Android;Pixel;Phone;
