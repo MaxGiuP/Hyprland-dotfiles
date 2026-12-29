@@ -8,7 +8,7 @@ QtObject {
     readonly property var surfaces: ["agent", "today", "tasks", "tools"]
     function restore() {
         const saved = sidebarState.leftTab;
-        if (["calculator", "translator", "practice", "kde-connect"].includes(saved)) {
+        if (["calculator", "translator", "practice", "kde-connect", "finance", "recall"].includes(saved)) {
             open("tools", saved);
         } else if (saved === "news") {
             select("today");
@@ -17,6 +17,10 @@ QtObject {
         } else {
             select(saved);
         }
+    }
+    Component.onCompleted: {
+        if (sidebarState && sidebarState.leftTab !== undefined)
+            restore();
     }
     function select(id) {
         open(id, "");

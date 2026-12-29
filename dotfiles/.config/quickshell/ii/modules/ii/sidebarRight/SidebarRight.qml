@@ -55,14 +55,27 @@ Scope {
                     }
                 } else {
                     rightHydrateDelayTimer.stop();
+                    rightHydrateSettleTimer.stop();
                 }
             }
 
             Timer {
                 id: rightHydrateDelayTimer
-                interval: 165
+                // Fallback only: hydration normally starts once the slide settles.
+                interval: 420
                 repeat: false
                 onTriggered: {
+                    if (screenScope.sidebarOpen)
+                        screenScope.hydrateContent = true;
+                }
+            }
+
+            Timer {
+                id: rightHydrateSettleTimer
+                interval: 32
+                repeat: false
+                onTriggered: {
+                    rightHydrateDelayTimer.stop();
                     if (screenScope.sidebarOpen)
                         screenScope.hydrateContent = true;
                 }
@@ -74,6 +87,10 @@ Scope {
                 onMappedChanged: {
                     if (!mapped && !screenScope.sidebarOpen)
                         screenScope.hydrateContent = false;
+                }
+                onProgressChanged: {
+                    if (open && progress >= 1 && !screenScope.hydrateContent && !rightHydrateSettleTimer.running)
+                        rightHydrateSettleTimer.restart();
                 }
             }
 

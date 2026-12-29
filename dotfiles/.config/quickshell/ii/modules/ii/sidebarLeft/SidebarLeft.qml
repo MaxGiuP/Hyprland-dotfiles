@@ -18,6 +18,15 @@ Scope {
     property bool extend: false
     property bool releasingKeyboardFocus: false
     property real sidebarWidth: root.extend ? Appearance.sizes.sidebarWidthExtended : Appearance.sizes.sidebarWidth
+    AnimatedValue {
+        id: widthTransition
+        destination: root.sidebarWidth
+        enabled: root.sidebarContentRequired && !root.detach
+        duration: Appearance.reduceMotion ? 0 : 210
+        easing.type: Easing.OutCubic
+    }
+    readonly property real effectiveSidebarWidth: widthTransition.ready ? widthTransition.value : root.sidebarWidth
+    readonly property bool widthAnimating: Math.abs(root.effectiveSidebarWidth - root.sidebarWidth) > 0.5
     property Item sidebarContent: null
     property var sidebarIncubator: null
     property string pendingSurfaceRequest: ""
@@ -267,6 +276,7 @@ Scope {
             }
         } else {
             leftHydrateDelayTimer.stop();
+            leftHydrateSettleTimer.stop();
             root.pendingSurfaceRequest = "";
             if (root.sidebarIncubator) {
                 root.sidebarIncubator = null;
@@ -459,12 +469,34 @@ Scope {
 
     Timer {
         id: leftHydrateDelayTimer
-        interval: 165
+        // Fallback only: normal hydration starts once the slide has settled
+        // (see hydrateAfterSlide), so content creation never stalls the
+        // final frames of the opening animation.
+        interval: 420
         repeat: false
         onTriggered: {
             if (root.sidebarContentRequired)
                 root.ensureSidebarContent(false);
         }
+    }
+
+    Timer {
+        id: leftHydrateSettleTimer
+        // Let the compositor present the final slide frame first.
+        interval: 32
+        repeat: false
+        onTriggered: {
+            leftHydrateDelayTimer.stop();
+            if (root.sidebarContentRequired)
+                root.ensureSidebarContent(false);
+        }
+    }
+
+    function hydrateAfterSlide() {
+        if (!root.sidebarContentRequired || root.sidebarContent || root.sidebarIncubator)
+            return;
+        if (!leftHydrateSettleTimer.running)
+            leftHydrateSettleTimer.restart();
     }
 
     Timer {
@@ -617,6 +649,10 @@ Scope {
                 // Pinning changes the reservation, never the open state.
                 open: !root.detach && GlobalStates.sidebarLeftOpen
                     && screenScope.screenName === (root.pin ? root.pinnedScreenName : GlobalStates.sidebarLeftScreen)
+                onProgressChanged: {
+                    if (open && progress >= 1)
+                        root.hydrateAfterSlide();
+                }
             }
 
             PanelWindow {
@@ -658,7 +694,7 @@ Scope {
 
                 exclusionMode: ExclusionMode.Normal
                 exclusiveZone: screenScope.pinnedWindowOpen ? Math.ceil(root.sidebarWidth + screenScope.outerGap) : 0
-                implicitWidth: root.sidebarWidth + screenScope.outerGap
+                implicitWidth: Math.ceil(Math.max(root.sidebarWidth, root.effectiveSidebarWidth) + screenScope.outerGap + Appearance.sizes.elevationMargin)
                 implicitHeight: screen?.height ?? 2160
                 WlrLayershell.namespace: "quickshell:sidebarLeft"
                 WlrLayershell.layer: WlrLayer.Top
@@ -760,16 +796,13 @@ Scope {
                     // ExclusionMode.Normal already places us inside the bar's work area.
                     // Pinning only changes the left reservation, never the vertical inset.
                     y: screenScope.outerGap
-                    width: root.sidebarWidth
+                    width: root.effectiveSidebarWidth
                     height: Math.max(1, parent.height - 2 * screenScope.outerGap)
+                    clip: root.widthAnimating
                     color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
                     border.width: 1
                     border.color: Appearance.colors.colLayer0Border
                     radius: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
-
-                    Behavior on width {
-                        animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
-                    }
 
                     TapHandler {
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
@@ -799,8 +832,15 @@ Scope {
                     Item {
                         id: sidebarLeftContentHost
                         readonly property bool panelActive: sidebarLeftBackground.panelActive
-                        anchors.fill: parent
-                        anchors.margins: sidebarLeftBackground.border.width
+                        x: sidebarLeftBackground.border.width
+                        y: sidebarLeftBackground.border.width
+                        width: Math.max(
+                            1,
+                            (root.widthAnimating
+                                ? Math.max(root.sidebarWidth, Appearance.sizes.sidebarWidthExtended)
+                                : root.sidebarWidth) - sidebarLeftBackground.border.width * 2
+                        )
+                        height: Math.max(1, sidebarLeftBackground.height - sidebarLeftBackground.border.width * 2)
                     }
                 }
             }
