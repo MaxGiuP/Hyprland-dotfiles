@@ -131,6 +131,8 @@ class Wayland:
         self._await_since = 0.0
         self._probe_timer = 0
         self._probe_retries = 0
+        self._probe_exhausted = False
+        self._last_text_change = 0.0
         self._shm_pool = None
         self._x_surface = self._x_popup = self._x_buf = None
         self._y_surface = self._y_popup = None
@@ -138,6 +140,7 @@ class Wayland:
         self._y_batch = None
         self._y_batch_seq = 0
         self.timer = self.watch = self.expiry = 0
+        self._timer_ms = 0
         self.awake = True
         self.registry = self.display.get_registry()
         self.registry.dispatcher['global'] = self._global
@@ -203,12 +206,15 @@ class Wayland:
 
     def _run_followup_probe(self):
         self._probe_timer = 0
-        if not (self.method and self.state.active and self.state.allowed):
+        if not (self.method and self.state.active and self.state.allowed) or self._probe_exhausted:
             return False
-        self._probe_caret(force=True)
-        if not self.has_caret and self._probe_retries < 2:
+        if not self.has_caret:
+            if self._probe_retries >= 2:
+                self._probe_exhausted = True
+                self._awaiting_cursor_rect = False
+                return False
             self._probe_retries += 1
-            self._schedule_followup_probe(55)
+        self._probe_caret(force=True)
         return False
 
     def _reset_caret(self):
@@ -226,11 +232,13 @@ class Wayland:
         self._awaiting_cursor_rect = False
         self._await_since = 0.0
         self._probe_retries = 0
+        self._probe_exhausted = False
 
     def _activate(self, _):
         self._reset_caret()
         self._awaiting_cursor_rect = True
         self._await_since = time.monotonic()
+        self._last_text_change = self._await_since
         self.state.activate()
 
     def _deactivate(self, _):
@@ -275,6 +283,8 @@ class Wayland:
         if not (self.method and self._x_surface and self._y_surface and self._shm_pool
                 and self.state.active and self.state.allowed):
             return
+        if self._probe_exhausted and not force:
+            return
         if not force and self.has_caret and (time.monotonic() - self._last_probe) < 0.06:
             return
         self._probed_since_activate = True
@@ -284,14 +294,12 @@ class Wayland:
             self._x_surface.attach(None, 0, 0)
             self._x_surface.commit()
 
-            if self._known_y is not None:
+            if self.has_caret and self._known_y is not None:
                 lo_h = max(8, ((self._known_y - 20) // 8) * 8)
                 hi_h = min(2240, ((self._known_y + 20 + 7) // 8) * 8)
                 if hi_h <= lo_h:
                     hi_h = min(2240, lo_h + 8)
                 self._start_y_batch('bracket', [lo_h, hi_h], flush=False)
-            else:
-                self._start_y_batch('coarse', list(range(160, 2081, 160)), flush=False)
             self.display.flush()
         except (OSError, RuntimeError):
             self._y_batch = None
@@ -311,14 +319,26 @@ class Wayland:
         if (rw, rh) == (500, 500) or rh <= 0:
             self._y_batch = None
             self._last_probe = 0.0
-            self._awaiting_cursor_rect = True
-            self._schedule_followup_probe(18)
+            if self._probe_retries >= 2:
+                self._probe_exhausted = True
+                self._awaiting_cursor_rect = False
+            else:
+                self._awaiting_cursor_rect = True
+                self._schedule_followup_probe(25)
             return
+        need_coarse_y = (not self.has_caret or self._known_y is None) and self._y_batch is None
         self.has_caret = True
+        self._probe_exhausted = False
+        self._probe_retries = 0
         self._last_probe = time.monotonic()
         self.dist_right = max(0, 3840 - int(rx))
         self.caret_width = max(1, min(200, int(rw)))
         self.caret_height = max(14, min(120, int(rh)))
+        if need_coarse_y:
+            try:
+                self._start_y_batch('coarse', list(range(160, 2081, 160)), flush=True)
+            except (OSError, RuntimeError):
+                self._y_batch = None
 
     def _on_y_rect(self, _, rx, ry, rw, rh):
         batch = self._y_batch
@@ -421,18 +441,21 @@ class Wayland:
 
     def focus(self, kind):
         self._reset_caret()
+        self._last_text_change = time.monotonic()
         self.state.focus(kind)
         if self.state.active and self.state.allowed:
             self._awaiting_cursor_rect = True
             self._await_since = time.monotonic()
             self._probe_caret(force=True)
-            self._schedule_followup_probe(18)
+            self._schedule_followup_probe(25)
         self._schedule()
 
     def _done(self, _):
         previous = self.state.generation
         self.state.done()
         if previous != self.state.generation:
+            self._last_text_change = time.monotonic()
+            self._probe_exhausted = False
             if self.expiry:
                 GLib.source_remove(self.expiry)
             self.expiry = GLib.timeout_add(6200, self._expire) if self.state.current else 0
@@ -441,9 +464,15 @@ class Wayland:
             self._probe_retries = 0
             if self.state.current is not None:
                 self._probe_caret()
-                self._schedule_followup_probe(18)
-        elif self.state.active and self.state.allowed and (self._awaiting_cursor_rect or not self.has_caret):
-            self._probe_caret(force=True)
+                self._schedule_followup_probe(25)
+        elif (
+            self.state.active
+            and self.state.allowed
+            and not self._probe_exhausted
+            and not self._probe_timer
+            and (self._awaiting_cursor_rect or not self.has_caret)
+        ):
+            self._schedule_followup_probe(25)
         self._schedule()
 
     def _expire(self):
@@ -455,8 +484,11 @@ class Wayland:
         self.awake = awake
         self._schedule()
 
+    def _desired_refresh_ms(self):
+        return 60 if (time.monotonic() - self._last_text_change) < 1.5 else 300
+
     def _schedule(self):
-        typing = self.method and self.state.allowed and self.state.kind in BROWSERS
+        typing = bool(self.method and self.state.active and self.state.allowed and self.state.kind in BROWSERS)
         if typing and self.notifier and not self.idle:
             factory = (self.notifier.get_input_idle_notification if self.idle_version >= 2
                        else self.notifier.get_idle_notification)
@@ -465,17 +497,22 @@ class Wayland:
             self.idle.dispatcher['resumed'] = lambda _: self._awake(True)
             self.display.flush()
         if typing and self.awake:
+            want_ms = self._desired_refresh_ms()
+            if self.timer and self._timer_ms != want_ms:
+                GLib.source_remove(self.timer)
+                self.timer = 0
             if not self.timer:
-                self.timer = GLib.timeout_add(36, self._refresh)
+                self._timer_ms = want_ms
+                self.timer = GLib.timeout_add(want_ms, self._refresh)
         elif self.timer:
             GLib.source_remove(self.timer)
-            self.timer = 0
+            self.timer = self._timer_ms = 0
 
     def _refresh(self):
         # Refresh browser context without sending any text or keystrokes.
         # An empty commit leaves the document and composition unchanged.
-        if not self.method or not self.state.allowed or self.state.kind not in BROWSERS:
-            self.timer = 0
+        if not (self.method and self.state.active and self.state.allowed and self.state.kind in BROWSERS):
+            self.timer = self._timer_ms = 0
             return False
         if self.state.waiting or getattr(self, '_y_batch', None) is not None or (
             getattr(self, '_awaiting_cursor_rect', False) and (time.monotonic() - getattr(self, '_await_since', 0.0)) < 0.035
@@ -483,6 +520,10 @@ class Wayland:
             return True
         self.method.commit(self.state.serial)
         self.display.flush()
+        if self._desired_refresh_ms() != self._timer_ms:
+            self.timer = self._timer_ms = 0
+            self._schedule()
+            return False
         return True
 
     def replace(self, *args):

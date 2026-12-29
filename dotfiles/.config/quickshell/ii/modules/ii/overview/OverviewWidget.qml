@@ -16,6 +16,8 @@ import Quickshell.Hyprland
 Item {
     id: root
     required property var screen
+    property bool panelOpen: GlobalStates.overviewOpen
+    property bool motionArmed: false
     readonly property HyprlandMonitor monitor: Hyprland.monitorFor(screen)
     readonly property var toplevels: ToplevelManager.toplevels
     readonly property int workspacesShown: Config.options.overview.rows * Config.options.overview.columns
@@ -346,6 +348,8 @@ Item {
                 delegate: OverviewWindow {
                     id: window
                     required property var modelData
+                    panelOpen: root.panelOpen
+                    animateLayout: root.motionArmed && !Appearance.reduceMotion
                     property int monitorId: windowData?.monitor
                     property var monitor: HyprlandData.monitors.find(m => m.id == monitorId)
                     property var address: `0x${modelData.HyprlandToplevel.address}`
@@ -542,21 +546,27 @@ Item {
                 border.width: 2
                 border.color: root.activeBorderColor
                 Behavior on x {
+                    enabled: root.motionArmed && !Appearance.reduceMotion
                     animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                 }
                 Behavior on y {
+                    enabled: root.motionArmed && !Appearance.reduceMotion
                     animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                 }
                 Behavior on topLeftRadius {
+                    enabled: root.motionArmed && !Appearance.reduceMotion
                     animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
                 }
                 Behavior on topRightRadius {
+                    enabled: root.motionArmed && !Appearance.reduceMotion
                     animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
                 }
                 Behavior on bottomLeftRadius {
+                    enabled: root.motionArmed && !Appearance.reduceMotion
                     animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
                 }
                 Behavior on bottomRightRadius {
+                    enabled: root.motionArmed && !Appearance.reduceMotion
                     animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
                 }
             }

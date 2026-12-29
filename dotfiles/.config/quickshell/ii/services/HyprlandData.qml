@@ -546,7 +546,7 @@ Singleton {
     Process {
         id: workspaceEventSocket
         running: root.workspaceEventSocketPath.length > 0
-        command: ["python3", "-u", root.workspaceEventBridgePath, root.workspaceEventSocketPath]
+        command: [`${Quickshell.env("HOME")}/.local/bin/ii-fast`, "workspace-stream", root.workspaceEventSocketPath]
         property bool startConfirmed: false
         stdout: SplitParser {
             onRead: line => root.handleWorkspaceSocketLine(line)

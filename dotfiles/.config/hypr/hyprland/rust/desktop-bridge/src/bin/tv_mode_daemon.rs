@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -868,7 +869,11 @@ fn watch_controller(mut device: Device, path: PathBuf) {
                                 focus_axes.insert(code, normalize_axis(&absinfo, code, value));
                             }
                             if scroll_axes.contains_key(&code) {
-                                scroll_axes.insert(code, normalize_axis(&absinfo, code, value));
+                                let norm = normalize_axis(&absinfo, code, value);
+                                scroll_axes.insert(code, norm);
+                                if norm.abs() < 0.35 {
+                                    scroll_started.remove(&code);
+                                }
                             }
                             if code == AbsoluteAxisCode::ABS_HAT0X.0 && value != 0 {
                                 ydotool_key(
@@ -960,7 +965,11 @@ fn watch_controller(mut device: Device, path: PathBuf) {
             Err(_) => break,
         }
 
-        if last_repeat.elapsed() >= Duration::from_millis(120) {
+        let stick_active = focus_axes.values().any(|v| v.abs() >= 0.35)
+            || scroll_axes.values().any(|v| v.abs() >= 0.35);
+        if !stick_active {
+            scroll_started.clear();
+        } else if last_repeat.elapsed() >= Duration::from_millis(120) {
             if let Some((&axis, &value)) = focus_axes
                 .iter()
                 .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
@@ -981,7 +990,26 @@ fn watch_controller(mut device: Device, path: PathBuf) {
             }
             last_repeat = Instant::now();
         }
-        thread::sleep(Duration::from_millis(10));
+        let timeout_ms: libc::c_int = if stick_active {
+            (120_i32 - last_repeat.elapsed().as_millis().min(120) as i32).clamp(1, 120)
+        } else {
+            -1
+        };
+        let mut pfd = libc::pollfd {
+            fd: device.as_raw_fd(),
+            events: libc::POLLIN | libc::POLLERR | libc::POLLHUP,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+        if rc < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() != ErrorKind::Interrupted {
+                break;
+            }
+        }
+        if (pfd.revents & (libc::POLLERR | libc::POLLHUP)) != 0 {
+            break;
+        }
     }
     eprintln!(
         "[tv-controller] controller disconnected: {}",
@@ -992,25 +1020,31 @@ fn watch_controller(mut device: Device, path: PathBuf) {
 fn controller_supervisor() -> ! {
     let name = Regex::new("(?i)x-?box").unwrap();
     let mut active = HashSet::<PathBuf>::new();
+    let mut last_stamp: Option<(Option<SystemTime>, usize)> = None;
     loop {
         active.retain(|path| path.exists());
-        for (path, device) in evdev::enumerate() {
-            if active.contains(&path) || !name.is_match(device.name().unwrap_or_default()) {
-                continue;
+        let mtime = fs::metadata("/dev/input").ok().and_then(|m| m.modified().ok());
+        let stamp = (mtime, active.len());
+        if last_stamp != Some(stamp) {
+            for (path, device) in evdev::enumerate() {
+                if active.contains(&path) || !name.is_match(device.name().unwrap_or_default()) {
+                    continue;
+                }
+                let keys = device.supported_keys();
+                let axes = device.supported_absolute_axes();
+                let matching = keys.is_some_and(|keys| {
+                    keys.contains(KeyCode::BTN_SELECT) && keys.contains(KeyCode::BTN_START)
+                }) && axes.is_some_and(|axes| {
+                    axes.contains(AbsoluteAxisCode::ABS_Z) && axes.contains(AbsoluteAxisCode::ABS_RZ)
+                });
+                if matching {
+                    active.insert(path.clone());
+                    thread::spawn(move || watch_controller(device, path));
+                }
             }
-            let keys = device.supported_keys();
-            let axes = device.supported_absolute_axes();
-            let matching = keys.is_some_and(|keys| {
-                keys.contains(KeyCode::BTN_SELECT) && keys.contains(KeyCode::BTN_START)
-            }) && axes.is_some_and(|axes| {
-                axes.contains(AbsoluteAxisCode::ABS_Z) && axes.contains(AbsoluteAxisCode::ABS_RZ)
-            });
-            if matching {
-                active.insert(path.clone());
-                thread::spawn(move || watch_controller(device, path));
-            }
+            last_stamp = Some((mtime, active.len()));
         }
-        thread::sleep(Duration::from_secs(2));
+        thread::sleep(Duration::from_secs(3));
     }
 }
 

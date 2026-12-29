@@ -10,6 +10,8 @@ Singleton {
     id: root
 
     readonly property bool standalone: Quickshell.env("II_SETTINGS_APP") === "1"
+    property bool hostWindowVisible: Quickshell.env("II_SETTINGS_HIDDEN") !== "1"
+    onHostWindowVisibleChanged: if (!root.hostWindowVisible) reconnect.stop()
     property bool gameModeActive: false
     property alias currentMode: snapshot.currentMode
 
@@ -34,16 +36,16 @@ Singleton {
     }
     Process {
         id: watch
+        running: root.standalone && root.hostWindowVisible
         command: root.ipc.concat(["listen", "desktopMode", "stateChanged"])
         onStarted: root.sync()
         stdout: SplitParser { onRead: root.sync() }
-        onExited: reconnect.restart()
+        onExited: if (root.standalone && root.hostWindowVisible) reconnect.restart()
     }
-    Component.onCompleted: if (standalone) watch.running = true
     Timer {
         id: reconnect
         interval: 3000
-        onTriggered: if (root.standalone) watch.running = true
+        onTriggered: if (root.standalone && root.hostWindowVisible) watch.running = true
     }
     Process {
         id: request

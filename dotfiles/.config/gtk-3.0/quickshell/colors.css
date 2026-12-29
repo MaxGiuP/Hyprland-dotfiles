@@ -10,83 +10,83 @@
  *    reads @bg_color, @base_color, @selected_bg_color etc. gets our
  *    Material You colors automatically, including NemoIconContainer.
  * ══════════════════════════════════════════════════════════════ */
-@define-color theme_fg_color            #efdee0;
-@define-color theme_bg_color            #191113;
-@define-color theme_base_color          #191113;
-@define-color theme_text_color          #efdee0;
-@define-color theme_selected_bg_color   #713343;
-@define-color theme_selected_fg_color   #ffd9df;
-@define-color theme_unfocused_fg_color  #efdee0;
-@define-color theme_unfocused_bg_color  #191113;
-@define-color theme_unfocused_base_color #191113;
-@define-color theme_unfocused_text_color #efdee0;
-@define-color theme_unfocused_selected_bg_color  #5b3f45;
-@define-color theme_unfocused_selected_fg_color  #ffd9df;
-@define-color fg_color                  #efdee0;
-@define-color bg_color                  #191113;
-@define-color base_color                #191113;
-@define-color text_color                #efdee0;
-@define-color selected_bg_color         #713343;
-@define-color selected_fg_color         #ffd9df;
-@define-color insensitive_bg_color      #22191b;
-@define-color insensitive_fg_color      #d6c2c4;
-@define-color insensitive_base_color    #191113;
-@define-color unfocused_insensitive_color #d6c2c4;
-@define-color borders                   #524345;
-@define-color unfocused_borders         #524345;
-@define-color link_color                #ffb1c1;
-@define-color placeholder_text_color    #d6c2c4;
-@define-color content_view_bg           #191113;
-@define-color text_view_bg              #191113;
-@define-color wm_bg                     #312829;
-@define-color wm_bg_unfocused           #261d1f;
+@define-color theme_fg_color            #e6e2dd;
+@define-color theme_bg_color            #141311;
+@define-color theme_base_color          #141311;
+@define-color theme_text_color          #e6e2dd;
+@define-color theme_selected_bg_color   #4a4733;
+@define-color theme_selected_fg_color   #e9e3c7;
+@define-color theme_unfocused_fg_color  #e6e2dd;
+@define-color theme_unfocused_bg_color  #141311;
+@define-color theme_unfocused_base_color #141311;
+@define-color theme_unfocused_text_color #e6e2dd;
+@define-color theme_unfocused_selected_bg_color  #49473a;
+@define-color theme_unfocused_selected_fg_color  #e8e2d0;
+@define-color fg_color                  #e6e2dd;
+@define-color bg_color                  #141311;
+@define-color base_color                #141311;
+@define-color text_color                #e6e2dd;
+@define-color selected_bg_color         #4a4733;
+@define-color selected_fg_color         #e9e3c7;
+@define-color insensitive_bg_color      #1c1b19;
+@define-color insensitive_fg_color      #cac6c2;
+@define-color insensitive_base_color    #141311;
+@define-color unfocused_insensitive_color #cac6c2;
+@define-color borders                   #484743;
+@define-color unfocused_borders         #484743;
+@define-color link_color                #ccc7ac;
+@define-color placeholder_text_color    #cac6c2;
+@define-color content_view_bg           #141311;
+@define-color text_view_bg              #141311;
+@define-color wm_bg                     #2b2a27;
+@define-color wm_bg_unfocused           #201f1d;
 
-@define-color accent_color              #ffb1c1;
-@define-color accent_bg_color           #ffb1c1;
-@define-color accent_fg_color           #551d2d;
+@define-color accent_color              #ccc7ac;
+@define-color accent_bg_color           #ccc7ac;
+@define-color accent_fg_color           #33311e;
 @define-color destructive_color         #b3261e;
 @define-color destructive_bg_color      #b3261e;
 @define-color destructive_fg_color      #ffffff;
-@define-color success_color             #ecbe91;
-@define-color warning_color             #e4bdc3;
+@define-color success_color             #cdc7a3;
+@define-color warning_color             #cbc7b5;
 @define-color error_color               #ffb4ab;
 
-@define-color window_bg_color           #191113;
-@define-color window_fg_color           #efdee0;
-@define-color view_bg_color             #191113;
-@define-color view_fg_color             #efdee0;
-@define-color headerbar_bg_color        #312829;
-@define-color headerbar_fg_color        #efdee0;
-@define-color headerbar_border_color    #524345;
-@define-color headerbar_backdrop_color  #261d1f;
-@define-color headerbar_shade_color     #524345;
-@define-color sidebar_bg_color          #22191b;
-@define-color sidebar_fg_color          #efdee0;
-@define-color card_bg_color             #261d1f;
-@define-color card_fg_color             #efdee0;
-@define-color popover_bg_color          #3c3234;
-@define-color popover_fg_color          #efdee0;
-@define-color thumbnail_bg_color        #261d1f;
-@define-color thumbnail_fg_color        #efdee0;
+@define-color window_bg_color           #141311;
+@define-color window_fg_color           #e6e2dd;
+@define-color view_bg_color             #141311;
+@define-color view_fg_color             #e6e2dd;
+@define-color headerbar_bg_color        #2b2a27;
+@define-color headerbar_fg_color        #e6e2dd;
+@define-color headerbar_border_color    #484743;
+@define-color headerbar_backdrop_color  #201f1d;
+@define-color headerbar_shade_color     #484743;
+@define-color sidebar_bg_color          #1c1b19;
+@define-color sidebar_fg_color          #e6e2dd;
+@define-color card_bg_color             #201f1d;
+@define-color card_fg_color             #e6e2dd;
+@define-color popover_bg_color          #363532;
+@define-color popover_fg_color          #e6e2dd;
+@define-color thumbnail_bg_color        #201f1d;
+@define-color thumbnail_fg_color        #e6e2dd;
 
-@define-color primary_color              #ffb1c1;
-@define-color on_primary_color           #551d2d;
-@define-color primary_container_color    #713343;
-@define-color on_primary_container_color #ffd9df;
-@define-color secondary_color            #e4bdc3;
-@define-color on_secondary_color         #43292f;
-@define-color secondary_container_color  #5b3f45;
-@define-color on_secondary_container_color #ffd9df;
-@define-color outline_color              #9e8c8f;
-@define-color outline_variant_color      #524345;
-@define-color on_surface                 #efdee0;
-@define-color on_surface_variant         #d6c2c4;
-@define-color surface_bright             #413738;
-@define-color surface_container_lowest  #140c0e;
-@define-color surface_container_low     #22191b;
-@define-color surface_container         #261d1f;
-@define-color surface_container_high    #312829;
-@define-color surface_container_highest #3c3234;
+@define-color primary_color              #ccc7ac;
+@define-color on_primary_color           #33311e;
+@define-color primary_container_color    #4a4733;
+@define-color on_primary_container_color #e9e3c7;
+@define-color secondary_color            #cbc7b5;
+@define-color on_secondary_color         #333124;
+@define-color secondary_container_color  #49473a;
+@define-color on_secondary_container_color #e8e2d0;
+@define-color outline_color              #93908c;
+@define-color outline_variant_color      #484743;
+@define-color on_surface                 #e6e2dd;
+@define-color on_surface_variant         #cac6c2;
+@define-color surface_bright             #3a3936;
+@define-color surface_container_lowest  #0f0e0c;
+@define-color surface_container_low     #1c1b19;
+@define-color surface_container         #201f1d;
+@define-color surface_container_high    #2b2a27;
+@define-color surface_container_highest #363532;
 
 /* ══════════════════════════════════════════════════════════════
  * 2. WINDOW & BACKGROUND
@@ -95,8 +95,8 @@ window,
 window.background,
 .background,
 dialog {
-  background-color: #191113;
-  color: #efdee0;
+  background-color: #141311;
+  color: #e6e2dd;
 }
 
 /* GTK3 containers don't inherit background — set them explicitly so nothing
@@ -111,8 +111,8 @@ window:not(.lunar):not(.lunar-dialog) > box > stack,
 window:not(.lunar):not(.lunar-dialog) > box > paned,
 window:not(.lunar):not(.lunar-dialog) > box > box > box,
 window:not(.lunar):not(.lunar-dialog) > box > box > paned {
-  background-color: #191113;
-  color: #efdee0;
+  background-color: #141311;
+  color: #e6e2dd;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -122,27 +122,27 @@ headerbar,
 .titlebar,
 headerbar.titlebar,
 .titlebar.horizontal {
-  background-color: #312829;
+  background-color: #2b2a27;
   background-image: none;
-  color: #efdee0;
-  border-bottom: 1px solid #524345;
+  color: #e6e2dd;
+  border-bottom: 1px solid #484743;
   box-shadow: none;
 }
 headerbar:backdrop,
 .titlebar:backdrop {
-  background-color: #261d1f;
+  background-color: #201f1d;
   background-image: none;
-  color: #d6c2c4;
+  color: #cac6c2;
   box-shadow: none;
 }
 headerbar .title,
 .titlebar .title {
-  color: #efdee0;
+  color: #e6e2dd;
   font-weight: 600;
 }
 headerbar .subtitle,
 .titlebar .subtitle {
-  color: #d6c2c4;
+  color: #cac6c2;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -152,9 +152,9 @@ toolbar,
 toolbar.primary-toolbar,
 .toolbar,
 .primary-toolbar {
-  background-color: #312829;
+  background-color: #2b2a27;
   background-image: none;
-  color: #efdee0;
+  color: #e6e2dd;
   box-shadow: none;
   /* border-bottom-width is 0 (default), but border-bottom-color still defaults
    * to currentColor.  Chrome/Brave read border-bottom-color from the GTK3
@@ -168,7 +168,7 @@ toolbar.primary-toolbar,
 toolbar:backdrop,
 .toolbar:backdrop,
 .primary-toolbar:backdrop {
-  background-color: #261d1f;
+  background-color: #201f1d;
 }
 toolbar button,
 toolbar > toolbutton,
@@ -176,7 +176,7 @@ toolbar > toolbutton,
 .primary-toolbar button {
   background-color: transparent;
   background-image: none;
-  color: #efdee0;
+  color: #e6e2dd;
   border: none;
   box-shadow: none;
 }
@@ -221,10 +221,10 @@ window.thunar-window headerbar,
 .nemo-window .primary-toolbar,
 .thunar .primary-toolbar,
 .thunar-window .primary-toolbar {
-  background-color: #261d1f;
+  background-color: #201f1d;
   background-image: none;
-  color: #efdee0;
-  border-color: #524345;
+  color: #e6e2dd;
+  border-color: #484743;
   box-shadow: none;
 }
 .thunar,
@@ -239,9 +239,9 @@ window.thunar-window,
 .thunar-window notebook,
 .thunar scrolledwindow,
 .thunar-window scrolledwindow {
-  background-color: #191113;
+  background-color: #141311;
   background-image: none;
-  color: #efdee0;
+  color: #e6e2dd;
 }
 .thunar headerbar,
 .thunar-window headerbar,
@@ -255,11 +255,11 @@ window.thunar-window,
 .thunar-window .location-toolbar,
 .thunar .primary-toolbar,
 .thunar-window .primary-toolbar {
-  background: #261d1f;
-  background-color: #261d1f;
+  background: #201f1d;
+  background-color: #201f1d;
   background-image: none;
-  color: #efdee0;
-  border-bottom: 1px solid #524345;
+  color: #e6e2dd;
+  border-bottom: 1px solid #484743;
   box-shadow: none;
 }
 .nemo-window headerbar button,
@@ -275,10 +275,10 @@ window.thunar-window,
 .nemo-window .linked > button,
 .thunar .linked > button,
 .thunar-window .linked > button {
-  background-color: #261d1f;
+  background-color: #201f1d;
   background-image: none;
-  color: #efdee0;
-  border-color: #524345;
+  color: #e6e2dd;
+  border-color: #484743;
   box-shadow: none;
 }
 .nemo-window headerbar button:hover,
@@ -291,21 +291,21 @@ window.thunar-window,
 .thunar-window .standard-toolbar button:hover,
 .thunar .location-toolbar button:hover,
 .thunar-window .location-toolbar button:hover {
-  background-color: #413738;
+  background-color: #3a3936;
 }
 
 /* ══════════════════════════════════════════════════════════════
  * 5. MENU BAR
  * ══════════════════════════════════════════════════════════════ */
 menubar {
-  background-color: #312829;
+  background-color: #2b2a27;
   background-image: none;
-  color: #efdee0;
+  color: #e6e2dd;
 }
 menubar > menuitem:hover,
 menubar > menuitem:selected {
-  background-color: alpha(#ffb1c1, 0.14);
-  color: #efdee0;
+  background-color: alpha(#ccc7ac, 0.14);
+  color: #e6e2dd;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -314,29 +314,40 @@ menubar > menuitem:selected {
 menu,
 .menu,
 .context-menu {
-  background-color: #3c3234;
-  color: #efdee0;
-  border: 1px solid #524345;
+  background-color: #363532;
+  color: #e6e2dd;
+  border: 1px solid #484743;
+}
+popover,
+popover.background,
+window.popup,
+window.popup.csd,
+.csd.popup {
+  background-color: #363532;
+  background-image: none;
+  color: #e6e2dd;
+  border: 1px solid #484743;
+  border-radius: 10px;
 }
 menuitem,
 .menuitem {
-  color: #efdee0;
+  color: #e6e2dd;
 }
 menuitem:hover {
-  background-color: alpha(#ffb1c1, 0.14);
-  color: #efdee0;
+  background-color: alpha(#ccc7ac, 0.14);
+  color: #e6e2dd;
 }
 menuitem:selected,
 menuitem:active {
-  background-color: alpha(#ffb1c1, 0.22);
-  color: #efdee0;
+  background-color: alpha(#ccc7ac, 0.22);
+  color: #e6e2dd;
 }
 menuitem:disabled {
-  color: #d6c2c4;
+  color: #cac6c2;
 }
 menu separator,
 .menu separator {
-  background-color: #524345;
+  background-color: #484743;
   min-height: 1px;
 }
 
@@ -356,33 +367,33 @@ scrolledwindow > iconview,
 viewport,
 viewport > *,
 nemo-canvas-item {
-  background-color: #191113;
+  background-color: #141311;
   background-image: none;
-  color: #efdee0;
+  color: #e6e2dd;
 }
 
 treeview,
 treeview.view,
 iconview,
 iconview > cell {
-  background-color: #191113;
-  color: #efdee0;
+  background-color: #141311;
+  color: #e6e2dd;
   background-image: none;
 }
 treeview.view:hover {
-  background-color: #261d1f;
+  background-color: #201f1d;
 }
 treeview.view:selected,
 treeview.view:selected:focus,
 iconview:selected,
 iconview:selected:focus,
 iconview > cell:selected {
-  background-color: #713343;
-  color: #ffd9df;
+  background-color: #4a4733;
+  color: #e9e3c7;
 }
 treeview.view:selected:backdrop {
-  background-color: #5b3f45;
-  color: #ffd9df;
+  background-color: #49473a;
+  color: #e8e2d0;
 }
 
 /* Explicit Nemo/Thunar content views */
@@ -415,9 +426,9 @@ treeview.view:selected:backdrop {
 .thunar-window viewport,
 standard-view,
 .standard-view {
-  background-color: #191113;
+  background-color: #141311;
   background-image: none;
-  color: #efdee0;
+  color: #e6e2dd;
   box-shadow: none;
 }
 .nemo-window nemo-canvas-item,
@@ -425,9 +436,9 @@ standard-view,
 .thunar-window standard-view,
 .thunar .standard-view,
 .thunar-window .standard-view {
-  background-color: #191113;
+  background-color: #141311;
   background-image: none;
-  color: #efdee0;
+  color: #e6e2dd;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -441,26 +452,26 @@ placessidebar > viewport,
 nemo-places-sidebar,
 nemo-places-sidebar list,
 places-treeview {
-  background-color: #22191b;
-  color: #efdee0;
+  background-color: #1c1b19;
+  color: #e6e2dd;
   background-image: none;
 }
 .sidebar row,
 .navigation-sidebar row,
 placessidebar row {
   background-color: transparent;
-  color: #efdee0;
+  color: #e6e2dd;
 }
 .sidebar row:hover,
 .navigation-sidebar row:hover,
 placessidebar row:hover {
-  background-color: alpha(#713343, 0.18);
+  background-color: alpha(#4a4733, 0.18);
 }
 .sidebar row:selected,
 .navigation-sidebar row:selected,
 placessidebar row:selected {
-  background-color: #713343;
-  color: #ffd9df;
+  background-color: #4a4733;
+  color: #e9e3c7;
 }
 
 /* Explicit Nemo/Thunar sidebars */
@@ -471,9 +482,9 @@ placessidebar row:selected {
 .thunar .shortcuts-pane,
 .thunar-window .sidebar,
 .thunar-window .shortcuts-pane {
-  background-color: #22191b;
+  background-color: #1c1b19;
   background-image: none;
-  color: #efdee0;
+  color: #e6e2dd;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -481,9 +492,9 @@ placessidebar row:selected {
  * ══════════════════════════════════════════════════════════════ */
 statusbar,
 .statusbar {
-  background-color: #22191b;
-  color: #d6c2c4;
-  border-top: 1px solid #524345;
+  background-color: #1c1b19;
+  color: #cac6c2;
+  border-top: 1px solid #484743;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -493,19 +504,19 @@ path-bar,
 path-bar > button,
 path-bar > button.text-button,
 path-bar > button.image-button {
-  background-color: #261d1f;
+  background-color: #201f1d;
   background-image: none;
-  color: #efdee0;
+  color: #e6e2dd;
   box-shadow: none;
 }
 path-bar > button:hover {
-  background-color: #312829;
+  background-color: #2b2a27;
 }
 path-bar > button:checked,
 path-bar > button:active {
-  background-color: #ffb1c1;
+  background-color: #ccc7ac;
   background-image: none;
-  color: #551d2d;
+  color: #33311e;
 }
 
 .nemo-window path-bar,
@@ -514,10 +525,10 @@ path-bar > button:active {
 .thunar path-bar > button,
 .thunar-window path-bar,
 .thunar-window path-bar > button {
-  background-color: #312829;
+  background-color: #2b2a27;
   background-image: none;
-  color: #efdee0;
-  border-color: #524345;
+  color: #e6e2dd;
+  border-color: #484743;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -525,17 +536,17 @@ path-bar > button:active {
  * ══════════════════════════════════════════════════════════════ */
 entry,
 spinbutton {
-  background-color: #261d1f;
-  color: #efdee0;
-  border: 1px solid #524345;
+  background-color: #201f1d;
+  color: #e6e2dd;
+  border: 1px solid #484743;
   box-shadow: none;
   background-image: none;
 }
 entry:focus,
 entry:focus-within,
 spinbutton:focus {
-  border-color: #ffb1c1;
-  background-color: #261d1f;
+  border-color: #ccc7ac;
+  background-color: #201f1d;
   background-image: none;
 }
 entry.search,
@@ -553,12 +564,12 @@ searchbar entry.search:focus,
 searchbar entry.search:focus-within,
 searchbar searchentry:focus,
 searchbar searchentry:focus-within {
-  background-color: #312829;
+  background-color: #2b2a27;
   background-image: none;
 }
 entry:disabled {
-  background-color: #22191b;
-  color: #d6c2c4;
+  background-color: #1c1b19;
+  color: #cac6c2;
 }
 
 .nemo-window entry,
@@ -567,10 +578,10 @@ entry:disabled {
 .nemo-window .linked > entry,
 .thunar .linked > entry,
 .thunar-window .linked > entry {
-  background-color: #312829;
+  background-color: #2b2a27;
   background-image: none;
-  color: #efdee0;
-  border-color: #524345;
+  color: #e6e2dd;
+  border-color: #484743;
   box-shadow: none;
 }
 
@@ -578,29 +589,29 @@ entry:disabled {
  * 12. BUTTONS
  * ══════════════════════════════════════════════════════════════ */
 button {
-  background-color: #312829;
+  background-color: #2b2a27;
   background-image: none;
-  color: #efdee0;
-  border: 1px solid #524345;
+  color: #e6e2dd;
+  border: 1px solid #484743;
   box-shadow: none;
 }
 button:hover {
-  background-color: #413738;
+  background-color: #3a3936;
 }
 button:active,
 button:checked {
-  background-color: #ffb1c1;
-  color: #551d2d;
-  border-color: #ffb1c1;
+  background-color: #ccc7ac;
+  color: #33311e;
+  border-color: #ccc7ac;
 }
 button:disabled {
-  background-color: #22191b;
-  color: #d6c2c4;
+  background-color: #1c1b19;
+  color: #cac6c2;
 }
 button.suggested-action {
-  background-color: #ffb1c1;
-  color: #551d2d;
-  border-color: #ffb1c1;
+  background-color: #ccc7ac;
+  color: #33311e;
+  border-color: #ccc7ac;
 }
 button.destructive-action {
   background-color: #b3261e;
@@ -614,32 +625,32 @@ button.flat:active {
 }
 button.flat {
   background-color: transparent;
-  color: #efdee0;
+  color: #e6e2dd;
 }
 button.flat:hover {
   background-color: alpha(white, 0.08);
 }
 button.flat:active,
 button.flat:checked {
-  background-color: #ffb1c1;
-  color: #551d2d;
+  background-color: #ccc7ac;
+  color: #33311e;
 }
 
 /* ══════════════════════════════════════════════════════════════
  * 13. NOTEBOOK TABS
  * ══════════════════════════════════════════════════════════════ */
 notebook > header {
-  background-color: #312829;
-  border-bottom: 1px solid #524345;
+  background-color: #2b2a27;
+  border-bottom: 1px solid #484743;
 }
 notebook > header tab {
   background-color: transparent;
-  color: #d6c2c4;
+  color: #cac6c2;
 }
 notebook > header tab:checked {
-  background-color: #261d1f;
-  color: #efdee0;
-  border-bottom: 2px solid #ffb1c1;
+  background-color: #201f1d;
+  color: #e6e2dd;
+  border-bottom: 2px solid #ccc7ac;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -649,13 +660,13 @@ scrollbar {
   background-color: transparent;
 }
 scrollbar slider {
-  background-color: alpha(#efdee0, 0.3);
+  background-color: alpha(#e6e2dd, 0.3);
   border-radius: 10px;
   min-width: 6px;
   min-height: 6px;
 }
 scrollbar slider:hover {
-  background-color: alpha(#efdee0, 0.5);
+  background-color: alpha(#e6e2dd, 0.5);
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -668,7 +679,7 @@ scrollbar slider:hover {
 overshoot.top {
   background-color: transparent;
   background-image: -gtk-gradient(radial, center top, 0, center top, 0.5,
-    to(alpha(#ffb1c1, 0.18)), to(alpha(#ffb1c1, 0)));
+    to(alpha(#ccc7ac, 0.18)), to(alpha(#ccc7ac, 0)));
   background-size: 100% 100%;
   background-repeat: no-repeat;
   box-shadow: none;
@@ -676,7 +687,7 @@ overshoot.top {
 overshoot.bottom {
   background-color: transparent;
   background-image: -gtk-gradient(radial, center bottom, 0, center bottom, 0.5,
-    to(alpha(#ffb1c1, 0.18)), to(alpha(#ffb1c1, 0)));
+    to(alpha(#ccc7ac, 0.18)), to(alpha(#ccc7ac, 0)));
   background-size: 100% 100%;
   background-repeat: no-repeat;
   box-shadow: none;
@@ -684,7 +695,7 @@ overshoot.bottom {
 overshoot.left {
   background-color: transparent;
   background-image: -gtk-gradient(radial, left center, 0, left center, 0.5,
-    to(alpha(#ffb1c1, 0.18)), to(alpha(#ffb1c1, 0)));
+    to(alpha(#ccc7ac, 0.18)), to(alpha(#ccc7ac, 0)));
   background-size: 100% 100%;
   background-repeat: no-repeat;
   box-shadow: none;
@@ -692,29 +703,29 @@ overshoot.left {
 overshoot.right {
   background-color: transparent;
   background-image: -gtk-gradient(radial, right center, 0, right center, 0.5,
-    to(alpha(#ffb1c1, 0.18)), to(alpha(#ffb1c1, 0)));
+    to(alpha(#ccc7ac, 0.18)), to(alpha(#ccc7ac, 0)));
   background-size: 100% 100%;
   background-repeat: no-repeat;
   box-shadow: none;
 }
 undershoot.top {
   background-color: transparent;
-  background-image: linear-gradient(to bottom, alpha(#524345, 0.2), transparent);
+  background-image: linear-gradient(to bottom, alpha(#484743, 0.2), transparent);
   box-shadow: none;
 }
 undershoot.bottom {
   background-color: transparent;
-  background-image: linear-gradient(to top, alpha(#524345, 0.2), transparent);
+  background-image: linear-gradient(to top, alpha(#484743, 0.2), transparent);
   box-shadow: none;
 }
 undershoot.left {
   background-color: transparent;
-  background-image: linear-gradient(to right, alpha(#524345, 0.2), transparent);
+  background-image: linear-gradient(to right, alpha(#484743, 0.2), transparent);
   box-shadow: none;
 }
 undershoot.right {
   background-color: transparent;
-  background-image: linear-gradient(to left, alpha(#524345, 0.2), transparent);
+  background-image: linear-gradient(to left, alpha(#484743, 0.2), transparent);
   box-shadow: none;
 }
 
@@ -722,8 +733,8 @@ undershoot.right {
  * 15. SELECTION
  * ══════════════════════════════════════════════════════════════ */
 selection {
-  background-color: #713343;
-  color: #ffd9df;
+  background-color: #4a4733;
+  color: #e9e3c7;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -742,33 +753,33 @@ separator,
   min-height: 0;
 }
 frame > border {
-  border-color: #524345;
+  border-color: #484743;
 }
 
 /* ══════════════════════════════════════════════════════════════
  * 17. INFOBAR
  * ══════════════════════════════════════════════════════════════ */
-infobar.info    > revealer > box { background-color: #312829; color: #efdee0; }
-infobar.warning > revealer > box { background-color: #e4bdc3;  color: #191113; }
+infobar.info    > revealer > box { background-color: #2b2a27; color: #e6e2dd; }
+infobar.warning > revealer > box { background-color: #cbc7b5;  color: #141311; }
 infobar.error   > revealer > box { background-color: #ffb4ab;          color: #690005; }
 
 /* ══════════════════════════════════════════════════════════════
  * 18. TOOLTIP
  * ══════════════════════════════════════════════════════════════ */
 tooltip {
-  background-color: #413738;
-  color: #efdee0;
-  border: 1px solid #524345;
+  background-color: #3a3936;
+  color: #e6e2dd;
+  border: 1px solid #484743;
 }
 
 /* ══════════════════════════════════════════════════════════════
  * 19. LABEL
  * ══════════════════════════════════════════════════════════════ */
 label {
-  color: #efdee0;
+  color: #e6e2dd;
 }
 label:disabled {
-  color: #d6c2c4;
+  color: #cac6c2;
 }
 
 /* ── Chromium / Brave separator fixes (GTK3 user CSS) ─────────────────────────

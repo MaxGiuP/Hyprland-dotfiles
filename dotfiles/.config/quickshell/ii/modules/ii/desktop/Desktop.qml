@@ -1027,8 +1027,7 @@ Scope {
                     width: 240
                     height: inputColumn.implicitHeight + 20
                     radius: Appearance.rounding.normal
-                    color: Qt.rgba(Appearance.colors.colLayer1.r, Appearance.colors.colLayer1.g,
-                                   Appearance.colors.colLayer1.b, 1.0)
+                    color: Appearance.colors.colLayer1
                     border.color: Qt.rgba(1, 1, 1, 0.08)
                     border.width: 1
 
@@ -1059,8 +1058,7 @@ Scope {
                         Rectangle {
                             Layout.fillWidth: true; height: 32
                             radius: Appearance.rounding.small
-                            color: Qt.rgba(Appearance.colors.colLayer2.r, Appearance.colors.colLayer2.g,
-                                           Appearance.colors.colLayer2.b, 1.0)
+                            color: Appearance.colors.colLayer2
                             border.color: nameInput.activeFocus ? Appearance.colors.colPrimary : Qt.rgba(1, 1, 1, 0.1)
                             border.width: 1
 

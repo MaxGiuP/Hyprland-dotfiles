@@ -12,6 +12,8 @@ RowLayout {
     id: root
     spacing: 6
     property bool animateWidth: false
+    property bool panelOpen: GlobalStates.overviewOpen
+    property bool animateLayout: true
     property alias searchInput: searchInput
     property string searchingText
     property string completionText
@@ -68,7 +70,7 @@ RowLayout {
         implicitHeight: 40
         // Keep the search field ready for typing whenever the overview owns
         // the keyboard. Drawer navigation itself is compositor-routed.
-        focus: GlobalStates.overviewOpen
+        focus: root.panelOpen
         font.pixelSize: Appearance.font.pixelSize.small
         placeholderText: Translation.tr("Search apps, files, settings and calculations")
         Accessible.name: placeholderText
@@ -84,7 +86,7 @@ RowLayout {
 
         Behavior on implicitWidth {
             id: searchWidthBehavior
-            enabled: root.animateWidth && !Appearance.reduceMotion
+            enabled: root.animateWidth && root.animateLayout && root.panelOpen && !Appearance.reduceMotion
             NumberAnimation {
                 duration: 180
                 easing.type: Appearance.animation.elementMove.type
@@ -92,7 +94,7 @@ RowLayout {
             }
         }
 
-        onTextChanged: LauncherSearch.query = text
+        onTextChanged: if (root.panelOpen) LauncherSearch.query = text
 
         onAccepted: root.activateResult()
 
@@ -139,7 +141,7 @@ RowLayout {
         colText: toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
         background: MaterialShape {
             RotationAnimation on rotation {
-                running: GlobalStates.overviewOpen && songRecButton.toggled && !Appearance.reduceMotion
+                running: root.panelOpen && songRecButton.toggled && !Appearance.reduceMotion
                 duration: 12000
                 easing.type: Easing.Linear
                 loops: Animation.Infinite

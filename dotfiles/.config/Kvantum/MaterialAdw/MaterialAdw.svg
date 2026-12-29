@@ -42,16 +42,16 @@
     <style
        type="text/css"
        id="current-color-scheme">.ColorScheme-Highlight {
-        color:#713343;
-        stop-color:#713343;
+        color:#4a4733;
+        stop-color:#4a4733;
       }
       .ColorScheme-Background {
         color:#19120c;
         stop-color:#19120c;
       }
       .ColorScheme-Highlight {
-        color:#713343;
-        stop-color:#713343;
+        color:#4a4733;
+        stop-color:#4a4733;
       }
       .ColorScheme-ViewText {
         color:#19120c;

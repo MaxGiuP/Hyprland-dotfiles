@@ -349,6 +349,12 @@ Pane {
         modal: true
         title: Translation.tr("Clear unpinned history?")
         standardButtons: Dialog.Ok | Dialog.Cancel
+        background: Rectangle {
+            radius: 16
+            color: Appearance.colors.colLayer3
+            border.width: 1
+            border.color: Appearance.colors.colOutlineVariant
+        }
         contentItem: Label { palette: root.palette; text: Translation.tr("Unpinned history will be deleted permanently. Pinned content and favourites will be kept."); wrapMode: Text.Wrap }
         onAccepted: ClipboardPrivacy.wipeUnpinned()
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: root.reduceMotion ? 0 : 150 } }
@@ -367,6 +373,12 @@ Pane {
         modal: true
         title: Translation.tr("Apply saved retention limits?")
         standardButtons: Dialog.Ok | Dialog.Cancel
+        background: Rectangle {
+            radius: 16
+            color: Appearance.colors.colLayer3
+            border.width: 1
+            border.color: Appearance.colors.colOutlineVariant
+        }
         contentItem: Label { palette: root.palette; text: Translation.tr("Unpinned entries beyond the saved count/age limits will be permanently deleted. Favourites are kept."); wrapMode: Text.Wrap }
         onAccepted: ClipboardPrivacy.retain()
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: root.reduceMotion ? 0 : 150 } }

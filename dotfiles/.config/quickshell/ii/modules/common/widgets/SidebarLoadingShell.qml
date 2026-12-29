@@ -14,7 +14,7 @@ Item {
     property real phase: 0
     property real pulseOpacity: 0.72
 
-    readonly property bool animating: root.visible && !Appearance.reduceMotion
+    readonly property bool animating: root.visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
 
     onAnimatingChanged: {
         if (!animating)

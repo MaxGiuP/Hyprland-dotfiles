@@ -556,7 +556,7 @@ Pane {
                     iconSize: 18
                     color: tools.busy ? root.muted : Appearance.colors.colOnLayer1
                     RotationAnimation on rotation {
-                        running: tools.busy && !root.reduceMotion
+                        running: tools.busy && (root.Window.window?.visible === true) && !root.reduceMotion
                         from: 0; to: 360; duration: 900; loops: Animation.Infinite
                     }
                 }
@@ -1215,7 +1215,7 @@ Pane {
                     implicitHeight: 3
                     clip: true
                     property real phase: 0
-                    readonly property bool animating: visible && !Appearance.reduceMotion
+                    readonly property bool animating: visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
                     NumberAnimation on phase {
                         from: 0; to: 1; duration: 1150; loops: Animation.Infinite
                         running: toolsBusyBar.animating
@@ -1247,7 +1247,7 @@ Pane {
                     Layout.fillHeight: true
                     clip: true
                     property real pulseOpacity: 0.7
-                    readonly property bool animating: visible && !Appearance.reduceMotion
+                    readonly property bool animating: visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
                     SequentialAnimation on pulseOpacity {
                         running: toolsSkeleton.animating
                         loops: Animation.Infinite

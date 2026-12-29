@@ -19,6 +19,8 @@ Item { // Wrapper
     readonly property int typingResultLimit: 15 // Should be enough to cover the whole view
 
     property string searchingText: LauncherSearch.query
+    property bool panelOpen: GlobalStates.overviewOpen
+    property bool animateLayout: true
     readonly property string displayedText: searchBar.searchInput.text
     property bool showResults: displayedText != ""
     property real availableHeight: Infinity
@@ -42,13 +44,15 @@ Item { // Wrapper
 
     function cancelSearch() {
         searchBar.searchInput.text = "";
-        LauncherSearch.query = "";
+        if (root.panelOpen)
+            LauncherSearch.query = "";
         searchBar.animateWidth = true;
     }
 
     function setSearchingText(text) {
         searchBar.searchInput.text = text;
-        LauncherSearch.query = text;
+        if (root.panelOpen)
+            LauncherSearch.query = text;
     }
 
     Keys.onPressed: event => {
@@ -119,7 +123,7 @@ Item { // Wrapper
 
         Behavior on implicitHeight {
             id: searchHeightBehavior
-            enabled: !Appearance.reduceMotion && GlobalStates.overviewOpen && root.showResults
+            enabled: !Appearance.reduceMotion && root.panelOpen && root.animateLayout && root.showResults
             animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
         }
 
@@ -134,6 +138,8 @@ Item { // Wrapper
 
             SearchBar {
                 id: searchBar
+                panelOpen: root.panelOpen
+                animateLayout: root.animateLayout
                 completionText: root.showResults
                     ? (resultModel.values[appResults.currentIndex]?.name ?? "")
                     : ""

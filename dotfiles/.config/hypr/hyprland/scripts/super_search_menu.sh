@@ -84,8 +84,29 @@ case "$action" in
             rofi -show drun -replace -i >/dev/null 2>&1 &
         fi
         ;;
+    fallback)
+        target_monitor="$(cursor_monitor || true)"
+        if [[ -n "$target_monitor" ]] \
+            && timeout 1s qs -c "$qs_config" ipc call search toggleOnScreen "$target_monitor" >/dev/null 2>&1; then
+            exit 0
+        fi
+
+        if timeout 1s qs -c "$qs_config" ipc call search toggle >/dev/null 2>&1; then
+            exit 0
+        fi
+
+        if pkill fuzzel >/dev/null 2>&1 || pkill rofi >/dev/null 2>&1; then
+            exit 0
+        fi
+
+        if command -v fuzzel >/dev/null 2>&1; then
+            fuzzel >/dev/null 2>&1 &
+        elif command -v rofi >/dev/null 2>&1; then
+            rofi -show drun -replace -i >/dev/null 2>&1 &
+        fi
+        ;;
     *)
-        echo "usage: $0 press|cancel|release" >&2
+        echo "usage: $0 press|cancel|release|fallback" >&2
         exit 2
         ;;
 esac

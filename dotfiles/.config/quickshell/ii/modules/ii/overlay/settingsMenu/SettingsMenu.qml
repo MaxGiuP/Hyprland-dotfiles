@@ -213,7 +213,7 @@ StyledOverlayWidget {
                     z: 10
                     visible: !Config.ready || pageLoader.status === Loader.Loading
                     property real pulseOpacity: 0.72
-                    readonly property bool animating: visible && !Appearance.reduceMotion
+                    readonly property bool animating: visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
 
                     SequentialAnimation on pulseOpacity {
                         running: overlayLoadingPage.animating

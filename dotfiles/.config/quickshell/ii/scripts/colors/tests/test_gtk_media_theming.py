@@ -247,6 +247,7 @@ def test_patched_materialyou_gresource_has_zero_parse_errors(tmp_path: Path) -> 
         "print('\\n'.join(f'{p}:{l}: {m}' for p, l, m in errs))\n"
         "sys.exit(1 if errs else 0)\n"
     )
+    # Patched GResource CSS must have zero parse errors.
     check = subprocess.run(
         ["python3", "-c", check_script, str(patched_gres), str(patched_gres.parent)],
         capture_output=True,
@@ -254,3 +255,94 @@ def test_patched_materialyou_gresource_has_zero_parse_errors(tmp_path: Path) -> 
     )
     assert check.returncode == 0, f"Patched GResource CSS errors:\n{check.stdout}\n{check.stderr}"
     assert "Theme parser error" not in check.stderr, check.stderr
+
+
+@pytest.mark.parametrize("name,palette", [("light", LIGHT_PALETTE), ("dark", DARK_PALETTE)])
+def test_applygtk_popovers_and_main_windows_are_opaque(tmp_path: Path, name: str, palette: dict) -> None:
+    env = _make_env(tmp_path, palette)
+    subprocess.run(["bash", str(APPLY_GTK)], env=env, capture_output=True, text=True, check=True)
+    gtk4_css = (tmp_path / "config" / "gtk-4.0" / "gtk.css").read_text()
+
+    # popover > contents must paint opaque @popover_bg_color (never transparent).
+    pop_match = re.search(
+        r"popover\s*>\s*contents\s*,\s*popover\.menu\s*>\s*contents[^}]*\{([^}]*)\}",
+        gtk4_css,
+        flags=re.DOTALL,
+    )
+    assert pop_match, f"missing popover > contents rule ({name})"
+    pop_body = pop_match.group(1)
+    assert "@popover_bg_color" in pop_body, pop_body
+    assert "background: transparent" not in pop_body, pop_body
+    assert "background-color: transparent" not in pop_body, pop_body
+
+    # Outer popover wrapper stays transparent so shadow/arrow margins have no square halo.
+    outer_match = re.search(r"popover,\s*popover\.background,\s*popover:backdrop\s*\{([^}]*)\}", gtk4_css, flags=re.DOTALL)
+    assert outer_match and "background-color: transparent" in outer_match.group(1)
+
+    # window.main-window must be included in opaque window background styling.
+    assert "window.main-window" in gtk4_css
+    assert "window:not(.main-window)" not in gtk4_css
+
+    # libadwaita dialog-host scrim container stays transparent while sheets are opaque.
+    assert "dialog-host > dialog.background" in gtk4_css
+    assert "dialog-host > dialog.background sheet" in gtk4_css
+    assert "dialog-host > dialog.alert sheet" in gtk4_css
+
+    # GTK3 popover/popup windows must also carry an explicit opaque surface rule.
+    gtk3_colors = (tmp_path / "config" / "gtk-3.0" / "quickshell" / "colors.css").read_text()
+    assert "window.popup.csd" in gtk3_colors
+    assert "popover.background" in gtk3_colors
+
+
+def test_apply_qt_kde_enforces_opaque_kvantum_flags(tmp_path: Path) -> None:
+    env = _make_env(tmp_path, DARK_PALETTE)
+    kv_dir = tmp_path / "config" / "Kvantum" / "MaterialAdw"
+    kv_dir.mkdir(parents=True)
+    kv_conf = kv_dir / "MaterialAdw.kvconfig"
+    kv_conf.write_text(
+        "[%General]\n"
+        "translucent_windows=true\n"
+        "blurring=true\n"
+        "popup_blurring=true\n"
+        "reduce_window_opacity=25\n"
+        "reduce_menu_opacity=20\n\n"
+        "[GeneralColors]\n"
+        "window.color=#000000\n"
+        "base.color=#000000\n"
+        "alt.base.color=#000000\n"
+        "button.color=#000000\n"
+        "light.color=#000000\n"
+        "mid.light.color=#000000\n"
+        "dark.color=#000000\n"
+        "mid.color=#000000\n"
+        "highlight.color=#000000\n"
+        "inactive.highlight.color=#000000\n"
+        "text.color=#000000\n"
+        "window.text.color=#000000\n"
+        "button.text.color=#000000\n"
+        "disabled.text.color=#000000\n"
+        "tooltip.text.color=#000000\n"
+        "highlight.text.color=#000000\n"
+        "link.color=#000000\n"
+        "link.visited.color=#000000\n"
+        "progress.indicator.text.color=#000000\n\n"
+        "[Hacks]\n"
+        "transparent_dolphin_view=true\n"
+        "transparent_pcmanfm_sidepane=true\n"
+        "transparent_pcmanfm_view=true\n"
+        "opaque_colors=false\n"
+    )
+    subprocess.run(["python3", str(APPLY_QT)], env=env, check=True)
+    text = kv_conf.read_text()
+    for expected in (
+        "translucent_windows=false",
+        "blurring=false",
+        "popup_blurring=false",
+        "reduce_window_opacity=0",
+        "reduce_menu_opacity=0",
+        "transparent_dolphin_view=false",
+        "transparent_pcmanfm_sidepane=false",
+        "transparent_pcmanfm_view=false",
+        "opaque_colors=true",
+    ):
+        assert expected in text, f"missing {expected} in:\n{text}"

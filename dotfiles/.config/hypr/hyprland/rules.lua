@@ -885,32 +885,21 @@ layer_rule({
     ignore_alpha = [[0.6]],
 })
 
--- # Quickshell
--- # Quickshell: illogical-impulse
+-- # Quickshell: illogical-impulse (opaque & non-xray by default; glass surfaces opt in)
 layer_rule({
     match = {
         namespace = [[quickshell:.*]],
-    },
-    blur_popups = true,
-})
-layer_rule({
-    match = {
-        namespace = [[quickshell:.*]],
-    },
-    blur = true,
-})
-layer_rule({
-    match = {
-        namespace = [[quickshell:.*]],
-    },
-    ignore_alpha = [[0.35]],
-})
--- # Full-screen wallpaper/desktop canvases, reservation strips, and scrims never need blur.
-layer_rule({
-    match = {
-        namespace = [[quickshell:(background|desktop|desktop-nameinput|dock|notificationPopup|typing|sidebarLeft|sidebarRight|bar-reservation|verticalBar-reservation|overviewDismiss|layoutSwitcherDim|softwareDimming|screenCorners|regionSelector|screenshot|lockWindowPusher)]],
     },
     blur = false,
+    xray = false,
+})
+layer_rule({
+    match = {
+        namespace = [[quickshell:(bar|verticalBar|session)]],
+    },
+    blur = true,
+    blur_popups = true,
+    ignore_alpha = [[0.35]],
 })
 layer_rule({
     match = {

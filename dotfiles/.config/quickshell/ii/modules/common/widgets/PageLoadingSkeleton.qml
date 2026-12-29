@@ -18,7 +18,7 @@ Item {
     implicitHeight: contentCol.implicitHeight + (compact ? 24 : 36)
     clip: true
 
-    readonly property bool animating: root.visible && !Appearance.reduceMotion
+    readonly property bool animating: root.visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
 
     SequentialAnimation on pulseOpacity {
         running: root.animating
@@ -42,7 +42,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         height: 3
-        running: root.visible
+        running: root.animating
     }
 
     ColumnLayout {

@@ -383,7 +383,7 @@ Pane {
                 clip: true
                 property real phase: 0
                 readonly property bool reduceMotion: Config.options?.accessibility?.reduceMotion ?? false
-                readonly property bool animating: visible && !reduceMotion
+                readonly property bool animating: visible && (root.Window.window?.visible === true) && !reduceMotion
                 NumberAnimation on phase {
                     from: 0; to: 1; duration: 1150; loops: Animation.Infinite
                     running: indexProgressBar.animating

@@ -546,7 +546,7 @@ Item {
                             && (pageLoader.status === Loader.Loading
                                 || (pageLoader.item !== null && pageLoader.item.status === Loader.Loading))
                         property real pulseOpacity: 0.72
-                        readonly property bool animating: visible && !Appearance.reduceMotion
+                        readonly property bool animating: visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
 
                         SequentialAnimation on pulseOpacity {
                             running: sidebarPageLoadingSkeleton.animating

@@ -6,7 +6,7 @@ After=graphical-session.target
 [Service]
 Type=simple
 Environment=qsConfig=ii
-ExecStart=/usr/bin/python3 %h/.config/quickshell/ii/scripts/desktop_expansion/clipboard_watchers.py
+ExecStart=%h/.local/bin/ii-fast clipboard-watch
 Restart=on-failure
 RestartSec=2
 KillMode=control-group

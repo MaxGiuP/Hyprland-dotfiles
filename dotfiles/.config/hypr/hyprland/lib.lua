@@ -308,6 +308,197 @@ function M.swap_split_siblings()
     end
 end
 
+local super_search = {
+    armed = false,
+    start_x = nil,
+    start_y = nil,
+    target_monitor = nil,
+    seq = 0,
+}
+
+local function send_super_search_cmd(op, mon_name)
+    if hl and type(hl._super_search_cmd) == "function" then
+        hl._super_search_cmd(op, mon_name)
+        return true
+    end
+    if type(io) ~= "table" or type(io.open) ~= "function" then
+        return false
+    end
+    super_search.seq = super_search.seq + 1
+    local runtime_dir = (type(os) == "table" and os.getenv and os.getenv("XDG_RUNTIME_DIR")) or "/tmp"
+    local f = io.open(runtime_dir .. "/hyprland-super-search/cmd", "w")
+    if not f then
+        return false
+    end
+    local ts = (type(os) == "table" and type(os.time) == "function" and os.time()) or 0
+    local seq = string.format("%d-%d", ts, super_search.seq)
+    f:write(seq .. "\t" .. tostring(op) .. "\t" .. tostring(mon_name or "") .. "\n")
+    f:close()
+    return true
+end
+
+local function monitor_at_point(cx, cy)
+    if type(cx) ~= "number" or type(cy) ~= "number" then
+        return nil
+    end
+    for _, m in ipairs((hl and hl.get_monitors and hl.get_monitors()) or {}) do
+        if not m.is_mirror and m.enabled ~= false and m.dpms_status ~= false then
+            local box = monitor_box(m)
+            if box and cx >= box.x and cx < (box.x + box.w) and cy >= box.y and cy < (box.y + box.h) then
+                return m
+            end
+        end
+    end
+    return nil
+end
+
+local function quickshell_overview_alive()
+    if hl and hl._quickshell_alive ~= nil then
+        return hl._quickshell_alive == true
+    end
+    if type(io) ~= "table" or type(io.open) ~= "function" then
+        return false
+    end
+    local runtime_dir = (type(os) == "table" and os.getenv and os.getenv("XDG_RUNTIME_DIR")) or "/tmp"
+    local f = io.open(runtime_dir .. "/hyprland-super-search/qs-pid", "r")
+    if not f then
+        return false
+    end
+    local raw = f:read("*a") or ""
+    f:close()
+    local pid = raw:match("^%s*(%d+)%s*$")
+    if not pid then
+        return false
+    end
+    local proc = io.open("/proc/" .. pid .. "/stat", "r")
+    if not proc then
+        return false
+    end
+    proc:close()
+    return true
+end
+
+function M.super_search_press()
+    return function()
+        local cursor = hl and hl.get_cursor_pos and hl.get_cursor_pos() or nil
+        local cx, cy = vector_xy(cursor)
+        local mon = monitor_at_point(cx, cy) or (hl and hl.get_active_monitor and hl.get_active_monitor() or nil)
+        super_search.armed = true
+        super_search.start_x = cx
+        super_search.start_y = cy
+        super_search.target_monitor = mon and mon.name or nil
+        if super_search.target_monitor and super_search.target_monitor ~= "" and quickshell_overview_alive() then
+            send_super_search_cmd("prewarm", super_search.target_monitor)
+        end
+    end
+end
+
+function M.super_search_cancel()
+    return function()
+        super_search.armed = false
+    end
+end
+
+function M.super_search_release()
+    return function()
+        if not super_search.armed then
+            return
+        end
+        local start_x, start_y, prev_mon = super_search.start_x, super_search.start_y, super_search.target_monitor
+        super_search.armed = false
+        local cursor = hl and hl.get_cursor_pos and hl.get_cursor_pos() or nil
+        local cx, cy = vector_xy(cursor)
+        if start_x and start_y and cx and cy and (math.abs(cx - start_x) > 12 or math.abs(cy - start_y) > 12) then
+            return
+        end
+        local mon = monitor_at_point(cx, cy) or (hl and hl.get_active_monitor and hl.get_active_monitor() or nil)
+        local mon_name = (mon and mon.name) or prev_mon or ""
+        if quickshell_overview_alive() and send_super_search_cmd("toggle", mon_name) then
+            return
+        end
+        hl.exec_cmd(shell_quote(HOME .. "/.config/hypr/hyprland/scripts/super_search_menu.sh") .. " fallback")
+    end
+end
+
+function M.cycle_workspace_layout(reverse)
+    return function()
+        local layouts = { "dwindle", "master", "scrolling" }
+        local mon = hl and hl.get_active_monitor and hl.get_active_monitor() or nil
+        local ws = visible_workspace(mon) or (hl and hl.get_active_workspace and hl.get_active_workspace() or nil)
+        local current = (ws and ws.tiled_layout) or "dwindle"
+        if current == "scroller" then
+            current = "scrolling"
+        end
+        local idx = 1
+        local found = false
+        for i, name in ipairs(layouts) do
+            if name == current then
+                idx = i
+                found = true
+                break
+            end
+        end
+        local next_layout = layouts[1]
+        if found then
+            local step = reverse and -1 or 1
+            next_layout = layouts[((idx - 1 + step + #layouts) % #layouts) + 1]
+        end
+        if hl and hl.dispatch and hl.dsp and hl.dsp.window and hl.dsp.window.fullscreen_state then
+            hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = 0, action = "unset" }))
+        end
+        if ws and ws.id and hl and hl.workspace_rule then
+            hl.workspace_rule({ workspace = tostring(ws.id), layout = next_layout })
+        end
+        if hl and hl.config then
+            if next_layout == "dwindle" then
+                hl.config({ dwindle = { force_split = 0 } })
+            elseif next_layout == "master" then
+                hl.config({ master = { orientation = "left", smart_resizing = true } })
+            end
+        end
+        if hl and hl.exec_cmd then
+            local label = next_layout:sub(1, 1):upper() .. next_layout:sub(2)
+            hl.exec_cmd("notify-send 'Workspace layout' '" .. label .. "' -t 1500 -a 'Shell'")
+        end
+    end
+end
+
+function M.global_or_exec(shortcut_name, fallback_cmd)
+    return function()
+        if quickshell_overview_alive() and hl and hl.dispatch and hl.dsp and hl.dsp.global then
+            hl.dispatch(hl.dsp.global(shortcut_name))
+            return
+        end
+        if fallback_cmd and fallback_cmd ~= "" and hl and hl.exec_cmd then
+            hl.exec_cmd(M.expand(fallback_cmd))
+        end
+    end
+end
+
+local current_zoom_factor = 1.0
+
+function M.reset_zoom_state()
+    current_zoom_factor = 1.0
+end
+
+function M.adjust_zoom(delta)
+    delta = tonumber(delta) or 0
+    return function()
+        local next_zoom = math.max(1.0, math.min(3.0, current_zoom_factor + delta))
+        next_zoom = math.floor(next_zoom * 100 + 0.5) / 100
+        current_zoom_factor = next_zoom
+        if hl and hl.config then
+            local ok = pcall(hl.config, { cursor = { zoom_factor = next_zoom } })
+            if ok then
+                return
+            end
+        end
+        if hl and hl.exec_cmd then
+            hl.exec_cmd("hyprctl keyword cursor:zoom_factor " .. tostring(next_zoom))
+        end
+    end
+end
+
 function M.capture_workspace_chord()
     return function()
         local workspace_id, monitor = current_workspace_context()

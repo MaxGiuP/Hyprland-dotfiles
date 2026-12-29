@@ -448,9 +448,11 @@ window.background,
   --accent-fg-color:    @accent_fg_color;
 }
 
-window:not(.main-window),
-window.background:not(.main-window),
-.background:not(.main-window) {
+window,
+window.background,
+window.csd,
+window.main-window,
+window.background.main-window {
   background-color: @window_bg_color !important;
   background-image: none !important;
   color: @window_fg_color !important;
@@ -1533,24 +1535,29 @@ row:selected:focus-within {
  * Fix: give window.popup.csd the menu background + border so it fills completely.
  * No empty space → no black area, regardless of compositor alpha support.
  */
-popover {
+popover,
+popover.background,
+popover:backdrop {
   background: none;
+  background-color: transparent;
 }
 popover > arrow {
-  /* arrow is invisible — the window background fills everything cleanly */
-  background: transparent;
-  border: none;
-  -gtk-icon-shadow: none;
+  background-color: @popover_bg_color;
+  border: 1px solid alpha(@outline_variant_color, 0.65);
 }
 popover > contents,
-popover.menu > contents {
-  /* window.popup.csd provides background/border/radius — keep contents flat */
-  background: transparent;
-  color: @on_surface;
-  border: none;
-  border-radius: 0;
-  padding: 4px;
-  box-shadow: none;
+popover.menu > contents,
+popover.background > contents,
+popover.menu.background > contents,
+dropdown > popover.menu.background > contents {
+  background: @popover_bg_color;
+  background-color: @popover_bg_color;
+  background-image: none;
+  color: @popover_fg_color;
+  border: 1px solid alpha(@outline_variant_color, 0.65);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 6px 18px alpha(#000000, 0.28);
 }
 
 /* GTK3 menus */
@@ -1679,16 +1686,32 @@ tooltip > label {
  * 21. DIALOGS
  * ════════════════════════════════════════════════════════════════════════════ */
 
-dialog {
-  background-color: @dialog_bg_color;
-  color: @dialog_fg_color;
-  border-radius: 14px;
+dialog-host,
+dialog-host > dialog,
+dialog-host > dialog.background {
+  background-color: transparent;
+  background-image: none;
+}
+window.dialog,
+window.messagedialog,
+window.dialog-window,
+window.dialog-window.alert,
+messagedialog,
+dialog-host > dialog.alert sheet {
+  background-color: @dialog_bg_color !important;
+  background-image: none !important;
+  color: @dialog_fg_color !important;
 }
 dialog > box.dialog-vbox {
   background-color: @dialog_bg_color;
 }
-messagedialog {
-  background-color: @dialog_bg_color;
+dialog-host > dialog.background sheet,
+dialog.floating > sheet,
+floating-sheet > sheet,
+bottom-sheet > sheet {
+  background-color: @window_bg_color !important;
+  background-image: none !important;
+  color: @window_fg_color !important;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -2015,13 +2038,18 @@ colorchooser swatch:selected {
  * ════════════════════════════════════════════════════════════════════════════ */
 
 /* ── Window containers ─────────────────────────────────────────────────── */
-window:not(.main-window),
-window.background:not(.main-window),
-.background:not(.main-window),
-dialog,
-messagedialog {
+window,
+window.background,
+window.csd,
+window.main-window {
   background-color: @window_bg_color !important;
   color: @window_fg_color !important;
+}
+window.dialog,
+window.messagedialog,
+messagedialog {
+  background-color: @dialog_bg_color !important;
+  color: @dialog_fg_color !important;
 }
 
 /* ── All paned/box containers — transparent so parent bg shows through ─── */
@@ -2611,7 +2639,9 @@ scale.overlaid trough > slider {
 
 /* Showtime popovers & toggle groups */
 #video-page popover > contents {
+  background-color: ${dark_container_highest};
   color: ${dark_on_surface};
+  border-color: alpha(${dark_outline_variant}, 0.65);
 }
 toggle-group button:checked,
 togglegroup button:checked {
@@ -2841,8 +2871,8 @@ menuitem {
   border-radius: 6px;
 }
 
-popover > contents {
-  border-radius: 0;
+popover {
+  border-radius: 10px;
 }
 
 notebook > stack,
@@ -2899,7 +2929,7 @@ menu,
 }
 
 popover > contents {
-  border-radius: 0;
+  border-radius: 12px;
 }
 
 notebook > stack,
@@ -3252,6 +3282,17 @@ menu,
   background-color: ${container_highest};
   color: ${on_surface};
   border: 1px solid ${outline_variant};
+}
+popover,
+popover.background,
+window.popup,
+window.popup.csd,
+.csd.popup {
+  background-color: ${container_highest};
+  background-image: none;
+  color: ${on_surface};
+  border: 1px solid ${outline_variant};
+  border-radius: 10px;
 }
 menuitem,
 .menuitem {
@@ -4065,7 +4106,8 @@ apply_qtct() {
   done
 }
 
-apply_qtct
+# Qt/Kvantum palettes are written authoritatively by apply_qt_kde.py (called by
+# applycolor.sh) to avoid concurrent file-write races.
 
 # ── Kvantum theme colors ──────────────────────────────────────────────────────
 apply_kvantum() {
@@ -4141,7 +4183,7 @@ apply_kvantum() {
     "$kvconfig"
 }
 
-apply_kvantum
+# Kvantum theming is handled authoritatively by apply_qt_kde.py.
 
 # ── Map primary hex colour to the nearest GNOME accent name ──────────────────
 # GNOME 47+ only accepts a fixed enum for accent-color.

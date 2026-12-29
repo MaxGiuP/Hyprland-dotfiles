@@ -24,6 +24,8 @@ use crate::google_web::GoogleSurfaceView;
 
 const FIND_POLL_SECS: u32 = 6;
 const FIND_SOFT_REFRESH_TICKS: u32 = 15; // 15 * 6s = 90s
+const BG_FIND_CYCLE_TICKS: u32 = 30; // 30 * 6s = 180s (3 min)
+const BG_FIND_MAX_AWAKE_TICKS: u32 = 5; // 5 * 6s = 30s max awake window in background
 const MESSAGES_POLL_SECS: u32 = 8;
 
 fn eval_string(
@@ -31,16 +33,27 @@ fn eval_string(
     script: &str,
     cb: impl FnOnce(Option<String>) + 'static,
 ) {
-    view.webview().evaluate_javascript(
-        script,
-        None,
-        None,
-        webkit6::gio::Cancellable::NONE,
-        move |res| match res {
-            Ok(val) if val.is_string() => cb(Some(val.to_str().to_string())),
-            _ => cb(None),
-        },
-    );
+    let mut cb_opt = Some(cb);
+    let dispatched = view
+        .with_webview(|wv| {
+            let f = cb_opt.take().unwrap();
+            wv.evaluate_javascript(
+                script,
+                None,
+                None,
+                webkit6::gio::Cancellable::NONE,
+                move |res| match res {
+                    Ok(val) if val.is_string() => f(Some(val.to_str().to_string())),
+                    _ => f(None),
+                },
+            );
+        })
+        .is_some();
+    if !dispatched {
+        if let Some(f) = cb_opt.take() {
+            f(None);
+        }
+    }
 }
 
 fn eval_json(view: &GoogleSurfaceView, script: &str, cb: impl FnOnce(Value) + 'static) {
@@ -247,6 +260,9 @@ pub struct GoogleBridges {
     last_find: RefCell<String>,
     last_messages: RefCell<String>,
     find_ticks: Cell<u32>,
+    bg_find_div: Cell<u32>,
+    bg_find_awake_ticks: Cell<u32>,
+    bg_msg_div: Cell<u32>,
     target_js: String,
 }
 
@@ -267,6 +283,9 @@ impl GoogleBridges {
             last_find: RefCell::new(String::new()),
             last_messages: RefCell::new(String::new()),
             find_ticks: Cell::new(0),
+            bg_find_div: Cell::new(0),
+            bg_find_awake_ticks: Cell::new(0),
+            bg_msg_div: Cell::new(0),
             target_js: {
                 let cfg = phonelink_core::PhoneLinkConfig::load();
                 let name = if cfg.device_name.trim().is_empty() {
@@ -282,13 +301,53 @@ impl GoogleBridges {
     pub fn start(self: &Rc<Self>) {
         let me = self.clone();
         glib::timeout_add_seconds_local(FIND_POLL_SECS, move || {
+            if !me.window.is_visible() {
+                if me.find.is_loaded() {
+                    let awake = me.bg_find_awake_ticks.get().saturating_add(1);
+                    me.bg_find_awake_ticks.set(awake);
+                    me.poll_find();
+                    if awake >= BG_FIND_MAX_AWAKE_TICKS
+                        && me.stack.visible_child_name().as_deref() != Some("find")
+                    {
+                        me.find.unload();
+                        me.bg_find_awake_ticks.set(0);
+                    }
+                } else {
+                    let d = me.bg_find_div.get().wrapping_add(1);
+                    me.bg_find_div.set(d);
+                    if d % BG_FIND_CYCLE_TICKS == 0 {
+                        me.bg_find_awake_ticks.set(0);
+                        me.find.ensure_loaded();
+                    }
+                }
+                return glib::ControlFlow::Continue;
+            }
+            me.bg_find_awake_ticks.set(0);
             me.poll_find();
             glib::ControlFlow::Continue
         });
         let me = self.clone();
         glib::timeout_add_seconds_local(MESSAGES_POLL_SECS, move || {
+            if !me.window.is_visible() {
+                let d = me.bg_msg_div.get().wrapping_add(1);
+                me.bg_msg_div.set(d);
+                if d % 3 != 0 {
+                    return glib::ControlFlow::Continue;
+                }
+            }
             me.poll_messages();
             glib::ControlFlow::Continue
+        });
+        let me = self.clone();
+        self.window.connect_notify_local(Some("visible"), move |win, _| {
+            if win.is_visible() {
+                me.bg_find_div.set(0);
+                me.bg_find_awake_ticks.set(0);
+                me.bg_msg_div.set(0);
+                me.find.ensure_loaded();
+                me.poll_find();
+                me.poll_messages();
+            }
         });
     }
 
@@ -310,39 +369,46 @@ impl GoogleBridges {
             if v.get("error").is_some() {
                 return;
             }
-            let key = v.to_string();
-            if *me.last_find.borrow() == key {
-                return;
-            }
-            *me.last_find.borrow_mut() = key;
-
             let battery = v
                 .get("battery")
                 .and_then(Value::as_i64)
                 .map(|b| b as i32)
                 .filter(|b| (0..=100).contains(b));
-            let str_field = |name: &str| {
-                v.get(name)
-                    .and_then(Value::as_str)
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-            };
-            let req = Request::IngestGoogleTelemetry {
-                device_name: str_field("device_name"),
-                battery,
-                charging: if battery.is_some() {
-                    v.get("charging").and_then(Value::as_bool)
-                } else {
-                    None
-                },
-                wifi_ssid: str_field("wifi"),
-                phone_status_text: str_field("status"),
-                find_needs_attention: v.get("needs_attention").and_then(Value::as_bool),
-                messages_connected: None,
-                conversations: None,
-                media: None,
-            };
-            rpc_async(req, |_| {});
+            let needs_attention = v.get("needs_attention").and_then(Value::as_bool);
+            let key = v.to_string();
+            if *me.last_find.borrow() != key {
+                *me.last_find.borrow_mut() = key;
+
+                let str_field = |name: &str| {
+                    v.get(name)
+                        .and_then(Value::as_str)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                };
+                let req = Request::IngestGoogleTelemetry {
+                    device_name: str_field("device_name"),
+                    battery,
+                    charging: if battery.is_some() {
+                        v.get("charging").and_then(Value::as_bool)
+                    } else {
+                        None
+                    },
+                    wifi_ssid: str_field("wifi"),
+                    phone_status_text: str_field("status"),
+                    find_needs_attention: needs_attention,
+                    messages_connected: None,
+                    conversations: None,
+                    media: None,
+                };
+                rpc_async(req, |_| {});
+            }
+            if (battery.is_some() || needs_attention == Some(true))
+                && !me.window.is_visible()
+                && me.stack.visible_child_name().as_deref() != Some("find")
+            {
+                me.find.unload();
+                me.bg_find_awake_ticks.set(0);
+            }
         });
     }
 
@@ -428,7 +494,7 @@ impl GoogleBridges {
         glib::timeout_add_local_once(Duration::from_millis(delay), move || {
             let me2 = me.clone();
             eval_string(&me.find, FIND_RING_JS, move |res| {
-                if res.as_deref() == Some("not-found") && attempt < 8 {
+                if res.as_deref() == Some("not-found") && attempt < 14 {
                     me2.try_ring(attempt + 1);
                 }
             });

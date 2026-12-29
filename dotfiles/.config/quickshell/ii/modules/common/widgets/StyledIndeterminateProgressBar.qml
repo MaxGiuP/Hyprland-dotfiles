@@ -18,7 +18,7 @@ ProgressBar {
     implicitWidth: 200
     implicitHeight: 4
 
-    readonly property bool animating: root.running && root.visible && !Appearance.reduceMotion
+    readonly property bool animating: root.running && root.visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
 
     onAnimatingChanged: {
         if (!animating)

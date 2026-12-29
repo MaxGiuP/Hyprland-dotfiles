@@ -18,53 +18,53 @@
  * ════════════════════════════════════════════════════════════════════════════ */
 :root {
   /* ── Surface / window ──────────────────────────────────────────────────── */
-  --window-bg-color:                 #191113;
-  --window-fg-color:                 #efdee0;
-  --view-bg-color:                   #191113;
-  --view-fg-color:                   #efdee0;
+  --window-bg-color:                 #141311;
+  --window-fg-color:                 #e6e2dd;
+  --view-bg-color:                   #141311;
+  --view-fg-color:                   #e6e2dd;
 
   /* ── Surface containers (elevation layers) ─────────────────────────────── */
-  --headerbar-bg-color:              #312829;
-  --headerbar-fg-color:              #efdee0;
-  --headerbar-border-color:          #524345;
-  --headerbar-backdrop-color:        #261d1f;
-  --headerbar-shade-color:           #524345;
-  --headerbar-darker-shade-color:    #22191b;
+  --headerbar-bg-color:              #2b2a27;
+  --headerbar-fg-color:              #e6e2dd;
+  --headerbar-border-color:          #484743;
+  --headerbar-backdrop-color:        #201f1d;
+  --headerbar-shade-color:           #484743;
+  --headerbar-darker-shade-color:    #1c1b19;
 
-  --sidebar-bg-color:                #191113;
-  --sidebar-fg-color:                #efdee0;
-  --sidebar-backdrop-color:          #191113;
-  --sidebar-border-color:            alpha(#524345, 0.3);
-  --secondary-sidebar-bg-color:      #261d1f;
-  --secondary-sidebar-fg-color:      #efdee0;
-  --secondary-sidebar-backdrop-color:#22191b;
+  --sidebar-bg-color:                #141311;
+  --sidebar-fg-color:                #e6e2dd;
+  --sidebar-backdrop-color:          #141311;
+  --sidebar-border-color:            alpha(#484743, 0.3);
+  --secondary-sidebar-bg-color:      #201f1d;
+  --secondary-sidebar-fg-color:      #e6e2dd;
+  --secondary-sidebar-backdrop-color:#1c1b19;
 
-  --card-bg-color:                   #261d1f;
-  --card-fg-color:                   #efdee0;
-  --dialog-bg-color:                 #312829;
-  --dialog-fg-color:                 #efdee0;
-  --popover-bg-color:                #3c3234;
-  --popover-fg-color:                #efdee0;
-  --thumbnail-bg-color:              #261d1f;
-  --thumbnail-fg-color:              #efdee0;
+  --card-bg-color:                   #201f1d;
+  --card-fg-color:                   #e6e2dd;
+  --dialog-bg-color:                 #2b2a27;
+  --dialog-fg-color:                 #e6e2dd;
+  --popover-bg-color:                #363532;
+  --popover-fg-color:                #e6e2dd;
+  --thumbnail-bg-color:              #201f1d;
+  --thumbnail-fg-color:              #e6e2dd;
 
   /* ── Accent ────────────────────────────────────────────────────────────── */
-  --accent-color:                    #ffb1c1;
-  --accent-bg-color:                 #ffb1c1;
-  --accent-fg-color:                 #551d2d;
+  --accent-color:                    #ccc7ac;
+  --accent-bg-color:                 #ccc7ac;
+  --accent-fg-color:                 #33311e;
 
   /* ── Status ────────────────────────────────────────────────────────────── */
   --destructive-color:               #b3261e;
   --destructive-bg-color:            #b3261e;
   --destructive-fg-color:            #ffffff;
 
-  --success-color:                   #ecbe91;
-  --success-bg-color:                #60401d;
-  --success-fg-color:                #ffdcbd;
+  --success-color:                   #cdc7a3;
+  --success-bg-color:                #4b472c;
+  --success-fg-color:                #eae3bd;
 
-  --warning-color:                   #e4bdc3;
-  --warning-bg-color:                #5b3f45;
-  --warning-fg-color:                #ffd9df;
+  --warning-color:                   #cbc7b5;
+  --warning-bg-color:                #49473a;
+  --warning-fg-color:                #e8e2d0;
 
   --error-color:                     #ffb4ab;
   --error-bg-color:                  #93000a;
@@ -83,9 +83,9 @@
  * ════════════════════════════════════════════════════════════════════════════ */
 
 /* Accent */
-@define-color accent_color           #ffb1c1;
-@define-color accent_bg_color        #ffb1c1;
-@define-color accent_fg_color        #551d2d;
+@define-color accent_color           #ccc7ac;
+@define-color accent_bg_color        #ccc7ac;
+@define-color accent_fg_color        #33311e;
 
 /* Destructive */
 @define-color destructive_color      #b3261e;
@@ -93,14 +93,14 @@
 @define-color destructive_fg_color   #ffffff;
 
 /* Success (tertiary = greener tone) */
-@define-color success_color          #ecbe91;
-@define-color success_bg_color       #60401d;
-@define-color success_fg_color       #ffdcbd;
+@define-color success_color          #cdc7a3;
+@define-color success_bg_color       #4b472c;
+@define-color success_fg_color       #eae3bd;
 
 /* Warning (secondary = warm/amber tone) */
-@define-color warning_color          #e4bdc3;
-@define-color warning_bg_color       #5b3f45;
-@define-color warning_fg_color       #ffd9df;
+@define-color warning_color          #cbc7b5;
+@define-color warning_bg_color       #49473a;
+@define-color warning_fg_color       #e8e2d0;
 
 /* Error */
 @define-color error_color            #ffb4ab;
@@ -108,102 +108,102 @@
 @define-color error_fg_color         #ffdad6;
 
 /* Window & view */
-@define-color window_bg_color        #191113;
-@define-color window_fg_color        #efdee0;
-@define-color view_bg_color          #191113;
-@define-color view_fg_color          #efdee0;
+@define-color window_bg_color        #141311;
+@define-color window_fg_color        #e6e2dd;
+@define-color view_bg_color          #141311;
+@define-color view_fg_color          #e6e2dd;
 
 /* Headerbar */
-@define-color headerbar_bg_color     #312829;
-@define-color headerbar_fg_color     #efdee0;
-@define-color headerbar_border_color #524345;
-@define-color headerbar_backdrop_color #261d1f;
-@define-color headerbar_shade_color  #524345;
-@define-color headerbar_darker_shade_color #22191b;
+@define-color headerbar_bg_color     #2b2a27;
+@define-color headerbar_fg_color     #e6e2dd;
+@define-color headerbar_border_color #484743;
+@define-color headerbar_backdrop_color #201f1d;
+@define-color headerbar_shade_color  #484743;
+@define-color headerbar_darker_shade_color #1c1b19;
 
 /* Sidebar */
-@define-color sidebar_bg_color       #22191b;
-@define-color sidebar_fg_color       #efdee0;
-@define-color sidebar_backdrop_color #191113;
-@define-color secondary_sidebar_bg_color   #261d1f;
-@define-color secondary_sidebar_fg_color   #efdee0;
-@define-color secondary_sidebar_backdrop_color #22191b;
+@define-color sidebar_bg_color       #1c1b19;
+@define-color sidebar_fg_color       #e6e2dd;
+@define-color sidebar_backdrop_color #141311;
+@define-color secondary_sidebar_bg_color   #201f1d;
+@define-color secondary_sidebar_fg_color   #e6e2dd;
+@define-color secondary_sidebar_backdrop_color #1c1b19;
 
 /* Card / dialog / popover */
-@define-color card_bg_color          #261d1f;
-@define-color card_fg_color          #efdee0;
-@define-color dialog_bg_color        #312829;
-@define-color dialog_fg_color        #efdee0;
-@define-color popover_bg_color       #3c3234;
-@define-color popover_fg_color       #efdee0;
-@define-color thumbnail_bg_color     #261d1f;
-@define-color thumbnail_fg_color     #efdee0;
+@define-color card_bg_color          #201f1d;
+@define-color card_fg_color          #e6e2dd;
+@define-color dialog_bg_color        #2b2a27;
+@define-color dialog_fg_color        #e6e2dd;
+@define-color popover_bg_color       #363532;
+@define-color popover_fg_color       #e6e2dd;
+@define-color thumbnail_bg_color     #201f1d;
+@define-color thumbnail_fg_color     #e6e2dd;
 
 /* GTK3 legacy names */
-@define-color base_color             #191113;
-@define-color text_color             #efdee0;
-@define-color bg_color               #191113;
-@define-color theme_bg_color         #191113;
-@define-color theme_fg_color         #efdee0;
-@define-color theme_base_color       #191113;
-@define-color theme_text_color       #efdee0;
-@define-color theme_selected_bg_color      #713343;
-@define-color theme_selected_fg_color      #ffd9df;
-@define-color theme_unfocused_bg_color     #22191b;
-@define-color theme_unfocused_base_color   #191113;
-@define-color theme_unfocused_fg_color     #efdee0;
-@define-color theme_unfocused_text_color   #efdee0;
-@define-color theme_unfocused_selected_bg_color  #5b3f45;
-@define-color theme_unfocused_selected_fg_color  #ffd9df;
-@define-color insensitive_bg_color   #22191b;
-@define-color insensitive_fg_color   #d6c2c4;
-@define-color insensitive_base_color #191113;
-@define-color borders                #524345;
-@define-color unfocused_borders      #524345;
-@define-color link_color             #ffb1c1;
-@define-color visited_link_color     #e4bdc3;
-@define-color placeholder_text_color #d6c2c4;
-@define-color content_view_bg        #191113;
-@define-color text_view_bg           #191113;
-@define-color entry_bg_color         #261d1f;
-@define-color tooltip_bg_color       #413738;
-@define-color tooltip_fg_color       #efdee0;
+@define-color base_color             #141311;
+@define-color text_color             #e6e2dd;
+@define-color bg_color               #141311;
+@define-color theme_bg_color         #141311;
+@define-color theme_fg_color         #e6e2dd;
+@define-color theme_base_color       #141311;
+@define-color theme_text_color       #e6e2dd;
+@define-color theme_selected_bg_color      #4a4733;
+@define-color theme_selected_fg_color      #e9e3c7;
+@define-color theme_unfocused_bg_color     #1c1b19;
+@define-color theme_unfocused_base_color   #141311;
+@define-color theme_unfocused_fg_color     #e6e2dd;
+@define-color theme_unfocused_text_color   #e6e2dd;
+@define-color theme_unfocused_selected_bg_color  #49473a;
+@define-color theme_unfocused_selected_fg_color  #e8e2d0;
+@define-color insensitive_bg_color   #1c1b19;
+@define-color insensitive_fg_color   #cac6c2;
+@define-color insensitive_base_color #141311;
+@define-color borders                #484743;
+@define-color unfocused_borders      #484743;
+@define-color link_color             #ccc7ac;
+@define-color visited_link_color     #cbc7b5;
+@define-color placeholder_text_color #cac6c2;
+@define-color content_view_bg        #141311;
+@define-color text_view_bg           #141311;
+@define-color entry_bg_color         #201f1d;
+@define-color tooltip_bg_color       #3a3936;
+@define-color tooltip_fg_color       #e6e2dd;
 
 /* Bare semantic aliases — many GTK widgets and our own rules reference these */
-@define-color on_surface                  #efdee0;
-@define-color on_surface_variant          #d6c2c4;
-@define-color surface_bright              #413738;
-@define-color shadow_color                #140c0e;
+@define-color on_surface                  #e6e2dd;
+@define-color on_surface_variant          #cac6c2;
+@define-color surface_bright              #3a3936;
+@define-color shadow_color                #0f0e0c;
 
 /* Full Material You palette — exposed for any custom widget code */
-@define-color primary_color               #ffb1c1;
-@define-color on_primary_color            #551d2d;
-@define-color primary_container_color     #713343;
-@define-color on_primary_container_color  #ffd9df;
-@define-color secondary_color             #e4bdc3;
-@define-color on_secondary_color          #43292f;
-@define-color secondary_container_color   #5b3f45;
-@define-color on_secondary_container_color #ffd9df;
-@define-color tertiary_color              #ecbe91;
-@define-color on_tertiary_color           #462a09;
-@define-color tertiary_container_color    #60401d;
-@define-color on_tertiary_container_color #ffdcbd;
+@define-color primary_color               #ccc7ac;
+@define-color on_primary_color            #33311e;
+@define-color primary_container_color     #4a4733;
+@define-color on_primary_container_color  #e9e3c7;
+@define-color secondary_color             #cbc7b5;
+@define-color on_secondary_color          #333124;
+@define-color secondary_container_color   #49473a;
+@define-color on_secondary_container_color #e8e2d0;
+@define-color tertiary_color              #cdc7a3;
+@define-color on_tertiary_color           #343117;
+@define-color tertiary_container_color    #4b472c;
+@define-color on_tertiary_container_color #eae3bd;
 @define-color error_container_color       #93000a;
 @define-color on_error_container_color    #ffdad6;
-@define-color outline_color              #9e8c8f;
-@define-color outline_variant_color      #524345;
-@define-color surface_variant_color      #524345;
-@define-color on_surface_variant_color   #d6c2c4;
-@define-color surface_bright_color       #413738;
-@define-color surface_container_lowest   #140c0e;
-@define-color surface_container_low      #22191b;
-@define-color surface_container          #261d1f;
-@define-color surface_container_high     #312829;
-@define-color surface_container_highest  #3c3234;
-@define-color inverse_surface_color      #efdee0;
-@define-color inverse_on_surface_color   #382e2f;
-@define-color inverse_primary_color      #8d4a5a;
-@define-color surface_tint_color         #ffb1c1;
+@define-color outline_color              #93908c;
+@define-color outline_variant_color      #484743;
+@define-color surface_variant_color      #484743;
+@define-color on_surface_variant_color   #cac6c2;
+@define-color surface_bright_color       #3a3936;
+@define-color surface_container_lowest   #0f0e0c;
+@define-color surface_container_low      #1c1b19;
+@define-color surface_container          #201f1d;
+@define-color surface_container_high     #2b2a27;
+@define-color surface_container_highest  #363532;
+@define-color inverse_surface_color      #e6e2dd;
+@define-color inverse_on_surface_color   #31302d;
+@define-color inverse_primary_color      #625f49;
+@define-color surface_tint_color         #ccc7ac;
 
 /* ════════════════════════════════════════════════════════════════════════════
  * 3. WINDOW & BACKGROUND
@@ -233,9 +233,11 @@ window.background,
   --accent-fg-color:    @accent_fg_color;
 }
 
-window:not(.main-window),
-window.background:not(.main-window),
-.background:not(.main-window) {
+window,
+window.background,
+window.csd,
+window.main-window,
+window.background.main-window {
   background-color: @window_bg_color;
   background-image: none;
   color: @window_fg_color;
@@ -1318,24 +1320,29 @@ row:selected:focus-within {
  * Fix: give window.popup.csd the menu background + border so it fills completely.
  * No empty space → no black area, regardless of compositor alpha support.
  */
-popover {
+popover,
+popover.background,
+popover:backdrop {
   background: none;
+  background-color: transparent;
 }
 popover > arrow {
-  /* arrow is invisible — the window background fills everything cleanly */
-  background: transparent;
-  border: none;
-  -gtk-icon-shadow: none;
+  background-color: @popover_bg_color;
+  border: 1px solid alpha(@outline_variant_color, 0.65);
 }
 popover > contents,
-popover.menu > contents {
-  /* window.popup.csd provides background/border/radius — keep contents flat */
-  background: transparent;
-  color: @on_surface;
-  border: none;
-  border-radius: 0;
-  padding: 4px;
-  box-shadow: none;
+popover.menu > contents,
+popover.background > contents,
+popover.menu.background > contents,
+dropdown > popover.menu.background > contents {
+  background: @popover_bg_color;
+  background-color: @popover_bg_color;
+  background-image: none;
+  color: @popover_fg_color;
+  border: 1px solid alpha(@outline_variant_color, 0.65);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 6px 18px alpha(#000000, 0.28);
 }
 
 /* GTK3 menus */
@@ -1464,16 +1471,32 @@ tooltip > label {
  * 21. DIALOGS
  * ════════════════════════════════════════════════════════════════════════════ */
 
-dialog {
+dialog-host,
+dialog-host > dialog,
+dialog-host > dialog.background {
+  background-color: transparent;
+  background-image: none;
+}
+window.dialog,
+window.messagedialog,
+window.dialog-window,
+window.dialog-window.alert,
+messagedialog,
+dialog-host > dialog.alert sheet {
   background-color: @dialog_bg_color;
+  background-image: none;
   color: @dialog_fg_color;
-  border-radius: 14px;
 }
 dialog > box.dialog-vbox {
   background-color: @dialog_bg_color;
 }
-messagedialog {
-  background-color: @dialog_bg_color;
+dialog-host > dialog.background sheet,
+dialog.floating > sheet,
+floating-sheet > sheet,
+bottom-sheet > sheet {
+  background-color: @window_bg_color;
+  background-image: none;
+  color: @window_fg_color;
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -1613,10 +1636,10 @@ calendar .other-month {
  * ════════════════════════════════════════════════════════════════════════════ */
 
 .osd {
-  background-color: alpha(#312829, 0.88);
-  color: #efdee0;
+  background-color: alpha(#2b2a27, 0.88);
+  color: #e6e2dd;
   border-radius: 14px;
-  border: 1px solid alpha(#524345, 0.45);
+  border: 1px solid alpha(#484743, 0.45);
   box-shadow: 0 4px 16px alpha(#000000, 0.35);
 }
 
@@ -1800,13 +1823,18 @@ colorchooser swatch:selected {
  * ════════════════════════════════════════════════════════════════════════════ */
 
 /* ── Window containers ─────────────────────────────────────────────────── */
-window:not(.main-window),
-window.background:not(.main-window),
-.background:not(.main-window),
-dialog,
-messagedialog {
+window,
+window.background,
+window.csd,
+window.main-window {
   background-color: @window_bg_color;
   color: @window_fg_color;
+}
+window.dialog,
+window.messagedialog,
+messagedialog {
+  background-color: @dialog_bg_color;
+  color: @dialog_fg_color;
 }
 
 /* ── All paned/box containers — transparent so parent bg shows through ─── */
@@ -1931,95 +1959,95 @@ statusbar,
  *     the derived dark Material You palette so they never turn half-white.
  * ════════════════════════════════════════════════════════════════════════════ */
 @media (prefers-color-scheme: dark) {
-  @define-color window_bg_color                 #191113;
-  @define-color window_fg_color                 #efdee0;
-  @define-color view_bg_color                   #191113;
-  @define-color view_fg_color                   #efdee0;
-  @define-color headerbar_bg_color              #312829;
-  @define-color headerbar_fg_color              #efdee0;
-  @define-color headerbar_border_color          #524345;
-  @define-color headerbar_backdrop_color        #261d1f;
-  @define-color headerbar_shade_color           #524345;
-  @define-color headerbar_darker_shade_color    #22191b;
-  @define-color sidebar_bg_color                #22191b;
-  @define-color sidebar_fg_color                #efdee0;
-  @define-color sidebar_backdrop_color          #191113;
-  @define-color secondary_sidebar_bg_color      #261d1f;
-  @define-color secondary_sidebar_fg_color      #efdee0;
-  @define-color card_bg_color                   #261d1f;
-  @define-color card_fg_color                   #efdee0;
-  @define-color dialog_bg_color                 #312829;
-  @define-color dialog_fg_color                 #efdee0;
-  @define-color popover_bg_color                #3c3234;
-  @define-color popover_fg_color                #efdee0;
-  @define-color thumbnail_bg_color              #261d1f;
-  @define-color thumbnail_fg_color              #efdee0;
-  @define-color accent_color                    #ffb1c1;
-  @define-color accent_bg_color                 #ffb1c1;
-  @define-color accent_fg_color                 #551d2d;
+  @define-color window_bg_color                 #141311;
+  @define-color window_fg_color                 #e6e2dd;
+  @define-color view_bg_color                   #141311;
+  @define-color view_fg_color                   #e6e2dd;
+  @define-color headerbar_bg_color              #2b2a27;
+  @define-color headerbar_fg_color              #e6e2dd;
+  @define-color headerbar_border_color          #484743;
+  @define-color headerbar_backdrop_color        #201f1d;
+  @define-color headerbar_shade_color           #484743;
+  @define-color headerbar_darker_shade_color    #1c1b19;
+  @define-color sidebar_bg_color                #1c1b19;
+  @define-color sidebar_fg_color                #e6e2dd;
+  @define-color sidebar_backdrop_color          #141311;
+  @define-color secondary_sidebar_bg_color      #201f1d;
+  @define-color secondary_sidebar_fg_color      #e6e2dd;
+  @define-color card_bg_color                   #201f1d;
+  @define-color card_fg_color                   #e6e2dd;
+  @define-color dialog_bg_color                 #2b2a27;
+  @define-color dialog_fg_color                 #e6e2dd;
+  @define-color popover_bg_color                #363532;
+  @define-color popover_fg_color                #e6e2dd;
+  @define-color thumbnail_bg_color              #201f1d;
+  @define-color thumbnail_fg_color              #e6e2dd;
+  @define-color accent_color                    #ccc7ac;
+  @define-color accent_bg_color                 #ccc7ac;
+  @define-color accent_fg_color                 #33311e;
   @define-color error_color                     #ffb4ab;
   @define-color error_bg_color                  #93000a;
   @define-color error_fg_color                  #ffdad6;
-  @define-color theme_selected_bg_color         #713343;
-  @define-color theme_selected_fg_color         #ffd9df;
-  @define-color theme_unfocused_selected_bg_color #5b3f45;
-  @define-color theme_unfocused_selected_fg_color #ffd9df;
-  @define-color borders                         #524345;
-  @define-color on_surface                      #efdee0;
-  @define-color on_surface_variant              #d6c2c4;
-  @define-color on_surface_variant_color        #d6c2c4;
-  @define-color surface_bright                  #413738;
-  @define-color surface_bright_color            #413738;
-  @define-color outline_color                   #9e8c8f;
-  @define-color outline_variant_color           #524345;
-  @define-color primary_color                   #ffb1c1;
-  @define-color on_primary_color                #551d2d;
-  @define-color primary_container_color         #713343;
-  @define-color on_primary_container_color      #ffd9df;
-  @define-color secondary_color                 #e4bdc3;
-  @define-color on_secondary_color              #43292f;
-  @define-color secondary_container_color       #5b3f45;
-  @define-color on_secondary_container_color    #ffd9df;
-  @define-color tertiary_color                  #ecbe91;
-  @define-color on_tertiary_color               #462a09;
-  @define-color tertiary_container_color        #60401d;
-  @define-color on_tertiary_container_color     #ffdcbd;
-  @define-color surface_container_lowest        #140c0e;
-  @define-color surface_container_low           #22191b;
-  @define-color surface_container               #261d1f;
-  @define-color surface_container_high          #312829;
-  @define-color surface_container_highest       #3c3234;
+  @define-color theme_selected_bg_color         #4a4733;
+  @define-color theme_selected_fg_color         #e9e3c7;
+  @define-color theme_unfocused_selected_bg_color #49473a;
+  @define-color theme_unfocused_selected_fg_color #e8e2d0;
+  @define-color borders                         #484743;
+  @define-color on_surface                      #e6e2dd;
+  @define-color on_surface_variant              #cac6c2;
+  @define-color on_surface_variant_color        #cac6c2;
+  @define-color surface_bright                  #3a3936;
+  @define-color surface_bright_color            #3a3936;
+  @define-color outline_color                   #93908c;
+  @define-color outline_variant_color           #484743;
+  @define-color primary_color                   #ccc7ac;
+  @define-color on_primary_color                #33311e;
+  @define-color primary_container_color         #4a4733;
+  @define-color on_primary_container_color      #e9e3c7;
+  @define-color secondary_color                 #cbc7b5;
+  @define-color on_secondary_color              #333124;
+  @define-color secondary_container_color       #49473a;
+  @define-color on_secondary_container_color    #e8e2d0;
+  @define-color tertiary_color                  #cdc7a3;
+  @define-color on_tertiary_color               #343117;
+  @define-color tertiary_container_color        #4b472c;
+  @define-color on_tertiary_container_color     #eae3bd;
+  @define-color surface_container_lowest        #0f0e0c;
+  @define-color surface_container_low           #1c1b19;
+  @define-color surface_container               #201f1d;
+  @define-color surface_container_high          #2b2a27;
+  @define-color surface_container_highest       #363532;
 
   :root,
   window,
   window.background,
   .background {
-    --window-bg-color:            #191113;
-    --window-fg-color:            #efdee0;
-    --view-bg-color:              #191113;
-    --view-fg-color:              #efdee0;
-    --headerbar-bg-color:         #312829;
-    --headerbar-fg-color:         #efdee0;
-    --headerbar-border-color:     #524345;
-    --headerbar-backdrop-color:   #261d1f;
-    --headerbar-shade-color:      #524345;
-    --headerbar-darker-shade-color: #22191b;
-    --sidebar-bg-color:           #22191b;
-    --sidebar-fg-color:           #efdee0;
-    --sidebar-backdrop-color:     #191113;
-    --secondary-sidebar-bg-color: #261d1f;
-    --secondary-sidebar-fg-color: #efdee0;
-    --card-bg-color:              #261d1f;
-    --card-fg-color:              #efdee0;
-    --dialog-bg-color:            #312829;
-    --dialog-fg-color:            #efdee0;
-    --popover-bg-color:           #3c3234;
-    --popover-fg-color:           #efdee0;
-    --thumbnail-bg-color:         #261d1f;
-    --thumbnail-fg-color:         #efdee0;
-    --accent-color:               #ffb1c1;
-    --accent-bg-color:            #ffb1c1;
-    --accent-fg-color:            #551d2d;
+    --window-bg-color:            #141311;
+    --window-fg-color:            #e6e2dd;
+    --view-bg-color:              #141311;
+    --view-fg-color:              #e6e2dd;
+    --headerbar-bg-color:         #2b2a27;
+    --headerbar-fg-color:         #e6e2dd;
+    --headerbar-border-color:     #484743;
+    --headerbar-backdrop-color:   #201f1d;
+    --headerbar-shade-color:      #484743;
+    --headerbar-darker-shade-color: #1c1b19;
+    --sidebar-bg-color:           #1c1b19;
+    --sidebar-fg-color:           #e6e2dd;
+    --sidebar-backdrop-color:     #141311;
+    --secondary-sidebar-bg-color: #201f1d;
+    --secondary-sidebar-fg-color: #e6e2dd;
+    --card-bg-color:              #201f1d;
+    --card-fg-color:              #e6e2dd;
+    --dialog-bg-color:            #2b2a27;
+    --dialog-fg-color:            #e6e2dd;
+    --popover-bg-color:           #363532;
+    --popover-fg-color:           #e6e2dd;
+    --thumbnail-bg-color:         #201f1d;
+    --thumbnail-fg-color:         #e6e2dd;
+    --accent-color:               #ccc7ac;
+    --accent-bg-color:            #ccc7ac;
+    --accent-fg-color:            #33311e;
     --error-color:                #ffb4ab;
     --error-bg-color:             #93000a;
     --error-fg-color:             #ffdad6;
@@ -2032,23 +2060,23 @@ statusbar,
   toolbarview > .top-bar.raised,
   toolbarview .top-bar,
   .top-bar {
-    background: #312829;
-    color: #efdee0;
+    background: #2b2a27;
+    color: #e6e2dd;
   }
   headerbar:backdrop,
   .titlebar:backdrop,
   adw-header-bar:backdrop,
   toolbarview > .top-bar:backdrop,
   .top-bar:backdrop {
-    background: #22191b;
-    color: #d6c2c4;
+    background: #1c1b19;
+    color: #cac6c2;
   }
 
   .content-pane {
-    background-color: #191113;
+    background-color: #141311;
   }
   .content-pane toolbarview {
-    background-color: #191113;
+    background-color: #141311;
   }
 }
 
@@ -2368,14 +2396,14 @@ windowcontrols.overlaid image {
 /* Showtime resume / restart cards */
 #resume_button.overlaid,
 #restart_button.overlaid {
-  background-color: alpha(#312829, 0.78);
+  background-color: alpha(#2b2a27, 0.78);
   border: 1px solid alpha(#ffffff, 0.16);
   border-radius: 16px;
   color: #ffffff;
 }
 #resume_button.overlaid:hover,
 #restart_button.overlaid:hover {
-  background-color: alpha(#3c3234, 0.90);
+  background-color: alpha(#363532, 0.90);
 }
 
 /* Showtime video seekbar — wallpaper-matched Material You accent */
@@ -2385,10 +2413,10 @@ scale.overlaid trough {
 }
 scale.overlaid trough > highlight,
 scale.overlaid trough > fill {
-  background-color: #ffb1c1;
+  background-color: #ccc7ac;
 }
 scale.overlaid trough > slider {
-  background-color: #ffb1c1;
+  background-color: #ccc7ac;
   min-width: 16px;
   min-height: 16px;
   box-shadow: 0 1px 6px alpha(#000000, 0.45);
@@ -2396,7 +2424,9 @@ scale.overlaid trough > slider {
 
 /* Showtime popovers & toggle groups */
 #video-page popover > contents {
-  color: #efdee0;
+  background-color: #363532;
+  color: #e6e2dd;
+  border-color: alpha(#484743, 0.65);
 }
 toggle-group button:checked,
 togglegroup button:checked {
@@ -2413,9 +2443,9 @@ toolbar.osd {
 toast,
 .osd.circular,
 .osd.pill {
-  background-color: alpha(#312829, 0.88);
-  color: #efdee0;
-  border: 1px solid alpha(#524345, 0.45);
+  background-color: alpha(#2b2a27, 0.88);
+  color: #e6e2dd;
+  border: 1px solid alpha(#484743, 0.45);
   border-radius: 9999px;
 }
 .osd button,
@@ -2423,22 +2453,22 @@ toast button {
   background-color: transparent;
   border-color: transparent;
   box-shadow: none;
-  color: #efdee0;
+  color: #e6e2dd;
 }
 .osd button:hover,
 toast button:hover {
-  background-color: alpha(#efdee0, 0.12);
+  background-color: alpha(#e6e2dd, 0.12);
 }
 
 /* Celluloid unified image & video viewer — Material You floating HUD */
 celluloid-video-area {
-  background-color: #191113;
+  background-color: #141311;
 }
 headerbar.floating-header {
-  background: alpha(#312829, 0.84);
-  background-color: alpha(#312829, 0.84);
-  color: #efdee0;
-  border: 1px solid alpha(#524345, 0.42);
+  background: alpha(#2b2a27, 0.84);
+  background-color: alpha(#2b2a27, 0.84);
+  color: #e6e2dd;
+  border: 1px solid alpha(#484743, 0.42);
   border-radius: 9999px;
   box-shadow: 0 4px 16px alpha(#000000, 0.35);
 }
@@ -2446,44 +2476,44 @@ headerbar.floating-header windowtitle title,
 headerbar.floating-header windowtitle subtitle,
 headerbar.floating-header button,
 headerbar.floating-header menubutton > button {
-  color: #efdee0;
+  color: #e6e2dd;
 }
 .control-box.osd.undocked {
-  background: alpha(#312829, 0.88);
-  background-color: alpha(#312829, 0.88);
-  color: #efdee0;
-  border: 1px solid alpha(#524345, 0.42);
+  background: alpha(#2b2a27, 0.88);
+  background-color: alpha(#2b2a27, 0.88);
+  color: #e6e2dd;
+  border: 1px solid alpha(#484743, 0.42);
   border-radius: 18px;
   padding: 4px 8px;
   box-shadow: 0 6px 20px alpha(#000000, 0.40);
 }
 .control-box.osd.docked {
-  background-color: #261d1f;
-  color: #efdee0;
-  border-top: 1px solid alpha(#524345, 0.35);
+  background-color: #201f1d;
+  color: #e6e2dd;
+  border-top: 1px solid alpha(#484743, 0.35);
 }
 .control-box.osd button {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
-  color: #efdee0;
+  color: #e6e2dd;
   border-radius: 9999px;
 }
 .control-box.osd button:hover {
-  background-color: alpha(#efdee0, 0.12);
+  background-color: alpha(#e6e2dd, 0.12);
 }
 celluloid-seek-bar scale trough {
-  background-color: alpha(#efdee0, 0.24);
+  background-color: alpha(#e6e2dd, 0.24);
   border-radius: 9999px;
   min-height: 5px;
 }
 celluloid-seek-bar scale trough > highlight {
-  background-color: #ffb1c1;
+  background-color: #ccc7ac;
   border-radius: 9999px;
 }
 celluloid-seek-bar scale trough > slider {
-  background-color: #efdee0;
-  border: 2px solid #ffb1c1;
+  background-color: #e6e2dd;
+  border: 2px solid #ccc7ac;
   border-radius: 9999px;
   min-width: 14px;
   min-height: 14px;
@@ -2594,7 +2624,7 @@ menu,
 }
 
 popover > contents {
-  border-radius: 0;
+  border-radius: 12px;
 }
 
 notebook > stack,

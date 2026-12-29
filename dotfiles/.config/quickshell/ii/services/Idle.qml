@@ -12,6 +12,8 @@ Singleton {
     // runs in a separate process, sometimes long after Persistent became ready.
     readonly property bool standalone: Quickshell.env("II_STANDALONE_APP") === "1"
         || Quickshell.env("II_SETTINGS_APP") === "1"
+    property bool hostWindowVisible: Quickshell.env("II_SETTINGS_HIDDEN") !== "1"
+    onHostWindowVisibleChanged: if (!root.hostWindowVisible) reconnect.stop()
     property bool inhibit: false
     property bool lockSleepInhibit: false
 
@@ -28,9 +30,7 @@ Singleton {
     }
 
     Component.onCompleted: {
-        if (root.standalone)
-            watch.running = true;
-        else
+        if (!root.standalone)
             root.restore();
     }
 
@@ -53,15 +53,16 @@ Singleton {
     readonly property var ipc: ["qs", "ipc", "-p", Quickshell.shellPath("shell.qml")]
     Process {
         id: watch
+        running: root.standalone && root.hostWindowVisible
         command: root.ipc.concat(["listen", "lock", "idleInhibitedChanged"])
         stdout: SplitParser { onRead: root.sync() }
         onStarted: root.sync()
-        onExited: reconnect.restart()
+        onExited: if (root.standalone && root.hostWindowVisible) reconnect.restart()
     }
     Timer {
         id: reconnect
         interval: 3000
-        onTriggered: if (root.standalone) watch.running = true
+        onTriggered: if (root.standalone && root.hostWindowVisible) watch.running = true
     }
 
     // Serialize clicks and re-read the authoritative state after a write. A

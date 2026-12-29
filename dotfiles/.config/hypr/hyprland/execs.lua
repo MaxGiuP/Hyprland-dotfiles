@@ -22,6 +22,7 @@ start("sleep 1 && dbus-update-activation-environment --systemd DISPLAY WAYLAND_D
 start("~/.config/hypr/hyprland/scripts/quickshell_restart_from_hyprland.sh $qsConfig")
 start("systemctl --user start phonelinkd.service")
 start("systemctl --user start lunar.service")
+start("systemctl --user start ii-settings.service")
 start("sleep 3 && ~/.local/bin/phonelink --background")
 
 -- Removable media: import the session environment before starting the tray.

@@ -205,9 +205,7 @@ Item {
             width: 180
             height: menuItems.implicitHeight + 16
             radius: Appearance.rounding.normal
-            color: Qt.rgba(Appearance.colors.colLayer1.r,
-                           Appearance.colors.colLayer1.g,
-                           Appearance.colors.colLayer1.b, 1.0)
+            color: Appearance.colors.colLayer1
             border.color: Qt.rgba(1, 1, 1, 0.08)
             border.width: 1
             layer.enabled: true

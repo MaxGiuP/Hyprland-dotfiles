@@ -29,6 +29,7 @@ SETTINGSD_DOC_DST="$HOME/.local/share/doc/ii-settingsd/README.md"
 BRIDGE_SRC="$REPO_DIR/dotfiles/.config/hypr/hyprland/rust/desktop-bridge"
 PROCMGR_SRC="$REPO_DIR/dotfiles/.config/quickshell/ii/scripts/desktop_expansion/proc-manager"
 AGENTDESK_SRC="$REPO_DIR/dotfiles/.config/quickshell/ii/scripts/desktop_expansion/agent-desk"
+IIFAST_SRC="$REPO_DIR/tools/ii-fast"
 PHONELINK_SRC="$REPO_DIR/tools/phonelink"
 LUNAR_SRC="$REPO_DIR/tools/lunar"
 VENV_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/.venv"
@@ -97,6 +98,8 @@ CORE_SYSTEMD_ENABLE=(
     ii-nvme-health.timer
     quickshell-dynamic-wallpaper.service
     bt-audio-guard.service
+    ii-settings.service
+    game-qa-watch.service
     phonelinkd.service
     lunar.service
 )
@@ -487,6 +490,17 @@ if [[ $CONFIGS_ONLY -eq 0 && $DRY -eq 0 ]]; then
                 installed+=("agent-desk")
             else
                 warn "agent-desk build failed"
+            fi
+        fi
+        if [[ -f "$IIFAST_SRC/Cargo.toml" ]]; then
+            info "Building ii-fast..."
+            if cargo build --release --locked --manifest-path "$IIFAST_SRC/Cargo.toml" \
+                --target-dir "$IIFAST_SRC/target"; then
+                install -Dm755 "$IIFAST_SRC/target/release/ii-fast" "$HOME/.local/bin/ii-fast"
+                ok "ii-fast installed"
+                installed+=("ii-fast")
+            else
+                warn "ii-fast build failed"
             fi
         fi
         if [[ -f "$PHONELINK_SRC/Cargo.toml" ]]; then

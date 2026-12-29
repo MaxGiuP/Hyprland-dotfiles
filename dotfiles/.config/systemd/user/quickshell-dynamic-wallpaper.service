@@ -6,8 +6,8 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStartPre=-%h/.config/quickshell/ii/scripts/colors/dynamic_wallpaper.py stop
-ExecStart=%h/.config/quickshell/ii/scripts/colors/dynamic_wallpaper.py run
+ExecStartPre=-/bin/sh -c 'if [ -x "$HOME/.local/bin/ii-fast" ]; then exec "$HOME/.local/bin/ii-fast" dynamic-wallpaper stop; fi; exec "$HOME/.config/quickshell/ii/scripts/colors/dynamic_wallpaper.py" stop'
+ExecStart=/bin/sh -c 'if [ -x "$HOME/.local/bin/ii-fast" ]; then exec "$HOME/.local/bin/ii-fast" dynamic-wallpaper run; fi; exec "$HOME/.config/quickshell/ii/scripts/colors/dynamic_wallpaper.py" run'
 Restart=always
 RestartSec=5s
 TimeoutStopSec=5s

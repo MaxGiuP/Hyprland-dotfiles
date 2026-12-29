@@ -53,8 +53,8 @@ menuitem {
   border-radius: 6px;
 }
 
-popover > contents {
-  border-radius: 0;
+popover {
+  border-radius: 10px;
 }
 
 notebook > stack,

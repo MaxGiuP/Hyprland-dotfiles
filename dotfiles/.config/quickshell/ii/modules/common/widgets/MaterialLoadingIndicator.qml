@@ -8,6 +8,7 @@ Rectangle {
     id: root
 
     property bool loading: true
+    readonly property bool activeLoading: root.loading && root.visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
     property double pullProgress: 0
 
     // Size, color
@@ -37,7 +38,7 @@ Rectangle {
     rotation: pullRotation + continuousRotation + leapRotation
 
     RotationAnimation on continuousRotation {
-        running: root.loading
+        running: root.activeLoading
         duration: 12000
         easing.type: Easing.Linear
         loops: Animation.Infinite
@@ -46,7 +47,7 @@ Rectangle {
     }
     Timer {
         interval: 800
-        running: root.loading
+        running: root.activeLoading
         repeat: true
         onTriggered: leapAnimation.start()
     }

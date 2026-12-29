@@ -35,7 +35,7 @@ Singleton {
 
     Process {
         id: switchProc
-        command: ["python3", FileUtils.trimFileProtocol(Directories.config) + "/hypr/hyprland/scripts/keyboard_layout.py", "next"]
+        command: [`${Quickshell.env("HOME")}/.local/bin/ii-fast`, "keyboard-layout", "next"]
         onExited: (code, status) => {
             root.switchFailed = code !== 0 || status !== 0;
             if (root.switchFailed)

@@ -424,6 +424,11 @@ def update_kvantum_config(colors: dict[str, str]) -> None:
     selection_fg = on_primary_container if is_dark_mode(colors) else on_primary
     button_fg = accessible_foreground(high, get(colors, "on_surface", contrast_text(high)))
     secondary_container = get(colors, "secondary_container", "#5a422d")
+    bg = get(colors, "background", "#19120c")
+    on_bg = get(colors, "on_background", contrast_text(bg))
+    lowest = get(colors, "surface_container_lowest", "#0e0e0e")
+    bright = get(colors, "surface_bright", highest)
+    secondary = get(colors, "secondary", "#e2c0a5")
     text = old_text
 
     replacements = {
@@ -431,14 +436,30 @@ def update_kvantum_config(colors: dict[str, str]) -> None:
         "base.color": surface,
         "alt.base.color": low,
         "button.color": high,
-        "light.color": high,
+        "light.color": bright,
         "mid.light.color": highest,
+        "dark.color": lowest,
         "mid.color": low,
         "highlight.color": selection_bg,
+        "inactive.highlight.color": secondary_container,
+        "text.color": on_surface,
+        "window.text.color": on_bg,
+        "button.text.color": button_fg,
+        "disabled.text.color": on_surface_variant,
+        "tooltip.text.color": on_surface,
         "highlight.text.color": selection_fg,
         "link.color": primary,
-        "link.visited.color": secondary_container,
+        "link.visited.color": secondary,
+        "progress.indicator.text.color": selection_fg,
+        "translucent_windows": "false",
+        "blurring": "false",
+        "popup_blurring": "false",
+        "reduce_window_opacity": "0",
+        "reduce_menu_opacity": "0",
         "transparent_dolphin_view": "false",
+        "transparent_pcmanfm_sidepane": "false",
+        "transparent_pcmanfm_view": "false",
+        "opaque_colors": "true",
     }
 
     for key, value in replacements.items():

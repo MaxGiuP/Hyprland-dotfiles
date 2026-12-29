@@ -129,7 +129,7 @@ Rectangle {
             implicitHeight: 3
             clip: true
             property real phase: 0
-            readonly property bool animating: visible && !Appearance.reduceMotion
+            readonly property bool animating: visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
             NumberAnimation on phase {
                 from: 0; to: 1; duration: 1150; loops: Animation.Infinite
                 running: newsBusyBar.animating
@@ -170,7 +170,7 @@ Rectangle {
             Layout.rightMargin: 6
             spacing: 10
             property real pulseOpacity: 0.68
-            readonly property bool animating: visible && !Appearance.reduceMotion
+            readonly property bool animating: visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
             SequentialAnimation on pulseOpacity {
                 running: newsSkeleton.animating
                 loops: Animation.Infinite

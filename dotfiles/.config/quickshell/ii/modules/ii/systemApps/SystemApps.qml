@@ -55,6 +55,23 @@ Scope {
         color: Appearance.colors.colLayer0
         flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint
 
+        palette.window: Appearance.m3colors.m3background
+        palette.windowText: Appearance.m3colors.m3onSurface
+        palette.base: Appearance.m3colors.m3surfaceContainer
+        palette.alternateBase: Appearance.m3colors.m3surfaceContainerHighest
+        palette.text: Appearance.m3colors.m3onSurface
+        palette.button: Appearance.m3colors.m3surfaceContainerHighest
+        palette.buttonText: Appearance.m3colors.m3onSurface
+        palette.highlight: Appearance.m3colors.m3primary
+        palette.highlightedText: Appearance.m3colors.m3onPrimary
+        palette.placeholderText: Appearance.m3colors.m3onSurfaceVariant
+        palette.mid: Appearance.m3colors.m3outline
+        palette.dark: Appearance.m3colors.m3outline
+        palette.light: Appearance.m3colors.m3surfaceContainerHighest
+        palette.link: Appearance.m3colors.m3primary
+        palette.toolTipBase: Appearance.m3colors.m3inverseSurface
+        palette.toolTipText: Appearance.m3colors.m3inverseOnSurface
+
         onClosing: event => {
             event.accepted = false;
             visible = false;

@@ -3,7 +3,7 @@ Description=Yield background game/app QA runs to interactive games and low memor
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 %h/.local/libexec/game_qa_watch.py
+ExecStart=/bin/sh -c 'if [ -x "$HOME/.local/bin/ii-fast" ]; then exec "$HOME/.local/bin/ii-fast" game-qa-watch; fi; exec /usr/bin/python3 "$HOME/.local/libexec/game_qa_watch.py"'
 Restart=on-failure
 RestartSec=5
 Nice=10

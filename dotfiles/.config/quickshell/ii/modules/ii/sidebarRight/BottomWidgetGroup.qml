@@ -172,7 +172,7 @@ Rectangle {
             z: 2
             clip: true
             property real phase: 0
-            readonly property bool animating: visible && !Appearance.reduceMotion
+            readonly property bool animating: visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
 
             onAnimatingChanged: if (!animating) phase = 0
 

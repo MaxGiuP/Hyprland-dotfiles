@@ -41,7 +41,7 @@ Singleton {
     }
     Timer {
         id: fileTimer
-        interval: 210
+        interval: 70
         onTriggered: {
             if (!root.directFileQuery) return;
             if (directFiles.running) { restart(); return; }
@@ -53,7 +53,7 @@ Singleton {
         id: directFiles
         property string term: ""
         property var matches: []
-        command: ["timeout", "1.5s", "python3", Quickshell.shellPath("scripts/system/launcher-files.py"), term]
+        command: ["timeout", "1.5s", `${Quickshell.env("HOME")}/.local/bin/ii-fast`, "launcher-files", term]
         stdout: StdioCollector {
             onStreamFinished: {
                 if (directFiles.term !== root.directFileQuery) return;

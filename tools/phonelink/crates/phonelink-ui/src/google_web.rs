@@ -1,11 +1,11 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 
 use gtk4::gdk::RGBA;
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, Image, Label, Orientation, ProgressBar};
+use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, ProgressBar};
 use phonelink_core::paths::{
     default_download_dir, google_web_cache_dir, google_web_cookies_path, google_web_data_dir,
 };
@@ -13,8 +13,8 @@ use phonelink_core::Request;
 use webkit6::prelude::*;
 use webkit6::{
     ClipboardPermissionRequest, CookiePersistentStorage, HardwareAccelerationPolicy,
-    NavigationPolicyDecision, NetworkSession, NotificationPermissionRequest, PolicyDecisionType,
-    Settings, WebView,
+    MemoryPressureSettings, NavigationPolicyDecision, NetworkSession,
+    NotificationPermissionRequest, PolicyDecisionType, Settings, WebView,
 };
 
 use crate::client::rpc_async;
@@ -34,6 +34,13 @@ impl GoogleWebSession {
         if let Some(parent) = cookies_path.parent() {
             let _ = fs::create_dir_all(parent);
         }
+
+        let mut mps = MemoryPressureSettings::new();
+        mps.set_memory_limit(256);
+        mps.set_strict_threshold(0.60);
+        mps.set_conservative_threshold(0.35);
+        mps.set_poll_interval(5.0);
+        NetworkSession::set_memory_pressure_settings(&mut mps);
 
         let data_str = data_dir.to_string_lossy().to_string();
         let cache_str = cache_dir.to_string_lossy().to_string();
@@ -103,8 +110,15 @@ fn open_external_url(url: &str) {
 
 pub struct GoogleSurfaceView {
     pub widget: GtkBox,
-    webview: WebView,
+    session: GoogleWebSession,
+    app_name: String,
     url: String,
+    on_activate_tab: Rc<dyn Fn()>,
+    web_slot: GtkBox,
+    load_bar: ProgressBar,
+    back_btn: Button,
+    fwd_btn: Button,
+    webview: RefCell<Option<WebView>>,
     loaded: Cell<bool>,
 }
 
@@ -113,7 +127,7 @@ impl GoogleSurfaceView {
         session: &GoogleWebSession,
         app_name: &str,
         title: &str,
-        icon_name: &str,
+        _icon_name: &str,
         url: &str,
         on_activate_tab: Rc<dyn Fn()>,
     ) -> Rc<Self> {
@@ -122,50 +136,10 @@ impl GoogleSurfaceView {
         root.set_vexpand(true);
 
         // Minimal Material You sub-toolbar
-        let bar = GtkBox::new(Orientation::Horizontal, 10);
+        let bar = GtkBox::new(Orientation::Horizontal, 4);
         bar.add_css_class("google-subbar");
         bar.set_vexpand(false);
         bar.set_valign(Align::Start);
-
-        let sq = GtkBox::new(Orientation::Horizontal, 0);
-        sq.add_css_class("icon-squircle-sm");
-        sq.set_size_request(30, 30);
-        sq.set_hexpand(false);
-        sq.set_vexpand(false);
-        sq.set_valign(Align::Center);
-        let img = Image::from_icon_name(icon_name);
-        img.set_pixel_size(15);
-        img.set_hexpand(true);
-        img.set_vexpand(true);
-        img.set_halign(Align::Center);
-        img.set_valign(Align::Center);
-        sq.append(&img);
-        bar.append(&sq);
-
-        let t_lbl = Label::new(Some(title));
-        t_lbl.add_css_class("tile-title");
-        t_lbl.set_halign(Align::Start);
-        t_lbl.set_valign(Align::Center);
-        t_lbl.set_hexpand(true);
-        bar.append(&t_lbl);
-
-        let settings = Settings::new();
-        settings.set_enable_smooth_scrolling(true);
-        settings.set_enable_developer_extras(false);
-        settings.set_enable_media_stream(true);
-        settings.set_enable_webgl(true);
-        settings.set_enable_page_cache(true);
-        settings.set_enable_back_forward_navigation_gestures(true);
-        settings.set_javascript_can_access_clipboard(true);
-        settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Always);
-
-        let webview = WebView::builder()
-            .network_session(&session.session)
-            .settings(&settings)
-            .build();
-        webview.set_hexpand(true);
-        webview.set_vexpand(true);
-        webview.set_background_color(&RGBA::new(0.075, 0.075, 0.082, 1.0));
 
         // Sleek 2px loading progress bar
         let load_bar = ProgressBar::new();
@@ -174,14 +148,109 @@ impl GoogleSurfaceView {
         load_bar.set_hexpand(true);
         load_bar.set_visible(false);
 
-        let lb_prog = load_bar.clone();
+        let web_slot = GtkBox::new(Orientation::Vertical, 0);
+        web_slot.set_hexpand(true);
+        web_slot.set_vexpand(true);
+
+        let back_btn = Button::from_icon_name("go-previous-symbolic");
+        back_btn.add_css_class("dock-icon-btn");
+        back_btn.set_valign(Align::Center);
+        back_btn.set_sensitive(false);
+
+        let fwd_btn = Button::from_icon_name("go-next-symbolic");
+        fwd_btn.add_css_class("dock-icon-btn");
+        fwd_btn.set_valign(Align::Center);
+        fwd_btn.set_sensitive(false);
+
+        let rel_btn = Button::from_icon_name("view-refresh-symbolic");
+        rel_btn.add_css_class("dock-icon-btn");
+        rel_btn.set_valign(Align::Center);
+
+        bar.append(&back_btn);
+        bar.append(&fwd_btn);
+        bar.append(&rel_btn);
+
+        let t_lbl = Label::new(Some(title));
+        t_lbl.add_css_class("subbar-title");
+        t_lbl.set_halign(Align::Start);
+        t_lbl.set_valign(Align::Center);
+        t_lbl.set_hexpand(true);
+        t_lbl.set_margin_start(6);
+        bar.append(&t_lbl);
+
+        let browser_btn = Button::from_icon_name("web-browser-symbolic");
+        browser_btn.add_css_class("dock-icon-btn");
+        browser_btn.set_tooltip_text(Some("Open in browser"));
+        browser_btn.set_valign(Align::Center);
+        browser_btn.set_vexpand(false);
+        let pop_url = url.to_string();
+        browser_btn.connect_clicked(move |_| open_in_brave_app(&pop_url));
+        bar.append(&browser_btn);
+
+        root.append(&bar);
+        root.append(&load_bar);
+        root.append(&web_slot);
+
+        let view = Rc::new(Self {
+            widget: root,
+            session: session.clone(),
+            app_name: app_name.to_string(),
+            url: url.to_string(),
+            on_activate_tab,
+            web_slot,
+            load_bar,
+            back_btn,
+            fwd_btn,
+            webview: RefCell::new(None),
+            loaded: Cell::new(false),
+        });
+
+        let v_back = view.clone();
+        view.back_btn.connect_clicked(move |_| {
+            v_back.with_webview(|wv| wv.go_back());
+        });
+        let v_fwd = view.clone();
+        view.fwd_btn.connect_clicked(move |_| {
+            v_fwd.with_webview(|wv| wv.go_forward());
+        });
+        let v_rel = view.clone();
+        rel_btn.connect_clicked(move |_| {
+            v_rel.reload();
+        });
+
+        view
+    }
+
+    fn build_webview(&self) -> WebView {
+        let settings = Settings::new();
+        settings.set_enable_smooth_scrolling(true);
+        settings.set_enable_developer_extras(false);
+        settings.set_enable_media_stream(true);
+        settings.set_enable_webgl(true);
+        settings.set_enable_page_cache(false);
+        settings.set_enable_back_forward_navigation_gestures(true);
+        settings.set_javascript_can_access_clipboard(true);
+        settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Always);
+
+        let webview = WebView::builder()
+            .network_session(&self.session.session)
+            .settings(&settings)
+            .build();
+        webview.set_hexpand(true);
+        webview.set_vexpand(true);
+        let pal = phonelink_core::theme::MaterialPalette::load();
+        let bg_rgba = RGBA::parse(&pal.surface_container_low)
+            .unwrap_or_else(|_| RGBA::new(0.075, 0.075, 0.082, 1.0));
+        webview.set_background_color(&bg_rgba);
+
+        let lb_prog = self.load_bar.clone();
         webview.connect_estimated_load_progress_notify(move |wv| {
             if wv.is_loading() {
                 lb_prog.set_visible(true);
                 lb_prog.set_fraction(wv.estimated_load_progress().clamp(0.05, 1.0));
             }
         });
-        let lb_load = load_bar.clone();
+        let lb_load = self.load_bar.clone();
         webview.connect_is_loading_notify(move |wv| {
             if wv.is_loading() {
                 lb_load.set_visible(true);
@@ -228,8 +297,8 @@ impl GoogleSurfaceView {
             false
         });
 
-        let app_label = app_name.to_string();
-        let on_notif_click = on_activate_tab;
+        let app_label = self.app_name.clone();
+        let on_notif_click = self.on_activate_tab.clone();
         webview.connect_show_notification(move |_, notif| {
             let n_title = notif
                 .title()
@@ -251,76 +320,54 @@ impl GoogleSurfaceView {
             true
         });
 
-        let nav_row = GtkBox::new(Orientation::Horizontal, 4);
-        nav_row.set_valign(Align::Center);
-        nav_row.set_vexpand(false);
-        let back_btn = Button::from_icon_name("go-previous-symbolic");
-        back_btn.add_css_class("dock-icon-btn");
-        back_btn.set_sensitive(false);
-        let wv_back = webview.clone();
-        back_btn.connect_clicked(move |_| wv_back.go_back());
-
-        let fwd_btn = Button::from_icon_name("go-next-symbolic");
-        fwd_btn.add_css_class("dock-icon-btn");
-        fwd_btn.set_sensitive(false);
-        let wv_fwd = webview.clone();
-        fwd_btn.connect_clicked(move |_| wv_fwd.go_forward());
-
-        let bb_ref = back_btn.clone();
-        let fb_ref = fwd_btn.clone();
+        let bb_ref = self.back_btn.clone();
+        let fb_ref = self.fwd_btn.clone();
         webview.connect_load_changed(move |wv, _| {
             bb_ref.set_sensitive(wv.can_go_back());
             fb_ref.set_sensitive(wv.can_go_forward());
         });
 
-        let rel_btn = Button::from_icon_name("view-refresh-symbolic");
-        rel_btn.add_css_class("dock-icon-btn");
-        let wv_rel = webview.clone();
-        rel_btn.connect_clicked(move |_| wv_rel.reload());
-
-        nav_row.append(&back_btn);
-        nav_row.append(&fwd_btn);
-        nav_row.append(&rel_btn);
-        bar.append(&nav_row);
-
-        let browser_btn = Button::with_label("Open in Browser");
-        browser_btn.add_css_class("m3-tonal-btn");
-        browser_btn.set_valign(Align::Center);
-        browser_btn.set_vexpand(false);
-        let pop_url = url.to_string();
-        browser_btn.connect_clicked(move |_| open_in_brave_app(&pop_url));
-        bar.append(&browser_btn);
-
-        root.append(&bar);
-        root.append(&load_bar);
-        root.append(&webview);
-
-        Rc::new(Self {
-            widget: root,
-            webview,
-            url: url.to_string(),
-            loaded: Cell::new(false),
-        })
+        webview
     }
 
-    pub fn webview(&self) -> &WebView {
-        &self.webview
+    pub fn with_webview<R>(&self, f: impl FnOnce(&WebView) -> R) -> Option<R> {
+        self.webview.borrow().as_ref().map(f)
     }
 
     pub fn is_loaded(&self) -> bool {
-        self.loaded.get()
+        self.loaded.get() && self.webview.borrow().is_some()
     }
 
     pub fn ensure_loaded(&self) {
+        if self.webview.borrow().is_none() {
+            let wv = self.build_webview();
+            self.web_slot.append(&wv);
+            *self.webview.borrow_mut() = Some(wv);
+        }
         if !self.loaded.get() {
             self.loaded.set(true);
-            self.webview.load_uri(&self.url);
+            if let Some(wv) = self.webview.borrow().as_ref() {
+                wv.load_uri(&self.url);
+            }
         }
     }
 
+    pub fn unload(&self) {
+        let Some(wv) = self.webview.borrow_mut().take() else {
+            return;
+        };
+        self.loaded.set(false);
+        self.load_bar.set_visible(false);
+        self.load_bar.set_fraction(0.0);
+        self.back_btn.set_sensitive(false);
+        self.fwd_btn.set_sensitive(false);
+        self.web_slot.remove(&wv);
+        wv.try_close();
+    }
+
     pub fn reload(&self) {
-        if self.loaded.get() {
-            self.webview.reload();
+        if self.is_loaded() {
+            self.with_webview(|wv| wv.reload());
         } else {
             self.ensure_loaded();
         }

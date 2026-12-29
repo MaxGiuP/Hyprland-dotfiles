@@ -79,11 +79,45 @@ ApplicationWindow {
         root.requestedSectionId = ""
     }
 
-    visible: true
-    onClosing: Qt.quit()
+    readonly property bool residentMode: Quickshell.env("II_SETTINGS_RESIDENT") === "1"
+    visible: Quickshell.env("II_SETTINGS_HIDDEN") !== "1"
+    function syncBackgroundWatchers() {
+        if (typeof Idle !== "undefined" && Idle)
+            Idle.hostWindowVisible = root.visible
+        if (typeof DesktopModes !== "undefined" && DesktopModes)
+            DesktopModes.hostWindowVisible = root.visible
+    }
+    onVisibleChanged: root.syncBackgroundWatchers()
+    onClosing: close => {
+        if (root.residentMode) {
+            close.accepted = false
+            root.visible = false
+            idlePageTrimTimer.restart()
+        } else {
+            Qt.quit()
+        }
+    }
     title: Translation.tr("illogical-impulse Settings")
 
+    function trimInactiveCachedPages() {
+        if (root.visible)
+            return
+        for (let i = 0; i < pageLoaders.count; ++i) {
+            const loader = pageLoaders.itemAt(i)
+            if (loader && i !== root.currentPage)
+                loader.loadedOnce = false
+        }
+    }
+
+    Timer {
+        id: idlePageTrimTimer
+        interval: 30000
+        repeat: false
+        onTriggered: root.trimInactiveCachedPages()
+    }
+
     Component.onCompleted: {
+        root.syncBackgroundWatchers()
         MaterialThemeLoader.reapplyTheme()
         DesktopEffects.load()
         Config.readWriteDelay = 0
@@ -121,6 +155,8 @@ ApplicationWindow {
     palette.dark: Appearance.m3colors.m3outline
     palette.light: Appearance.m3colors.m3surfaceContainerHighest
     palette.link: Appearance.m3colors.m3primary
+    palette.toolTipBase: Appearance.m3colors.m3inverseSurface
+    palette.toolTipText: Appearance.m3colors.m3inverseOnSurface
 
     Timer {
         id: configPathCopyResetTimer
@@ -189,8 +225,22 @@ ApplicationWindow {
             })
         }
 
+        function showWindow(): void {
+            idlePageTrimTimer.stop()
+            if (!root.visible)
+                root.visible = true
+            root.show()
+            root.raise()
+            root.requestActivate()
+        }
+
         function navigate(pageId: string, subTab: int, sectionId: string): void {
-            root.applyNavigationById(pageId, subTab, sectionId)
+            idlePageTrimTimer.stop()
+            if (pageId && pageId.length > 0)
+                root.applyNavigationById(pageId, subTab, sectionId)
+            if (!root.visible)
+                root.visible = true
+            root.show()
             root.raise()
             root.requestActivate()
         }
@@ -297,7 +347,7 @@ ApplicationWindow {
                                 || !pageStack.activePageLoader
                                 || pageStack.activePageLoader.status === Loader.Loading
                             property real pulseOpacity: 0.72
-                            readonly property bool animating: visible && !Appearance.reduceMotion
+                            readonly property bool animating: root.visible && visible && !Appearance.reduceMotion
 
                             SequentialAnimation on pulseOpacity {
                                 running: settingsLoadingOverlay.animating

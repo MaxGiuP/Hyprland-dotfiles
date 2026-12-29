@@ -1,0 +1,16 @@
+[Unit]
+Description=Resident prewarmed illogical-impulse Settings window
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Environment=II_SETTINGS_RESIDENT=1
+Environment=II_SETTINGS_HIDDEN=1
+Environment=XDG_CURRENT_DESKTOP=gnome
+ExecStart=%h/.local/bin/qs -n -p %h/.config/quickshell/ii/settings.qml
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=graphical-session.target

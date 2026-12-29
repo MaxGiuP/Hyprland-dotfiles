@@ -4,7 +4,7 @@ After=pipewire.service wireplumber.service pipewire-pulse.service
 Wants=wireplumber.service
 
 [Service]
-ExecStart=/usr/bin/python3 -u %h/.config/quickshell/ii/scripts/audio/bt_audio_guard.py
+ExecStart=/bin/sh -c 'if [ -x "$HOME/.local/bin/ii-fast" ]; then exec "$HOME/.local/bin/ii-fast" bt-audio-guard; fi; exec /usr/bin/python3 -u "$HOME/.config/quickshell/ii/scripts/audio/bt_audio_guard.py"'
 Restart=always
 RestartSec=3
 

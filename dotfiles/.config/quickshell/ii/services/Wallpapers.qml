@@ -293,15 +293,21 @@ Singleton {
     }
 
     function dynamicNext() {
-        Quickshell.execDetached([
-            root.dynamicScriptPath,
+        const home = Quickshell.env("HOME") || ""
+        const args = [
             "next",
             "--directory", Config.options.background.dynamic.directory,
             "--latitude", String(Config.options.background.dynamic.latitude),
             "--longitude", String(Config.options.background.dynamic.longitude),
             Config.options.background.dynamic.autoMode ? "--auto-mode" : "--no-auto-mode",
             Config.options.background.dynamic.preferTime ? "--prefer-time" : "--no-prefer-time"
-        ].concat(root.dynamicScheduleArgs()))
+        ].concat(root.dynamicScheduleArgs())
+        Quickshell.execDetached([
+            "sh", "-c",
+            "if [ -x \"$1\" ]; then exec \"$1\" dynamic-wallpaper \"$@\"; fi; shift; exec \"$0\" \"$@\"",
+            root.dynamicScriptPath,
+            `${home}/.local/bin/ii-fast`
+        ].concat(args))
         dynamicRefreshDelay.restart()
     }
 
@@ -346,15 +352,21 @@ Singleton {
     }
 
     function refreshDynamicStatus() {
-        dynamicStatusProc.running = false
-        dynamicStatusProc.command = [
-            root.dynamicScriptPath,
+        const home = Quickshell.env("HOME") || ""
+        const args = [
             "status",
             "--directory", Config.options.background.dynamic.directory,
             "--latitude", String(Config.options.background.dynamic.latitude),
             "--longitude", String(Config.options.background.dynamic.longitude),
             Config.options.background.dynamic.preferTime ? "--prefer-time" : "--no-prefer-time"
         ].concat(root.dynamicScheduleArgs())
+        dynamicStatusProc.running = false
+        dynamicStatusProc.command = [
+            "sh", "-c",
+            "if [ -x \"$1\" ]; then exec \"$1\" dynamic-wallpaper \"$@\"; fi; shift; exec \"$0\" \"$@\"",
+            root.dynamicScriptPath,
+            `${home}/.local/bin/ii-fast`
+        ].concat(args)
         dynamicStatusProc.running = true
     }
 
@@ -401,8 +413,16 @@ Singleton {
         id: dynamicStartupTimer
         interval: 250
         repeat: true
-        running: true
+        running: !root.dynamicStartupHandled
         onTriggered: root.restoreDynamicMode()
+    }
+
+    Connections {
+        target: Config
+        function onReadyChanged() {
+            if (Config.ready)
+                root.restoreDynamicMode()
+        }
     }
 
     // The systemd unit owns continuous recovery (Restart=always). Status work

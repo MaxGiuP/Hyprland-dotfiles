@@ -1,9 +1,9 @@
 -- Offline regression tests. No compositor or keyboard input required.
 -- Run inside hyprland with lua tests/window_arrows.lua lib.lua
 local lib = assert(arg[1], "pass a path to lib.lua")
-local left, main, current, active, monitors, actions
+local left, main, current, active, monitors, actions, cursor_pos
 local function monitor(id, x, y, width, height, scale)
-    local m = { id=id, x=x, y=y, width=width, height=height, scale=scale or 1, reserved={top=45} }
+    local m = { id=id, name=(id == 0 and 'MON-L' or (id == 1 and 'MON-R' or ('MON-' .. id))), x=x, y=y, width=width, height=height, scale=scale or 1, reserved={top=45} }
     m.active_workspace = { id=id+1, monitor=m, visible=true, members={} }
     table.insert(monitors, m)
     return m
@@ -22,6 +22,9 @@ local function reset()
     main = monitor(1, 1920, 0, 2560, 1440)
     current = main
     active = window(main, '0xa', 1928, 53, 1260, 680)
+    cursor_pos = { x = 2200, y = 400 }
+    hl._quickshell_alive = true
+    hl._super_search_cmd = function(op, mon) table.insert(actions, {kind='cmd', args=op .. ':' .. tostring(mon)}) end
 end
 local function record(kind)
     return function(args) return {kind=kind, args=args} end
@@ -32,8 +35,12 @@ hl = {
     get_monitors=function() return monitors end,
     get_active_workspace=function(m) return m.active_workspace end,
     get_workspace_windows=function(ws) return ws.members end,
-    dsp={ focus=record('focus'), cursor={move=record('cursor')}, layout=record('layout'),
-          window={swap=record('swap'), move=record('move'), resize=record('resize')} },
+    get_cursor_pos=function() return cursor_pos end,
+    exec_cmd=function(cmd) table.insert(actions, {kind='exec_cmd', args=cmd}) end,
+    workspace_rule=function(spec) table.insert(actions, {kind='workspace_rule', args=spec}) end,
+    config=function(cfg) table.insert(actions, {kind='config', args=cfg}) end,
+    dsp={ focus=record('focus'), cursor={move=record('cursor')}, layout=record('layout'), global=record('global'),
+          window={swap=record('swap'), move=record('move'), resize=record('resize'), fullscreen_state=record('fullscreen_state')} },
     dispatch=function(action)
         table.insert(actions, action)
         local p = action.args
@@ -258,6 +265,75 @@ check('workspace_slot resolves bank in-process with zero shell spawns', function
     actions = {}
     h.workspace_slot('move', 7)()
     assert(not spawned and sent('move').workspace == '17' and sent('move').follow == nil)
-    hl.exec_cmd = nil
+    hl.exec_cmd = function(cmd) table.insert(actions, {kind='exec_cmd', args=cmd}) end
+end)
+check('super_search clean tap prewarms on press and toggles on release', function()
+    cursor_pos = { x = 500, y = 600 }
+    h.super_search_press()()
+    assert(#actions == 1 and actions[1].kind == 'cmd' and actions[1].args == 'prewarm:MON-L')
+    actions = {}
+    h.super_search_release()()
+    assert(#actions == 1 and actions[1].kind == 'cmd' and actions[1].args == 'toggle:MON-L')
+end)
+check('super_search cancel suppresses release toggle', function()
+    h.super_search_press()()
+    actions = {}
+    h.super_search_cancel()()
+    h.super_search_release()()
+    assert(#actions == 0)
+end)
+check('super_search cursor drag over 12px suppresses release toggle', function()
+    cursor_pos = { x = 2200, y = 400 }
+    h.super_search_press()()
+    actions = {}
+    cursor_pos = { x = 2213, y = 400 }
+    h.super_search_release()()
+    assert(#actions == 0)
+end)
+check('super_search falls back to script when quickshell is not alive', function()
+    hl._quickshell_alive = false
+    cursor_pos = { x = 2200, y = 400 }
+    h.super_search_press()()
+    assert(#actions == 0)
+    h.super_search_release()()
+    assert(#actions == 1 and actions[1].kind == 'exec_cmd' and actions[1].args:find('super_search_menu%.sh') and actions[1].args:find('fallback'))
+end)
+check('cycle_workspace_layout cycles dwindle -> master -> scrolling in-process', function()
+    main.active_workspace.tiled_layout = 'dwindle'
+    h.cycle_workspace_layout(false)()
+    assert(sent('fullscreen_state').action == 'unset')
+    assert(sent('workspace_rule').layout == 'master')
+    assert(sent('config').master.orientation == 'left')
+    actions = {}
+    main.active_workspace.tiled_layout = 'master'
+    h.cycle_workspace_layout(false)()
+    assert(sent('workspace_rule').layout == 'scrolling')
+    actions = {}
+    main.active_workspace.tiled_layout = 'scrolling'
+    h.cycle_workspace_layout(false)()
+    assert(sent('workspace_rule').layout == 'dwindle')
+end)
+check('global_or_exec dispatches global when alive and falls back when dead', function()
+    hl._quickshell_alive = true
+    h.global_or_exec('quickshell:regionScreenshot', 'fallback-cmd')()
+    assert(#actions == 1 and actions[1].kind == 'global' and actions[1].args == 'quickshell:regionScreenshot')
+    actions = {}
+    hl._quickshell_alive = false
+    h.global_or_exec('quickshell:regionScreenshot', 'fallback-cmd')()
+    assert(#actions == 1 and actions[1].kind == 'exec_cmd' and actions[1].args == 'fallback-cmd')
+end)
+check('adjust_zoom clamps to [1.0, 3.0] and updates cursor zoom in-process', function()
+    h.reset_zoom_state()
+    h.adjust_zoom(-0.4)()
+    assert(sent('config').cursor.zoom_factor == 1.0)
+    actions = {}
+    h.adjust_zoom(0.4)()
+    assert(sent('config').cursor.zoom_factor == 1.4)
+    for _ = 1, 10 do
+        actions = {}
+        h.adjust_zoom(0.4)()
+    end
+    assert(sent('config').cursor.zoom_factor == 3.0)
+    h.reset_zoom_state()
 end)
 print(checks .. ' arrow checks passed')

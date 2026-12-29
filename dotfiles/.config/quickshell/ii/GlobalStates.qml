@@ -517,11 +517,16 @@ Singleton {
     }
 
     function resolvedOverviewScreen(preferredScreen = "") {
-        return preferredScreen
-            || HyprlandData.monitors.find(m => m.focused)?.name
-            || Hyprland.focusedMonitor?.name
-            || Quickshell.screens[0]?.name
-            || ""
+        const screens = Quickshell.screens
+        const candidates = [
+            preferredScreen,
+            HyprlandData.focusedMonitorName,
+            HyprlandData.monitors.find(m => m.focused)?.name,
+            Hyprland.focusedMonitor?.name
+        ]
+        return candidates.find(name => name && screens.some(screen => screen.name === name))
+            ?? screens[0]?.name
+            ?? ""
     }
 
     function toggleOverviewDrawer(preferredScreen = "") {
@@ -535,7 +540,10 @@ Singleton {
     }
 
     onOverviewOpenChanged: {
-        if (!overviewOpen) {
+        if (overviewOpen) {
+            if (!overviewScreen || !Quickshell.screens.some(screen => screen.name === overviewScreen))
+                overviewScreen = resolvedOverviewScreen()
+        } else {
             overviewDrawerMode = false
             overviewScreen = ""
         }

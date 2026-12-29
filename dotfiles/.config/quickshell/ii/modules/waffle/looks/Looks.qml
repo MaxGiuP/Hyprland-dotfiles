@@ -17,11 +17,11 @@ Singleton {
     property string iconsPath: `${Directories.assetsPath}/icons/fluent`
     property bool dark: Appearance.m3colors.darkmode
 
-    readonly property bool transparencyEnabled: Config.options.appearance.transparency.enable
+    readonly property bool transparencyEnabled: Config.options.appearance.transparency.enable && !Appearance.reduceTransparency
     property real backgroundTransparency: transparencyEnabled ? 0.16 : 0
     property real panelBackgroundTransparency: transparencyEnabled ? 0.14 : 0
-    property real panelLayerTransparency: root.dark ? 0.9 : 0.7
-    property real contentTransparency: root.dark ? 0.87 : 0.5
+    property real panelLayerTransparency: transparencyEnabled ? (root.dark ? 0.9 : 0.7) : 0
+    property real contentTransparency: transparencyEnabled ? (root.dark ? 0.87 : 0.5) : 0
     function applyBackgroundTransparency(col) {
         return ColorUtils.applyAlpha(col, 1 - root.backgroundTransparency)
     }
@@ -93,24 +93,25 @@ Singleton {
         property color bgPanelFooterBackground: ColorUtils.transparentize(root.dark ? root.darkColors.bg0 : root.lightColors.bg0, root.panelBackgroundTransparency)
         property color bgPanelFooter: ColorUtils.transparentize(bgPanelFooterBackground, root.panelLayerTransparency)
         property color bgPanelBodyBase: root.dark ? root.darkColors.bgPanelBody : root.lightColors.bgPanelBody
-        property color bgPanelBody: ColorUtils.solveOverlayColor(bgPanelFooterBackground,bgPanelBodyBase, 1 - root.panelLayerTransparency)
-        property color bgPanelSeparator: ColorUtils.solveOverlayColor(bgPanelBodyBase, root.dark ? root.darkColors.bgPanelSeparator : root.lightColors.bgPanelSeparator, 1 - root.panelBackgroundTransparency)
+        property color bgPanelBody: bgPanelBodyBase
+        property color bgPanelSeparator: root.dark ? root.darkColors.bgPanelSeparator : root.lightColors.bgPanelSeparator
         // Layer 0
         property color bg0Base: root.dark ? root.darkColors.bg0 : root.lightColors.bg0
-        property color bg0: ColorUtils.transparentize(bg0Base, root.backgroundTransparency)
-        property color bg0Border: ColorUtils.transparentize(root.dark ? root.darkColors.bg0Border : root.lightColors.bg0Border, root.backgroundTransparency)
+        property color bg0: bg0Base
+        property color bgGlass0: ColorUtils.transparentize(bg0Base, root.backgroundTransparency)
+        property color bg0Border: root.dark ? root.darkColors.bg0Border : root.lightColors.bg0Border
         // Layer 1
         property color bg1Base: root.dark ? root.darkColors.bg1 : root.lightColors.bg1
-        property color bg1: ColorUtils.solveOverlayColor(bg0Base, bg1Base, 1 - root.contentTransparency)
-        property color bg1Hover: ColorUtils.solveOverlayColor(bg0Base, root.dark ? root.darkColors.bg1Hover : root.lightColors.bg1Hover, 1 - root.contentTransparency)
-        property color bg1Active: ColorUtils.solveOverlayColor(bg0Base, root.dark ? root.darkColors.bg1Active : root.lightColors.bg1Active, 1 - root.contentTransparency)
-        property color bg1Border: ColorUtils.solveOverlayColor(bg0Base, root.dark ? root.darkColors.bg1Border : root.lightColors.bg1Border, 1 - root.contentTransparency)
+        property color bg1: bg1Base
+        property color bg1Hover: root.dark ? root.darkColors.bg1Hover : root.lightColors.bg1Hover
+        property color bg1Active: root.dark ? root.darkColors.bg1Active : root.lightColors.bg1Active
+        property color bg1Border: root.dark ? root.darkColors.bg1Border : root.lightColors.bg1Border
         // Layer 2
         property color bg2Base: root.dark ? root.darkColors.bg2 : root.lightColors.bg2
-        property color bg2: ColorUtils.solveOverlayColor(bgPanelBodyBase, bg2Base, 1 - root.contentTransparency)
-        property color bg2Hover: ColorUtils.solveOverlayColor(bgPanelBodyBase, root.dark ? root.darkColors.bg2Hover : root.lightColors.bg2Hover, 1 - root.contentTransparency)
-        property color bg2Active: ColorUtils.solveOverlayColor(bgPanelBodyBase, root.dark ? root.darkColors.bg2Active : root.lightColors.bg2Active, 1 - root.contentTransparency)
-        property color bg2Border: ColorUtils.solveOverlayColor(bgPanelBodyBase, root.dark ? root.darkColors.bg2Border : root.lightColors.bg2Border, 1 - root.contentTransparency)
+        property color bg2: bg2Base
+        property color bg2Hover: root.dark ? root.darkColors.bg2Hover : root.lightColors.bg2Hover
+        property color bg2Active: root.dark ? root.darkColors.bg2Active : root.lightColors.bg2Active
+        property color bg2Border: root.dark ? root.darkColors.bg2Border : root.lightColors.bg2Border
         // Foreground / Text
         property color subfg: root.dark ? root.darkColors.subfg : root.lightColors.subfg
         property color fg: root.dark ? root.darkColors.fg : root.lightColors.fg

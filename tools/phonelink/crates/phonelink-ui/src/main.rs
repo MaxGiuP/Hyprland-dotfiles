@@ -4,7 +4,7 @@ mod google_views;
 mod google_web;
 mod style_watcher;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -187,6 +187,7 @@ fn build_window(
         .default_width(1180)
         .default_height(820)
         .build();
+    window.set_size_request(720, 560);
     window.add_css_class("phonelink-window");
 
     // Closing hides to background so battery, music and notifications keep syncing.
@@ -217,11 +218,11 @@ fn build_window(
     brand.set_valign(Align::Center);
     let brand_icon = GtkBox::new(Orientation::Horizontal, 0);
     brand_icon.add_css_class("icon-squircle-sm");
-    brand_icon.set_size_request(34, 34);
+    brand_icon.set_size_request(32, 32);
     brand_icon.set_hexpand(false);
     brand_icon.set_vexpand(false);
     let bi_img = Image::from_icon_name("phone-symbolic");
-    bi_img.set_pixel_size(17);
+    bi_img.set_pixel_size(16);
     bi_img.set_hexpand(true);
     bi_img.set_vexpand(true);
     bi_img.set_halign(Align::Center);
@@ -232,6 +233,7 @@ fn build_window(
     let status_chip_box = GtkBox::new(Orientation::Horizontal, 5);
     status_chip_box.add_css_class("status-chip-offline");
     status_chip_box.set_valign(Align::Center);
+    status_chip_box.set_visible(false);
     let status_chip_icon = Image::from_icon_name("battery-full-symbolic");
     status_chip_icon.set_pixel_size(13);
     status_chip_icon.set_visible(false);
@@ -246,11 +248,11 @@ fn build_window(
     let nav_capsule = GtkBox::new(Orientation::Horizontal, 3);
     nav_capsule.add_css_class("nav-capsule");
     let tabs = [
-        ("quickshare", "Home"),
-        ("messages", "Messages"),
-        ("photos", "Photos"),
-        ("find", "Find Phone"),
-        ("contacts", "Contacts"),
+        ("quickshare", "Home", "user-home-symbolic"),
+        ("messages", "Messages", "mail-message-new-symbolic"),
+        ("photos", "Photos", "image-x-generic-symbolic"),
+        ("find", "Find Phone", "find-location-symbolic"),
+        ("contacts", "Contacts", "avatar-default-symbolic"),
     ];
 
     let stack = Stack::new();
@@ -305,10 +307,22 @@ fn build_window(
     );
 
     let mut pill_buttons: Vec<(String, ToggleButton)> = Vec::new();
+    let mut nav_labels: Vec<Label> = Vec::new();
     let mut group_head: Option<ToggleButton> = None;
-    for (id, label) in tabs {
-        let btn = ToggleButton::with_label(label);
+    for (id, label, icon_name) in tabs {
+        let btn = ToggleButton::new();
+        let inner = GtkBox::new(Orientation::Horizontal, 6);
+        inner.set_halign(Align::Center);
+        inner.set_valign(Align::Center);
+        let icon = Image::from_icon_name(icon_name);
+        icon.set_pixel_size(16);
+        let lbl = Label::new(Some(label));
+        inner.append(&icon);
+        inner.append(&lbl);
+        btn.set_child(Some(&inner));
+        btn.set_tooltip_text(Some(label));
         btn.add_css_class("pill-nav-btn");
+        nav_labels.push(lbl);
         if let Some(ref head) = group_head {
             btn.set_group(Some(head));
         } else {
@@ -378,14 +392,31 @@ fn build_window(
 
     let left_stage = PhoneLeftStage::new(toast_cb.clone(), on_nav.clone());
 
+    let sheet = GtkBox::new(Orientation::Vertical, 0);
+    sheet.add_css_class("workspace-sheet");
+    sheet.set_overflow(gtk4::Overflow::Hidden);
+    sheet.set_margin_top(0);
+    sheet.set_margin_end(12);
+    sheet.set_margin_bottom(12);
+    sheet.set_hexpand(true);
+    sheet.set_vexpand(true);
+    sheet.append(&stack);
+
     let sidebar_toggle = ToggleButton::new();
     sidebar_toggle.set_icon_name("sidebar-show-symbolic");
     sidebar_toggle.add_css_class("m3-icon-circle");
     sidebar_toggle.set_active(true);
     sidebar_toggle.set_tooltip_text(Some("Toggle Phone Panel"));
+    status_chip_box.set_visible(!sidebar_toggle.is_active());
+    sheet.set_margin_start(if sidebar_toggle.is_active() { 0 } else { 12 });
     let ls_toggle = left_stage.widget.clone();
+    let chip_toggle = status_chip_box.clone();
+    let sheet_toggle = sheet.clone();
     sidebar_toggle.connect_toggled(move |tb| {
-        ls_toggle.set_visible(tb.is_active());
+        let active = tb.is_active();
+        ls_toggle.set_visible(active);
+        chip_toggle.set_visible(!active);
+        sheet_toggle.set_margin_start(if active { 0 } else { 12 });
     });
     header.pack_end(&sidebar_toggle);
 
@@ -405,18 +436,31 @@ fn build_window(
     stack.add_named(&find_web.widget, Some("find"));
     stack.add_named(&contacts_web.widget, Some("contacts"));
 
-    let sheet = GtkBox::new(Orientation::Vertical, 0);
-    sheet.add_css_class("workspace-sheet");
-    sheet.set_hexpand(true);
-    sheet.set_vexpand(true);
-    sheet.append(&stack);
-
     let body_row = GtkBox::new(Orientation::Horizontal, 0);
     body_row.set_hexpand(true);
     body_row.set_vexpand(true);
     body_row.append(&left_stage.widget);
     body_row.append(&sheet);
     outer.append(&body_row);
+
+    // Responsive breakpoints: hide labels below 1000sp, collapse phone panel below 820sp.
+    if let Ok(cond) = adw::BreakpointCondition::parse("max-width: 1000sp") {
+        let bp1 = adw::Breakpoint::new(cond);
+        for lbl in &nav_labels {
+            bp1.add_setter(lbl, "visible", Some(&false.to_value()));
+        }
+        bp1.add_setter(&brand_lbl, "visible", Some(&false.to_value()));
+        window.add_breakpoint(bp1);
+    }
+    if let Ok(cond) = adw::BreakpointCondition::parse("max-width: 820sp") {
+        let bp2 = adw::Breakpoint::new(cond);
+        for lbl in &nav_labels {
+            bp2.add_setter(lbl, "visible", Some(&false.to_value()));
+        }
+        bp2.add_setter(&brand_lbl, "visible", Some(&false.to_value()));
+        bp2.add_setter(&sidebar_toggle, "active", Some(&false.to_value()));
+        window.add_breakpoint(bp2);
+    }
 
     // Keyboard: Ctrl+1..5 tabs, Ctrl+R reload, Ctrl+Q quit completely
     let key_ctrl = EventControllerKey::new();
@@ -479,6 +523,36 @@ fn build_window(
     }
     if !smoke_test {
         bridges.start();
+        // Release ephemeral media-heavy tabs and Find Hub when closed to
+        // background; Find Hub duty-cycles for battery sync and Messages stays
+        // active for live SMS notifications.
+        let hide_gen = Rc::new(Cell::new(0u64));
+        let photos_unload = photos_web.clone();
+        let contacts_unload = contacts_web.clone();
+        let find_unload = find_web.clone();
+        window.connect_notify_local(Some("visible"), move |win, _| {
+            let gen = hide_gen.get().wrapping_add(1);
+            hide_gen.set(gen);
+            if !win.is_visible() {
+                let win_w = win.downgrade();
+                let gen_ref = hide_gen.clone();
+                let p_u = photos_unload.clone();
+                let c_u = contacts_unload.clone();
+                let f_u = find_unload.clone();
+                gtk4::glib::timeout_add_seconds_local_once(15, move || {
+                    if gen_ref.get() != gen {
+                        return;
+                    }
+                    if let Some(w) = win_w.upgrade() {
+                        if !w.is_visible() {
+                            p_u.unload();
+                            c_u.unload();
+                            f_u.unload();
+                        }
+                    }
+                });
+            }
+        });
     }
 
     left_stage.update(&PhoneSnapshot::default());

@@ -386,7 +386,11 @@ Singleton {
     Timer { id: idle; interval: 6000; onTriggered: root.dismiss() }
     Process {
         id: worker
-        command: ["python3", "-B", Quickshell.shellPath("scripts/typing/assistant.py")]
+        command: [
+            "sh", "-c",
+            "if [ -x \"$HOME/.local/bin/ii-fast\" ]; then exec \"$HOME/.local/bin/ii-fast\" typing-assistant; fi; exec python3 -B \"$1\"",
+            "sh", Quickshell.shellPath("scripts/typing/assistant.py")
+        ]
         onStarted: { root.ready = true; root.sync(); }
         onExited: {
             root.ready = false;

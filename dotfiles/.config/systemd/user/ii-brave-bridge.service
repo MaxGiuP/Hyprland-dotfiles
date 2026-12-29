@@ -1,0 +1,14 @@
+[Unit]
+Description=II Brave Browser Voice & Agent Control Bridge
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'if [ -x "$HOME/.local/bin/ii-fast" ]; then exec "$HOME/.local/bin/ii-fast" brave-bridge; fi; exec /usr/bin/python3 -u "$HOME/.local/share/ii-brave-bridge/bridge.py"'
+Environment=XDG_RUNTIME_DIR=%t
+UMask=0077
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=default.target

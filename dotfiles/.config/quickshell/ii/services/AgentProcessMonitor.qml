@@ -56,6 +56,7 @@ Singleton {
             || ((typeof QuickAgent !== "undefined" && QuickAgent) && (QuickAgent.liveVoiceActive || QuickAgent.running)))
             ? 4000 : 8000)
 
+    readonly property string nativeBinPath: `${Quickshell.env("HOME")}/.local/bin/ii-fast`
     readonly property string scriptPath: Qt.resolvedUrl("../scripts/desktop_expansion/agent_process_telemetry.py").toString().replace(/^file:\/\//, "")
 
     function _normalizeWindowAddr(value) {
@@ -613,7 +614,7 @@ Singleton {
 
     Process {
         id: probeProc
-        command: ["python3", "-u", root.scriptPath, "--watch"]
+        command: ["sh", "-c", "if [ -x \"$1\" ]; then exec \"$1\" agent-telemetry --watch; fi; exec python3 -u \"$2\" --watch", "sh", root.nativeBinPath, root.scriptPath]
         running: root.active
         stdinEnabled: true
         onStarted: {

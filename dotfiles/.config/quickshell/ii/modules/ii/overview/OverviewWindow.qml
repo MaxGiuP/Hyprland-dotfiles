@@ -16,6 +16,8 @@ Item { // Window
     property var monitorData
     property var scale
     property bool restrictToWorkspace: true
+    property bool panelOpen: GlobalStates.overviewOpen
+    property bool animateLayout: false
     property real widthRatio: {
         if (!widgetMonitor || !monitorData)
             return 1;
@@ -85,15 +87,19 @@ Item { // Window
     }
 
     Behavior on x {
+        enabled: root.animateLayout
         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
     }
     Behavior on y {
+        enabled: root.animateLayout
         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
     }
     Behavior on width {
+        enabled: root.animateLayout
         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
     }
     Behavior on height {
+        enabled: root.animateLayout
         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
     }
 
@@ -101,7 +107,7 @@ Item { // Window
         id: windowPreview
         anchors.fill: parent
         captureSource: root.previewSource
-        live: GlobalStates.overviewOpen && (Config.options?.overview?.livePreviews ?? false)
+        live: root.panelOpen && (Config.options?.overview?.livePreviews ?? false)
         constraintSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
 
         // Color overlay for interactions
@@ -140,9 +146,11 @@ Item { // Window
             sourceSize: Qt.size(iconSize, iconSize)
 
             Behavior on width {
+                enabled: root.animateLayout
                 animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
             }
             Behavior on height {
+                enabled: root.animateLayout
                 animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
             }
         }

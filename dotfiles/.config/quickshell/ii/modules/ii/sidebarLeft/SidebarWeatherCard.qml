@@ -196,7 +196,7 @@ Rectangle {
             columnSpacing: 8
             visible: root.forecast.length === 0 && !root.available && root.panelActive
             property real pulseOpacity: 0.68
-            readonly property bool animating: visible && !Appearance.reduceMotion
+            readonly property bool animating: visible && (root.Window.window?.visible === true) && !Appearance.reduceMotion
             SequentialAnimation on pulseOpacity {
                 running: weatherSkeleton.animating
                 loops: Animation.Infinite

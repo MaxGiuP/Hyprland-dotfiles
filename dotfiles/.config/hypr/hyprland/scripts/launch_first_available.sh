@@ -1,8 +1,11 @@
-#!/usr/bin/env bash
+#!/bin/sh
 for cmd in "$@"; do
-    [[ -z "$cmd" ]] && continue
+    [ -z "$cmd" ] && continue
     executable=${cmd%%[[:space:]]*}
     command -v -- "$executable" >/dev/null 2>&1 || continue
-    exec bash -c "$cmd"
+    case "$cmd" in
+        *[\|\&\;\<\>\(\)\$\`\\\*?\[\]\'\"~]*) exec sh -c "$cmd" ;;
+        *) set -- $cmd; exec "$@" ;;
+    esac
 done
 exit 127
